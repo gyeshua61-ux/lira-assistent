@@ -11,6 +11,10 @@ const {
   readGitHubFile
 } = require('./github-reader');
 
+const {
+  updateGitHubFile
+} = require('./github-writer');
+
 module.exports = {
   readTextFile,
   listFiles,
@@ -18,5 +22,6 @@ module.exports = {
   deleteFile,
   getMyRepositories,
   exploreRepository,
-  readGitHubFile
+  readGitHubFile,
+  updateGitHubFile
 };
