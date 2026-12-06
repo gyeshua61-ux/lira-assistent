@@ -1,6 +1,37 @@
 'use strict';
 
+const SUPPORTED_PROVIDERS = ['gemini', 'groq', 'openrouter'];
+
 function readConfig() {
+  const requestedProvider = String(
+    process.env.AI_PROVIDER || 'gemini'
+  ).trim().toLowerCase();
+
+  const provider = SUPPORTED_PROVIDERS.includes(requestedProvider)
+    ? requestedProvider
+    : 'gemini';
+
+  const requestedOrder = String(
+    process.env.AI_PROVIDER_ORDER || 'gemini,groq,openrouter'
+  )
+    .split(',')
+    .map(item => item.trim().toLowerCase())
+    .filter((item, index, array) =>
+      SUPPORTED_PROVIDERS.includes(item) &&
+      array.indexOf(item) === index
+    );
+
+  const providerOrder = requestedOrder.length
+    ? requestedOrder
+    : [provider, ...SUPPORTED_PROVIDERS.filter(item => item !== provider)];
+
+  if (!providerOrder.includes(provider)) {
+    providerOrder.unshift(provider);
+  }
+
+  const fallbackEnabled =
+    String(process.env.AI_FALLBACK_ENABLED || 'true').toLowerCase() === 'true';
+
   return {
     app: {
       name: process.env.APP_NAME || 'LIRA AI',
@@ -13,22 +44,18 @@ function readConfig() {
     },
 
     ai: {
-      provider: process.env.AI_PROVIDER || 'gemini',
-      providerOrder: (process.env.AI_PROVIDER_ORDER || 'gemini,groq,openrouter')
-        .split(',')
-        .map(item => item.trim())
-        .filter(Boolean),
-
-      fallbackEnabled: process.env.AI_FALLBACK_ENABLED !== 'false',
+      provider,
+      providerOrder,
+      fallbackEnabled,
 
       gemini: {
         apiKey: process.env.GEMINI_API_KEY || null,
-        model: process.env.GEMINI_MODEL || null
+        model: process.env.GEMINI_MODEL || 'gemini-2.5-flash'
       },
 
       groq: {
         apiKey: process.env.GROQ_API_KEY || null,
-        model: process.env.GROQ_MODEL || null
+        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'
       },
 
       openrouter: {
@@ -39,9 +66,11 @@ function readConfig() {
 
     github: {
       appId: process.env.GITHUB_APP_ID || null,
+
       privateKey: process.env.GITHUB_PRIVATE_KEY
         ? process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n')
         : null,
+
       installationId: process.env.GITHUB_INSTALLATION_ID || null
     },
 
@@ -56,4 +85,8 @@ function readConfig() {
   };
 }
 
-module.exports = { readConfig };
+module.exports = {
+  readConfig,
+  SUPPORTED_PROVIDERS
+};
+
