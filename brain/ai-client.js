@@ -3,18 +3,80 @@
 const { readConfig } = require('../api/config');
 const { buildSystemPrompt } = require('./assistant');
 
-async function askAI(message, history = []) {
-  const config = readConfig().ai;
+async function requestAI(provider, config, messages) {
+  let url;
+  let apiKey;
+  let model;
+  let headers = {};
 
-  if (!config.apiKey || !config.model) {
-    throw new Error(
-      'Falta configurar la API o el modelo de inteligencia artificial.'
-    );
+  if (provider === 'gemini') {
+    apiKey = config.gemini.apiKey;
+    model = config.gemini.model;
+
+    url = `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`;
+
+    headers = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    };
   }
 
-  const baseURL = (
-    process.env.AI_BASE_URL || 'https://api.openai.com/v1'
-  ).replace(/\/+$/, '');
+  if (provider === 'groq') {
+    apiKey = config.groq.apiKey;
+    model = config.groq.model;
+    url = 'https://api.groq.com/openai/v1/chat/completions';
+
+    headers = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    };
+  }
+
+  if (provider === 'openrouter') {
+    apiKey = config.openrouter.apiKey;
+    model = config.openrouter.model;
+    url = 'https://openrouter.ai/api/v1/chat/completions';
+
+    headers = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+      'HTTP-Referer': 'https://lira-assistant.com',
+      'X-Title': 'LIRA AI'
+    };
+  }
+
+  if (!apiKey || !model) {
+    throw new Error(`El proveedor ${provider} no está configurado.`);
+  }
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.7
+    })
+  });
+
+  if (!response.ok) {
+    const error = new Error(`Error ${response.status} en ${provider}`);
+    error.status = response.status;
+    throw error;
+  }
+
+  const data = await response.json();
+  const answer = data.choices?.[0]?.message?.content;
+
+  if (typeof answer !== 'string' || !answer.trim()) {
+    throw new Error(`Respuesta inválida de ${provider}.`);
+  }
+
+  return answer.trim();
+}
+
+async function askAI(message, history = []) {
+  const config = readConfig().ai;
 
   const messages = [
     {
@@ -28,39 +90,23 @@ async function askAI(message, history = []) {
     }
   ];
 
-  const response = await fetch(
-    `${baseURL}/chat/completions`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${config.apiKey}`
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages,
-        temperature: 0.7
-      })
+  const providers = config.fallbackEnabled
+    ? config.providerOrder
+    : [config.provider];
+
+  const errors = [];
+
+  for (const provider of providers) {
+    try {
+      return await requestAI(provider, config, messages);
+    } catch (error) {
+      errors.push(`${provider}: ${error.message}`);
     }
+  }
+
+  throw new Error(
+    `Ningún proveedor de IA pudo responder. ${errors.join(' | ')}`
   );
-
-  if (!response.ok) {
-    throw new Error(
-      `Error del servicio de IA: ${response.status}`
-    );
-  }
-
-  const data = await response.json();
-
-  const answer = data.choices?.[0]?.message?.content;
-
-  if (typeof answer !== 'string' || !answer.trim()) {
-    throw new Error(
-      'El servicio de IA no devolvió una respuesta válida.'
-    );
-  }
-
-  return answer.trim();
 }
 
 module.exports = { askAI };
