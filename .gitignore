@@ -1,18 +1,34 @@
-PORT=3000
-NODE_ENV=development
 
-AI_PROVIDER=
-AI_API_KEY=
-AI_MODEL=
-AI_BASE_URL=
+# Dependencias
+node_modules/
 
-LIRA_API_TOKEN=
+# Variables y secretos
+.env
+.env.*
+!.env.example
 
-GITHUB_APP_ID=
-GITHUB_PRIVATE_KEY=
-GITHUB_INSTALLATION_ID=
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
-LIRA_MEMORY_DIR=
+# Datos privados y memoria local
+data/
+workspace/
 
-APP_NAME=LIRA AI
-APP_VERSION=1.0.0
+# Archivos del sistema
+.DS_Store
+Thumbs.db
+
+# Archivos temporales
+tmp/
+temp/
+
+# Cobertura y pruebas
+coverage/
+
+# Editores
+.vscode/
+.idea/
