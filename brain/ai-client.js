@@ -2,6 +2,10 @@
 
 const { readConfig } = require('../api/config');
 const { buildSystemPrompt } = require('./assistant');
+const {
+  getToolDefinitions,
+  executeTool
+} = require('./tool-manager');
 
 const PROVIDER_URLS = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
@@ -9,8 +13,31 @@ const PROVIDER_URLS = {
   openrouter: 'https://openrouter.ai/api/v1/chat/completions'
 };
 
+const MAX_TOOL_ROUNDS = 5;
+const MAX_TOOL_RESULT_LENGTH = 20000;
+
+function getProviderConfig(config, provider) {
+  return config[provider];
+}
+
+function serializeToolResult(result) {
+  let content;
+
+  try {
+    content = JSON.stringify(result);
+  } catch {
+    content = String(result);
+  }
+
+  if (typeof content !== 'string') {
+    content = String(result);
+  }
+
+  return content.slice(0, MAX_TOOL_RESULT_LENGTH);
+}
+
 async function requestAI(provider, config, messages) {
-  const providerConfig = config[provider];
+  const providerConfig = getProviderConfig(config, provider);
 
   if (!providerConfig) {
     throw new Error('Configuración del proveedor no disponible.');
@@ -47,7 +74,9 @@ async function requestAI(provider, config, messages) {
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.7
+        temperature: 0.7,
+        tools: getToolDefinitions(),
+        tool_choice: 'auto'
       })
     });
 
@@ -58,13 +87,13 @@ async function requestAI(provider, config, messages) {
     }
 
     const data = await response.json();
-    const answer = data.choices?.[0]?.message?.content;
+    const assistantMessage = data.choices?.[0]?.message;
 
-    if (typeof answer !== 'string' || !answer.trim()) {
+    if (!assistantMessage) {
       throw new Error(`Respuesta inválida de ${provider}.`);
     }
 
-    return answer.trim();
+    return assistantMessage;
 
   } catch (error) {
     if (error.name === 'AbortError') {
@@ -76,6 +105,71 @@ async function requestAI(provider, config, messages) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function runProvider(provider, config, messages) {
+  const conversation = [...messages];
+
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+    const assistantMessage = await requestAI(
+      provider,
+      config,
+      conversation
+    );
+
+    const toolCalls = assistantMessage.tool_calls || [];
+
+    if (toolCalls.length === 0) {
+      const answer = assistantMessage.content;
+
+      if (typeof answer !== 'string' || !answer.trim()) {
+        throw new Error(`Respuesta vacía de ${provider}.`);
+      }
+
+      return answer.trim();
+    }
+
+    if (round === MAX_TOOL_ROUNDS) {
+      throw new Error('LIRA alcanzó el límite de ejecución de herramientas.');
+    }
+
+    conversation.push({
+      role: 'assistant',
+      content: assistantMessage.content || null,
+      tool_calls: toolCalls
+    });
+
+    for (const toolCall of toolCalls) {
+      const toolName = toolCall.function?.name;
+      const rawArguments = toolCall.function?.arguments || '{}';
+
+      let args;
+
+      try {
+        args = JSON.parse(rawArguments);
+      } catch {
+        throw new Error('La IA envió argumentos de herramienta inválidos.');
+      }
+
+      let result;
+
+      try {
+        result = await executeTool(toolName, args);
+      } catch (error) {
+        result = {
+          error: error.message || 'No se pudo ejecutar la herramienta.'
+        };
+      }
+
+      conversation.push({
+        role: 'tool',
+        tool_call_id: toolCall.id,
+        content: serializeToolResult(result)
+      });
+    }
+  }
+
+  throw new Error('No se pudo completar la respuesta de LIRA.');
 }
 
 async function askAI(message, history = []) {
@@ -101,13 +195,18 @@ async function askAI(message, history = []) {
 
   for (const provider of providers) {
     try {
-      return await requestAI(provider, config, messages);
+      return await runProvider(provider, config, messages);
 
     } catch (error) {
       errors.push({
         provider,
         message: error.message
       });
+
+      console.error(
+        `Error del proveedor ${provider}:`,
+        error.message
+      );
     }
   }
 
@@ -122,5 +221,7 @@ async function askAI(message, history = []) {
 
 module.exports = {
   askAI,
-  requestAI
+  requestAI,
+  runProvider
 };
+        
