@@ -3,76 +3,79 @@
 const { readConfig } = require('../api/config');
 const { buildSystemPrompt } = require('./assistant');
 
+const PROVIDER_URLS = {
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+  groq: 'https://api.groq.com/openai/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions'
+};
+
 async function requestAI(provider, config, messages) {
-  let url;
-  let apiKey;
-  let model;
-  let headers = {};
+  const providerConfig = config[provider];
 
-  if (provider === 'gemini') {
-    apiKey = config.gemini.apiKey;
-    model = config.gemini.model;
-
-    url = `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`;
-
-    headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    };
+  if (!providerConfig) {
+    throw new Error('Configuración del proveedor no disponible.');
   }
 
-  if (provider === 'groq') {
-    apiKey = config.groq.apiKey;
-    model = config.groq.model;
-    url = 'https://api.groq.com/openai/v1/chat/completions';
+  const apiKey = providerConfig.apiKey;
+  const model = providerConfig.model;
+  const url = PROVIDER_URLS[provider];
 
-    headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    };
-  }
-
-  if (provider === 'openrouter') {
-    apiKey = config.openrouter.apiKey;
-    model = config.openrouter.model;
-    url = 'https://openrouter.ai/api/v1/chat/completions';
-
-    headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://lira-assistant.com',
-      'X-Title': 'LIRA AI'
-    };
-  }
-
-  if (!apiKey || !model) {
+  if (!url || !apiKey || !model) {
     throw new Error(`El proveedor ${provider} no está configurado.`);
   }
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      messages,
-      temperature: 0.7
-    })
-  });
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${apiKey}`
+  };
 
-  if (!response.ok) {
-    const error = new Error(`Error ${response.status} en ${provider}`);
-    error.status = response.status;
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] =
+      'https://github.com/gyeshua61-ux/lira-assistent';
+
+    headers['X-Title'] = 'LIRA AI';
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.7
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `El proveedor ${provider} respondió con error HTTP ${response.status}.`
+      );
+    }
+
+    const data = await response.json();
+    const answer = data.choices?.[0]?.message?.content;
+
+    if (typeof answer !== 'string' || !answer.trim()) {
+      throw new Error(`Respuesta inválida de ${provider}.`);
+    }
+
+    return answer.trim();
+
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error(`Tiempo de espera agotado con ${provider}.`);
+    }
+
     throw error;
+
+  } finally {
+    clearTimeout(timeout);
   }
-
-  const data = await response.json();
-  const answer = data.choices?.[0]?.message?.content;
-
-  if (typeof answer !== 'string' || !answer.trim()) {
-    throw new Error(`Respuesta inválida de ${provider}.`);
-  }
-
-  return answer.trim();
 }
 
 async function askAI(message, history = []) {
@@ -99,14 +102,25 @@ async function askAI(message, history = []) {
   for (const provider of providers) {
     try {
       return await requestAI(provider, config, messages);
+
     } catch (error) {
-      errors.push(`${provider}: ${error.message}`);
+      errors.push({
+        provider,
+        message: error.message
+      });
     }
   }
 
+  const failedProviders = errors
+    .map(item => item.provider)
+    .join(', ');
+
   throw new Error(
-    `Ningún proveedor de IA pudo responder. ${errors.join(' | ')}`
+    `No se pudo obtener respuesta de los proveedores configurados: ${failedProviders || 'ninguno'}.`
   );
 }
 
-module.exports = { askAI };
+module.exports = {
+  askAI,
+  requestAI
+};
