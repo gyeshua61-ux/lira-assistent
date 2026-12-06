@@ -3,18 +3,41 @@
 const fs = require('fs');
 const path = require('path');
 
+const WORKSPACE = path.resolve(
+  process.env.LIRA_WORKSPACE_DIR ||
+  path.join(process.cwd(), 'workspace')
+);
+
 function readTextFile(filePath) {
   if (typeof filePath !== 'string' || !filePath.trim()) {
     throw new Error('Debes indicar una ruta válida.');
   }
 
-  const resolvedPath = path.resolve(filePath);
+  fs.mkdirSync(WORKSPACE, { recursive: true });
 
-  if (!fs.existsSync(resolvedPath)) {
-    throw new Error('El archivo no existe.');
+  const root = fs.realpathSync(WORKSPACE);
+  const target = path.resolve(root, filePath);
+  const relative = path.relative(root, target);
+
+  if (
+    !relative ||
+    relative.startsWith('..') ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error('La ruta está fuera del espacio de trabajo.');
   }
 
-  const stats = fs.statSync(resolvedPath);
+  const realTarget = fs.realpathSync(target);
+  const realRelative = path.relative(root, realTarget);
+
+  if (
+    realRelative.startsWith('..') ||
+    path.isAbsolute(realRelative)
+  ) {
+    throw new Error('Acceso fuera del espacio de trabajo.');
+  }
+
+  const stats = fs.statSync(realTarget);
 
   if (!stats.isFile()) {
     throw new Error('La ruta no corresponde a un archivo.');
@@ -24,7 +47,7 @@ function readTextFile(filePath) {
     throw new Error('El archivo supera el límite de 1 MB.');
   }
 
-  return fs.readFileSync(resolvedPath, 'utf8');
+  return fs.readFileSync(realTarget, 'utf8');
 }
 
 module.exports = { readTextFile };
