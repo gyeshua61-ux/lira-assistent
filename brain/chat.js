@@ -5,27 +5,61 @@ const { validateMessage } = require('./validate-message');
 
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_HISTORY_MESSAGE_LENGTH = 12000;
+const MAX_HISTORY_TOTAL_LENGTH = 40000;
 
 function sanitizeHistory(history) {
   if (!Array.isArray(history)) {
     throw new Error('El historial debe ser una lista de mensajes.');
   }
 
-  return history
-    .filter(item =>
-      item &&
-      typeof item === 'object' &&
-      ['user', 'assistant'].includes(item.role) &&
-      typeof item.content === 'string' &&
-      item.content.trim().length > 0
-    )
-    .slice(-MAX_HISTORY_MESSAGES)
-    .map(item => ({
+  const safeHistory = [];
+  let totalLength = 0;
+
+  for (const item of history.slice(-MAX_HISTORY_MESSAGES)) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item) ||
+      !['user', 'assistant'].includes(item.role) ||
+      typeof item.content !== 'string'
+    ) {
+      continue;
+    }
+
+    const content = item.content.trim();
+
+    if (!content) {
+      continue;
+    }
+
+    const remainingLength =
+      MAX_HISTORY_TOTAL_LENGTH - totalLength;
+
+    if (remainingLength <= 0) {
+      break;
+    }
+
+    const cleanContent = content.slice(
+      0,
+      Math.min(
+        MAX_HISTORY_MESSAGE_LENGTH,
+        remainingLength
+      )
+    );
+
+    if (!cleanContent) {
+      break;
+    }
+
+    safeHistory.push({
       role: item.role,
-      content: item.content
-        .trim()
-        .slice(0, MAX_HISTORY_MESSAGE_LENGTH)
-    }));
+      content: cleanContent
+    });
+
+    totalLength += cleanContent.length;
+  }
+
+  return safeHistory;
 }
 
 async function processMessage(message, history = []) {
@@ -37,8 +71,12 @@ async function processMessage(message, history = []) {
     safeHistory
   );
 
+  if (typeof response !== 'string' || !response.trim()) {
+    throw new Error('LIRA no pudo generar una respuesta válida.');
+  }
+
   return {
-    message: response,
+    message: response.trim(),
     timestamp: new Date().toISOString()
   };
 }
