@@ -1,4 +1,3 @@
-
 'use strict';
 
 const { Octokit } = require('@octokit/rest');
@@ -22,7 +21,6 @@ function createGitHubClient() {
   });
 }
 
-// Consultar los repositorios autorizados.
 async function listRepositories() {
   const octokit = createGitHubClient();
 
@@ -40,7 +38,6 @@ async function listRepositories() {
   }));
 }
 
-// Consultar los archivos de un repositorio.
 async function listRepositoryFiles(owner, repo, branch) {
   const octokit = createGitHubClient();
 
@@ -49,10 +46,18 @@ async function listRepositoryFiles(owner, repo, branch) {
     repo
   });
 
+  const selectedBranch = branch || repository.default_branch;
+
+  const { data: branchData } = await octokit.repos.getBranch({
+    owner,
+    repo,
+    branch: selectedBranch
+  });
+
   const { data } = await octokit.git.getTree({
     owner,
     repo,
-    tree_sha: branch || repository.default_branch,
+    tree_sha: branchData.commit.commit.tree.sha,
     recursive: 'true'
   });
 
@@ -68,7 +73,6 @@ async function listRepositoryFiles(owner, repo, branch) {
   };
 }
 
-// Leer el contenido de un archivo.
 async function readRepositoryFile(owner, repo, filePath, ref) {
   const octokit = createGitHubClient();
 
