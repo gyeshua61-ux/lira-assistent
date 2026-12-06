@@ -1,2 +1,5 @@
-# lira-assistent
-Lira AI - Asistente personal de  desarrollo e informática
+# LIRA AI - Brain
+
+Cerebro principal de Lira AI.
+
+Aquí estará la lógica central del asistente.
