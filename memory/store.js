@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const MEMORY_DIR = process.env.LIRA_MEMORY_DIR ||
   path.join(process.cwd(), 'data');
@@ -29,15 +30,34 @@ function readMemory() {
   ensureMemory();
 
   try {
-    return JSON.parse(
+    const memory = JSON.parse(
       fs.readFileSync(MEMORY_FILE, 'utf8')
     );
+
+    if (
+      !Array.isArray(memory.projects) ||
+      !Array.isArray(memory.tasks) ||
+      !Array.isArray(memory.notes)
+    ) {
+      throw new Error('Formato de memoria inválido.');
+    }
+
+    return memory;
   } catch (error) {
     throw new Error('No se pudo leer la memoria de Lira.');
   }
 }
 
 function writeMemory(memory) {
+  if (
+    !memory ||
+    !Array.isArray(memory.projects) ||
+    !Array.isArray(memory.tasks) ||
+    !Array.isArray(memory.notes)
+  ) {
+    throw new Error('Los datos de memoria no son válidos.');
+  }
+
   ensureMemory();
 
   memory.updatedAt = new Date().toISOString();
@@ -56,12 +76,22 @@ function writeMemory(memory) {
 }
 
 function addProject(project) {
+  if (
+    !project ||
+    typeof project.name !== 'string' ||
+    !project.name.trim()
+  ) {
+    throw new Error('El proyecto necesita un nombre válido.');
+  }
+
   const memory = readMemory();
 
   const newProject = {
-    id: require('crypto').randomUUID(),
-    name: project.name,
-    description: project.description || '',
+    id: crypto.randomUUID(),
+    name: project.name.trim(),
+    description: typeof project.description === 'string'
+      ? project.description.trim()
+      : '',
     status: project.status || 'active',
     repository: project.repository || null,
     createdAt: new Date().toISOString()
@@ -75,12 +105,16 @@ function addProject(project) {
 }
 
 function addNote(text, projectId = null) {
+  if (typeof text !== 'string' || !text.trim()) {
+    throw new Error('La nota no puede estar vacía.');
+  }
+
   const memory = readMemory();
 
   const note = {
-    id: require('crypto').randomUUID(),
+    id: crypto.randomUUID(),
     projectId,
-    text,
+    text: text.trim(),
     createdAt: new Date().toISOString()
   };
 
