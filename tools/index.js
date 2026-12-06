@@ -5,9 +5,18 @@ const { listFiles } = require('./file-list');
 const { writeTextFile } = require('./file-writer');
 const { deleteFile } = require('./file-delete');
 
+const {
+  getMyRepositories,
+  exploreRepository,
+  readGitHubFile
+} = require('./github-reader');
+
 module.exports = {
   readTextFile,
   listFiles,
   writeTextFile,
-  deleteFile
+  deleteFile,
+  getMyRepositories,
+  exploreRepository,
+  readGitHubFile
 };
