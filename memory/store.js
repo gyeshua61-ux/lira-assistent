@@ -9,7 +9,29 @@ const MEMORY_DIR = path.resolve(
   path.join(process.cwd(), 'data')
 );
 
-const MEMORY_FILE = path.join(MEMORY_DIR, 'memory.json');
+function validateUserId(userId) {
+  if (
+    typeof userId !== 'string' ||
+    !userId.trim() ||
+    userId.length > 128
+  ) {
+    throw new Error('Se necesita un usuario autenticado para acceder a la memoria.');
+  }
+
+  return userId.trim();
+}
+
+function getUserMemoryFile(userId) {
+  const cleanUserId = validateUserId(userId);
+
+  // El hash evita utilizar directamente el UID como nombre de carpeta.
+  const userFolder = crypto
+    .createHash('sha256')
+    .update(cleanUserId)
+    .digest('hex');
+
+  return path.join(MEMORY_DIR, userFolder, 'memory.json');
+}
 
 function createEmptyMemory() {
   return {
@@ -35,50 +57,63 @@ function validateMemory(memory) {
   return memory;
 }
 
-function ensureMemory() {
-  fs.mkdirSync(MEMORY_DIR, { recursive: true });
+function ensureMemory(userId) {
+  const memoryFile = getUserMemoryFile(userId);
+  const userDirectory = path.dirname(memoryFile);
 
-  if (!fs.statSync(MEMORY_DIR).isDirectory()) {
+  fs.mkdirSync(userDirectory, { recursive: true });
+
+  if (!fs.statSync(userDirectory).isDirectory()) {
     throw new Error('El directorio de memoria no es válido.');
   }
 
-  if (!fs.existsSync(MEMORY_FILE)) {
-    fs.writeFileSync(
-      MEMORY_FILE,
-      JSON.stringify(createEmptyMemory(), null, 2),
-      {
-        encoding: 'utf8',
-        flag: 'wx'
+  if (!fs.existsSync(memoryFile)) {
+    try {
+      fs.writeFileSync(
+        memoryFile,
+        JSON.stringify(createEmptyMemory(), null, 2),
+        {
+          encoding: 'utf8',
+          flag: 'wx'
+        }
+      );
+    } catch (error) {
+      // Otro proceso pudo crear el archivo al mismo tiempo.
+      if (error.code !== 'EEXIST') {
+        throw error;
       }
-    );
+    }
   }
+
+  return memoryFile;
 }
 
-function readMemory() {
-  ensureMemory();
+function readMemory(userId) {
+  const memoryFile = ensureMemory(userId);
 
   try {
-    const content = fs.readFileSync(MEMORY_FILE, 'utf8');
+    const content = fs.readFileSync(memoryFile, 'utf8');
     const memory = JSON.parse(content);
 
     return validateMemory(memory);
-
   } catch (error) {
     throw new Error(
-      'No se pudo leer la memoria de LIRA. Revisa el archivo de memoria.'
+      'No se pudo leer la memoria de esta cuenta.'
     );
   }
 }
 
-function writeMemory(memory) {
+function writeMemory(userId, memory) {
+  validateUserId(userId);
   validateMemory(memory);
 
-  ensureMemory();
+  const memoryFile = ensureMemory(userId);
+  const memoryDirectory = path.dirname(memoryFile);
 
   memory.updatedAt = new Date().toISOString();
 
   const temporaryFile = path.join(
-    MEMORY_DIR,
+    memoryDirectory,
     `memory-${crypto.randomUUID()}.tmp`
   );
 
@@ -92,24 +127,25 @@ function writeMemory(memory) {
       }
     );
 
-    fs.renameSync(temporaryFile, MEMORY_FILE);
+    fs.renameSync(temporaryFile, memoryFile);
 
     return memory;
-
   } catch (error) {
     try {
       if (fs.existsSync(temporaryFile)) {
         fs.unlinkSync(temporaryFile);
       }
     } catch (_) {
-      // No ocultar el error original.
+      // Conserva el error original.
     }
 
-    throw new Error('No se pudo guardar la memoria de LIRA.');
+    throw new Error(
+      'No se pudo guardar la memoria de esta cuenta.'
+    );
   }
 }
 
-function addProject(project) {
+function addProject(userId, project) {
   if (
     !project ||
     typeof project.name !== 'string' ||
@@ -118,7 +154,7 @@ function addProject(project) {
     throw new Error('El proyecto necesita un nombre válido.');
   }
 
-  const memory = readMemory();
+  const memory = readMemory(userId);
 
   const newProject = {
     id: crypto.randomUUID(),
@@ -134,12 +170,12 @@ function addProject(project) {
 
   memory.projects.push(newProject);
 
-  writeMemory(memory);
+  writeMemory(userId, memory);
 
   return newProject;
 }
 
-function addNote(text, projectId = null) {
+function addNote(userId, text, projectId = null) {
   if (
     typeof text !== 'string' ||
     !text.trim()
@@ -147,7 +183,7 @@ function addNote(text, projectId = null) {
     throw new Error('La nota no puede estar vacía.');
   }
 
-  const memory = readMemory();
+  const memory = readMemory(userId);
 
   const note = {
     id: crypto.randomUUID(),
@@ -158,7 +194,7 @@ function addNote(text, projectId = null) {
 
   memory.notes.push(note);
 
-  writeMemory(memory);
+  writeMemory(userId, memory);
 
   return note;
 }
@@ -169,3 +205,4 @@ module.exports = {
   addProject,
   addNote
 };
+  
