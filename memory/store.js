@@ -4,24 +4,52 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MEMORY_DIR = process.env.LIRA_MEMORY_DIR ||
-  path.join(process.cwd(), 'data');
+const MEMORY_DIR = path.resolve(
+  process.env.LIRA_MEMORY_DIR ||
+  path.join(process.cwd(), 'data')
+);
 
 const MEMORY_FILE = path.join(MEMORY_DIR, 'memory.json');
+
+function createEmptyMemory() {
+  return {
+    projects: [],
+    tasks: [],
+    notes: [],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function validateMemory(memory) {
+  if (
+    !memory ||
+    typeof memory !== 'object' ||
+    Array.isArray(memory) ||
+    !Array.isArray(memory.projects) ||
+    !Array.isArray(memory.tasks) ||
+    !Array.isArray(memory.notes)
+  ) {
+    throw new Error('Formato de memoria inválido.');
+  }
+
+  return memory;
+}
 
 function ensureMemory() {
   fs.mkdirSync(MEMORY_DIR, { recursive: true });
 
+  if (!fs.statSync(MEMORY_DIR).isDirectory()) {
+    throw new Error('El directorio de memoria no es válido.');
+  }
+
   if (!fs.existsSync(MEMORY_FILE)) {
     fs.writeFileSync(
       MEMORY_FILE,
-      JSON.stringify({
-        projects: [],
-        tasks: [],
-        notes: [],
-        updatedAt: new Date().toISOString()
-      }, null, 2),
-      'utf8'
+      JSON.stringify(createEmptyMemory(), null, 2),
+      {
+        encoding: 'utf8',
+        flag: 'wx'
+      }
     );
   }
 }
@@ -30,49 +58,55 @@ function readMemory() {
   ensureMemory();
 
   try {
-    const memory = JSON.parse(
-      fs.readFileSync(MEMORY_FILE, 'utf8')
-    );
+    const content = fs.readFileSync(MEMORY_FILE, 'utf8');
+    const memory = JSON.parse(content);
 
-    if (
-      !Array.isArray(memory.projects) ||
-      !Array.isArray(memory.tasks) ||
-      !Array.isArray(memory.notes)
-    ) {
-      throw new Error('Formato de memoria inválido.');
-    }
+    return validateMemory(memory);
 
-    return memory;
   } catch (error) {
-    throw new Error('No se pudo leer la memoria de Lira.');
+    throw new Error(
+      'No se pudo leer la memoria de LIRA. Revisa el archivo de memoria.'
+    );
   }
 }
 
 function writeMemory(memory) {
-  if (
-    !memory ||
-    !Array.isArray(memory.projects) ||
-    !Array.isArray(memory.tasks) ||
-    !Array.isArray(memory.notes)
-  ) {
-    throw new Error('Los datos de memoria no son válidos.');
-  }
+  validateMemory(memory);
 
   ensureMemory();
 
   memory.updatedAt = new Date().toISOString();
 
-  const tempFile = MEMORY_FILE + '.tmp';
-
-  fs.writeFileSync(
-    tempFile,
-    JSON.stringify(memory, null, 2),
-    'utf8'
+  const temporaryFile = path.join(
+    MEMORY_DIR,
+    `memory-${crypto.randomUUID()}.tmp`
   );
 
-  fs.renameSync(tempFile, MEMORY_FILE);
+  try {
+    fs.writeFileSync(
+      temporaryFile,
+      JSON.stringify(memory, null, 2),
+      {
+        encoding: 'utf8',
+        flag: 'wx'
+      }
+    );
 
-  return memory;
+    fs.renameSync(temporaryFile, MEMORY_FILE);
+
+    return memory;
+
+  } catch (error) {
+    try {
+      if (fs.existsSync(temporaryFile)) {
+        fs.unlinkSync(temporaryFile);
+      }
+    } catch (_) {
+      // No ocultar el error original.
+    }
+
+    throw new Error('No se pudo guardar la memoria de LIRA.');
+  }
 }
 
 function addProject(project) {
@@ -89,9 +123,10 @@ function addProject(project) {
   const newProject = {
     id: crypto.randomUUID(),
     name: project.name.trim(),
-    description: typeof project.description === 'string'
-      ? project.description.trim()
-      : '',
+    description:
+      typeof project.description === 'string'
+        ? project.description.trim()
+        : '',
     status: project.status || 'active',
     repository: project.repository || null,
     createdAt: new Date().toISOString()
@@ -105,7 +140,10 @@ function addProject(project) {
 }
 
 function addNote(text, projectId = null) {
-  if (typeof text !== 'string' || !text.trim()) {
+  if (
+    typeof text !== 'string' ||
+    !text.trim()
+  ) {
     throw new Error('La nota no puede estar vacía.');
   }
 
