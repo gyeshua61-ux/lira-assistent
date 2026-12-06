@@ -1,16 +1,18 @@
-node_modules/
-.env
-.env.*
-!.env.example
+PORT=3000
+NODE_ENV=development
 
-npm-debug.log*
-yarn-debug.log*
-pnpm-debug.log*
+AI_PROVIDER=
+AI_API_KEY=
+AI_MODEL=
+AI_BASE_URL=
 
-.DS_Store
-Thumbs.db
+LIRA_API_TOKEN=
 
-coverage/
-dist/
-build/
-*.log
+GITHUB_APP_ID=
+GITHUB_PRIVATE_KEY=
+GITHUB_INSTALLATION_ID=
+
+LIRA_MEMORY_DIR=
+
+APP_NAME=LIRA AI
+APP_VERSION=1.0.0
