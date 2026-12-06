@@ -13,9 +13,28 @@ function readConfig() {
     },
 
     ai: {
-      provider: process.env.AI_PROVIDER || null,
-      apiKey: process.env.AI_API_KEY || null,
-      model: process.env.AI_MODEL || null
+      provider: process.env.AI_PROVIDER || 'gemini',
+      providerOrder: (process.env.AI_PROVIDER_ORDER || 'gemini,groq,openrouter')
+        .split(',')
+        .map(item => item.trim())
+        .filter(Boolean),
+
+      fallbackEnabled: process.env.AI_FALLBACK_ENABLED !== 'false',
+
+      gemini: {
+        apiKey: process.env.GEMINI_API_KEY || null,
+        model: process.env.GEMINI_MODEL || null
+      },
+
+      groq: {
+        apiKey: process.env.GROQ_API_KEY || null,
+        model: process.env.GROQ_MODEL || null
+      },
+
+      openrouter: {
+        apiKey: process.env.OPENROUTER_API_KEY || null,
+        model: process.env.OPENROUTER_MODEL || 'openrouter/free'
+      }
     },
 
     github: {
@@ -24,6 +43,15 @@ function readConfig() {
         ? process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n')
         : null,
       installationId: process.env.GITHUB_INSTALLATION_ID || null
+    },
+
+    security: {
+      apiToken: process.env.LIRA_API_TOKEN || null
+    },
+
+    storage: {
+      memoryDir: process.env.LIRA_MEMORY_DIR || null,
+      workspaceDir: process.env.LIRA_WORKSPACE_DIR || null
     }
   };
 }
