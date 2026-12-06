@@ -32,6 +32,10 @@ function readConfig() {
   const fallbackEnabled =
     String(process.env.AI_FALLBACK_ENABLED || 'true').toLowerCase() === 'true';
 
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY
+    ? process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n')
+    : null;
+
   return {
     app: {
       name: process.env.APP_NAME || 'LIRA AI',
@@ -66,21 +70,36 @@ function readConfig() {
 
     github: {
       appId: process.env.GITHUB_APP_ID || null,
-
       privateKey: process.env.GITHUB_PRIVATE_KEY
         ? process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n')
         : null,
-
       installationId: process.env.GITHUB_INSTALLATION_ID || null
     },
 
     security: {
-      apiToken: process.env.LIRA_API_TOKEN || null
+      apiToken: process.env.LIRA_API_TOKEN || null,
+
+      firebase: {
+        projectId: process.env.FIREBASE_PROJECT_ID || null,
+        clientEmail: process.env.FIREBASE_CLIENT_EMAIL || null,
+        privateKey
+      }
+    },
+
+    rateLimit: {
+      windowMs: Math.max(
+        1000,
+        Number(process.env.RATE_LIMIT_WINDOW_MS) || 900000
+      ),
+      max: Math.max(
+        1,
+        Number(process.env.RATE_LIMIT_MAX) || 100
+      )
     },
 
     storage: {
-      memoryDir: process.env.LIRA_MEMORY_DIR || null,
-      workspaceDir: process.env.LIRA_WORKSPACE_DIR || null
+      memoryDir: process.env.LIRA_MEMORY_DIR || '/data/memory',
+      workspaceDir: process.env.LIRA_WORKSPACE_DIR || '/data/workspace'
     }
   };
 }
@@ -89,4 +108,3 @@ module.exports = {
   readConfig,
   SUPPORTED_PROVIDERS
 };
-
