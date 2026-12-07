@@ -78,7 +78,8 @@ function sanitizeProviderError(body, apiKey) {
   return detail.trim().slice(0, MAX_PROVIDER_ERROR_LENGTH);
 }
 
-async function requestAI(provider, config, messages) {
+async function requestAI(provider, config, messages, options = {}) {
+  const { enableTools = true } = options;
   const providerConfig = getProviderConfig(config, provider);
 
   if (!providerConfig) {
@@ -105,6 +106,17 @@ async function requestAI(provider, config, messages) {
     headers['X-Title'] = 'LIRA AI';
   }
 
+  const requestBody = {
+    model,
+    messages,
+    temperature: 0.7
+  };
+
+  if (enableTools) {
+    requestBody.tools = getToolDefinitions();
+    requestBody.tool_choice = 'auto';
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
 
@@ -113,13 +125,7 @@ async function requestAI(provider, config, messages) {
       method: 'POST',
       headers,
       signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.7,
-        tools: getToolDefinitions(),
-        tool_choice: 'auto'
-      })
+      body: JSON.stringify(requestBody)
     });
 
     if (!response.ok) {
@@ -290,3 +296,4 @@ module.exports = {
   runProvider,
   buildMemoryContext
 };
+       
