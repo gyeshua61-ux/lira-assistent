@@ -1,6 +1,7 @@
 'use strict';
 
 const { createMentorCoordinator } = require('./mentor-coordinator');
+const { createResearchEngine } = require('./research-engine');
 
 const MAX_KNOWLEDGE_LENGTH = 50000;
 
@@ -74,9 +75,12 @@ function createLearningEngine({
   const configuredMentorCoordinator =
     mentorCoordinator || createMentorCoordinator();
 
+  const configuredResearchEngine =
+    researchEngine || createResearchEngine();
+
   validateDependencies({
     mentorCoordinator: configuredMentorCoordinator,
-    researchEngine,
+    researchEngine: configuredResearchEngine,
     experienceCollector,
     knowledgeEvaluator,
     knowledgeStore,
@@ -203,11 +207,12 @@ function createLearningEngine({
         data: { topic, context }
       });
 
-      const result = await configuredMentorCoordinator.collectLessons({
-        userId,
-        topic: topic.trim(),
-        context
-      });
+      const result =
+        await configuredMentorCoordinator.collectLessons({
+          userId,
+          topic: topic.trim(),
+          context
+        });
 
       return evaluateAndRemember({
         userId,
@@ -234,7 +239,7 @@ function createLearningEngine({
         data: { topic, context }
       });
 
-      const result = await researchEngine.research({
+      const result = await configuredResearchEngine.research({
         userId,
         topic: topic.trim(),
         context
@@ -305,4 +310,4 @@ function createLearningEngine({
 module.exports = {
   createLearningEngine
 };
-      
+        
