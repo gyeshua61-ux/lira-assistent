@@ -9,6 +9,7 @@ const path = require('path');
 
 const chatRoute = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
+const githubConnectRoute = require('./api/github-connect-route');
 
 const { apiLimiter } = require('./api/rate-limit');
 const { readConfig } = require('./api/config');
@@ -57,6 +58,9 @@ app.get('/health', (req, res) => {
 
 // API del chat.
 app.use('/api', chatRoute);
+
+// Conexión individual de GitHub.
+app.use('/api', githubConnectRoute);
 
 // API privada del administrador.
 app.use('/api', adminRoute);
