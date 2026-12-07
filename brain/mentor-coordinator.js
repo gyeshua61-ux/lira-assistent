@@ -1,10 +1,14 @@
 'use strict';
 
-function createMentorCoordinator({ mentors = {} } = {}) {
+const { createMentorAdapters } = require('./mentor-adapters');
+
+function createMentorCoordinator({ mentors } = {}) {
+  const configuredMentors = mentors || createMentorAdapters();
+
   const mentorEntries = [
-    { name: 'general', adapter: mentors.general },
-    { name: 'analytical', adapter: mentors.analytical },
-    { name: 'technical', adapter: mentors.technical }
+    { name: 'general', adapter: configuredMentors.general },
+    { name: 'analytical', adapter: configuredMentors.analytical },
+    { name: 'technical', adapter: configuredMentors.technical }
   ];
 
   function validateInput({ userId, topic }) {
@@ -12,13 +16,25 @@ function createMentorCoordinator({ mentors = {} } = {}) {
       throw new Error('A valid userId is required.');
     }
 
-    if (typeof topic !== 'string' || !topic.trim()) {
+    if (
+      typeof topic !== 'string' ||
+      !topic.trim() ||
+      topic.length > 500
+    ) {
       throw new Error('A valid topic is required.');
     }
   }
 
   async function collectLessons({ userId, topic, context = {} }) {
     validateInput({ userId, topic });
+
+    if (
+      context === null ||
+      typeof context !== 'object' ||
+      Array.isArray(context)
+    ) {
+      throw new Error('The learning context must be an object.');
+    }
 
     const availableMentors = mentorEntries.filter(
       mentor =>
@@ -33,10 +49,8 @@ function createMentorCoordinator({ mentors = {} } = {}) {
     const results = await Promise.allSettled(
       availableMentors.map(async mentor => {
         const response = await mentor.adapter.ask({
-          userId,
           topic: topic.trim(),
-          context,
-          role: mentor.name
+          context
         });
 
         if (
@@ -49,7 +63,9 @@ function createMentorCoordinator({ mentors = {} } = {}) {
 
         return {
           mentor: mentor.name,
-          content: response.content.trim()
+          content: response.content.trim(),
+          provider: response.provider || null,
+          model: response.model || null
         };
       })
     );
@@ -81,6 +97,11 @@ function createMentorCoordinator({ mentors = {} } = {}) {
           }))
           .filter(item => item.result.status === 'rejected')
           .map(item => item.mentor),
+        mentorSources: lessons.map(lesson => ({
+          mentor: lesson.mentor,
+          provider: lesson.provider,
+          model: lesson.model
+        })),
         topic: topic.trim(),
         collectedAt: new Date().toISOString()
       }
