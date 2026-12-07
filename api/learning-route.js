@@ -10,55 +10,34 @@ function createLearningRouter({ learningEngine } = {}) {
     typeof learningEngine.researchTopic !== 'function' ||
     typeof learningEngine.learnFromExperience !== 'function'
   ) {
-    throw new Error(
-      'A valid learningEngine is required.'
-    );
+    throw new Error('A valid learningEngine is required.');
   }
 
   const router = express.Router();
 
   async function executeLearning(req, res, operation) {
     try {
-      const body = req.body || {};
-
       const result = await operation({
-        userId: req.user.uid,
-        ...body,
-        context: body.context || {}
+        userId: req.user.uid
       });
 
       return res.status(200).json({
         success: true,
         result
       });
-
     } catch (error) {
-      const message = error.message || '';
-
       if (
-        message === 'Learning operation was not authorized.'
+        error.message ===
+        'Learning operation was not authorized.'
       ) {
         return res.status(403).json({
           error: 'No tienes permiso para realizar este aprendizaje.'
         });
       }
 
-      const validationErrors = [
-        'A valid userId is required.',
-        'A valid learning topic is required.',
-        'Learning context must be an object.',
-        'Invalid learning experience.'
-      ];
-
-      if (validationErrors.includes(message)) {
-        return res.status(400).json({
-          error: message
-        });
-      }
-
       console.error(
         'Error en el sistema de aprendizaje:',
-        message
+        error.message
       );
 
       return res.status(500).json({
@@ -67,116 +46,85 @@ function createLearningRouter({ learningEngine } = {}) {
     }
   }
 
-  router.post(
-    '/learning/tutors',
-    requireAuth,
-    (req, res) => {
-      const body = req.body || {};
+  function validateContext(context) {
+    return (
+      context === undefined ||
+      (
+        context !== null &&
+        typeof context === 'object' &&
+        !Array.isArray(context)
+      )
+    );
+  }
 
-      if (
-        typeof body.topic !== 'string' ||
-        !body.topic.trim() ||
-        body.topic.length > 500
-      ) {
-        return res.status(400).json({
-          error: 'Debes proporcionar un tema válido.'
-        });
-      }
+  router.post('/learning/tutors', requireAuth, (req, res) => {
+    const body = req.body || {};
 
-      if (
-        body.context !== undefined &&
-        (
-          !body.context ||
-          typeof body.context !== 'object' ||
-          Array.isArray(body.context)
-        )
-      ) {
-        return res.status(400).json({
-          error: 'El contexto debe ser un objeto.'
-        });
-      }
-
-      return executeLearning(
-        req,
-        res,
-        data => learningEngine.learnFromTutors(data)
-      );
+    if (
+      typeof body.topic !== 'string' ||
+      !body.topic.trim() ||
+      body.topic.length > 500 ||
+      !validateContext(body.context)
+    ) {
+      return res.status(400).json({
+        error: 'El tema o contexto no es válido.'
+      });
     }
-  );
 
-  router.post(
-    '/learning/research',
-    requireAuth,
-    (req, res) => {
-      const body = req.body || {};
+    return executeLearning(req, res, ({ userId }) =>
+      learningEngine.learnFromTutors({
+        userId,
+        topic: body.topic,
+        context: body.context || {}
+      })
+    );
+  });
 
-      if (
-        typeof body.topic !== 'string' ||
-        !body.topic.trim() ||
-        body.topic.length > 500
-      ) {
-        return res.status(400).json({
-          error: 'Debes proporcionar un tema válido.'
-        });
-      }
+  router.post('/learning/research', requireAuth, (req, res) => {
+    const body = req.body || {};
 
-      if (
-        body.context !== undefined &&
-        (
-          !body.context ||
-          typeof body.context !== 'object' ||
-          Array.isArray(body.context)
-        )
-      ) {
-        return res.status(400).json({
-          error: 'El contexto debe ser un objeto.'
-        });
-      }
-
-      return executeLearning(
-        req,
-        res,
-        data => learningEngine.researchTopic(data)
-      );
+    if (
+      typeof body.topic !== 'string' ||
+      !body.topic.trim() ||
+      body.topic.length > 500 ||
+      !validateContext(body.context)
+    ) {
+      return res.status(400).json({
+        error: 'El tema o contexto no es válido.'
+      });
     }
-  );
 
-  router.post(
-    '/learning/experience',
-    requireAuth,
-    (req, res) => {
-      const body = req.body || {};
+    return executeLearning(req, res, ({ userId }) =>
+      learningEngine.researchTopic({
+        userId,
+        topic: body.topic,
+        context: body.context || {}
+      })
+    );
+  });
 
-      if (
-        typeof body.experience !== 'string' ||
-        !body.experience.trim() ||
-        body.experience.length > 50000
-      ) {
-        return res.status(400).json({
-          error: 'Debes proporcionar una experiencia válida.'
-        });
-      }
+  router.post('/learning/experience', requireAuth, (req, res) => {
+    const body = req.body || {};
 
-      if (
-        body.context !== undefined &&
-        (
-          !body.context ||
-          typeof body.context !== 'object' ||
-          Array.isArray(body.context)
-        )
-      ) {
-        return res.status(400).json({
-          error: 'El contexto debe ser un objeto.'
-        });
-      }
-
-      return executeLearning(
-        req,
-        res,
-        data => learningEngine.learnFromExperience(data)
-      );
+    if (
+      typeof body.experience !== 'string' ||
+      !body.experience.trim() ||
+      body.experience.length > 50000 ||
+      !validateContext(body.context)
+    ) {
+      return res.status(400).json({
+        error: 'La experiencia o contexto no es válido.'
+      });
     }
-  );
+
+    return executeLearning(req, res, ({ userId }) =>
+      learningEngine.learnFromExperience({
+        userId,
+        experience: body.experience,
+        context: body.context || {}
+      })
+    );
+  });
 
   return router;
 }
