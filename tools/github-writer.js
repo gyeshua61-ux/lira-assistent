@@ -1,24 +1,17 @@
 'use strict';
 
-const { Octokit } = require('@octokit/rest');
-const { createAppAuth } = require('@octokit/auth-app');
-const { readConfig } = require('../api/config');
+const { createGitHubClient } = require('../api/github');
 
-function createGitHubClient() {
-  const config = readConfig().github;
-
-  if (!config.appId || !config.privateKey || !config.installationId) {
-    throw new Error('La conexión de GitHub no está configurada.');
+function validateText(value, field, maxLength = 500) {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.length > maxLength
+  ) {
+    throw new Error(`El campo ${field} no es válido.`);
   }
 
-  return new Octokit({
-    authStrategy: createAppAuth,
-    auth: {
-      appId: config.appId,
-      privateKey: config.privateKey,
-      installationId: config.installationId
-    }
-  });
+  return value.trim();
 }
 
 async function updateGitHubFile({
@@ -27,17 +20,32 @@ async function updateGitHubFile({
   path,
   content,
   message,
-  branch
+  branch,
+  userId
 }) {
-  if (!owner || !repo || !path || typeof content !== 'string') {
-    throw new Error('Faltan datos para actualizar el archivo.');
+  owner = validateText(owner, 'owner', 100);
+  repo = validateText(repo, 'repo', 100);
+  path = validateText(path, 'path', 1000);
+  message = validateText(message, 'message', 500);
+
+  if (typeof content !== 'string') {
+    throw new Error('El contenido debe ser texto.');
   }
 
-  if (!message || !message.trim()) {
-    throw new Error('Debes indicar un mensaje para el commit.');
+  if (
+    typeof userId !== 'string' ||
+    !userId.trim() ||
+    userId.length > 128
+  ) {
+    throw new Error('Se necesita un usuario autenticado.');
   }
 
-  const octokit = createGitHubClient();
+  if (branch) {
+    branch = validateText(branch, 'branch', 200);
+  }
+
+  // Utiliza exclusivamente la instalación del usuario.
+  const octokit = createGitHubClient(userId.trim());
 
   let sha;
 
@@ -64,7 +72,7 @@ async function updateGitHubFile({
     owner,
     repo,
     path,
-    message: message.trim(),
+    message,
     content: Buffer.from(content, 'utf8').toString('base64'),
     ...(sha ? { sha } : {}),
     ...(branch ? { branch } : {})
@@ -73,7 +81,7 @@ async function updateGitHubFile({
   return {
     path,
     commit: result.data.commit.sha,
-    url: result.data.content.html_url
+    url: result.data.content?.html_url
   };
 }
 
