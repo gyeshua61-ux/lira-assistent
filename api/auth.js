@@ -27,7 +27,7 @@ function getFirebaseAuth() {
     !config.privateKey
   ) {
     const error = new Error(
-      'La autenticación de Firebase no está configurada.'
+      'Firebase Admin no está configurado correctamente.'
     );
 
     error.statusCode = 503;
@@ -59,9 +59,17 @@ async function requireAuth(req, res, next) {
     });
   }
 
+  let stage = 'Inicializando Firebase Admin';
+
   try {
-    const decodedToken = await getFirebaseAuth()
-      .verifyIdToken(match[1], true);
+    const auth = getFirebaseAuth();
+
+    stage = 'Verificando token de Firebase';
+
+    const decodedToken = await auth.verifyIdToken(
+      match[1],
+      true
+    );
 
     if (!decodedToken.uid) {
       return res.status(401).json({
@@ -76,6 +84,7 @@ async function requireAuth(req, res, next) {
     };
 
     return next();
+
   } catch (error) {
     if (error.statusCode === 503) {
       return res.status(503).json({
@@ -83,10 +92,11 @@ async function requireAuth(req, res, next) {
       });
     }
 
-    console.error(
-      'Error verificando autenticación:',
-      error.code || 'AUTH_ERROR'
-    );
+    console.error('ERROR FIREBASE LIRA:', {
+      etapa: stage,
+      codigo: error.code || 'AUTH_ERROR',
+      mensaje: error.message || 'Sin mensaje adicional'
+    });
 
     return res.status(401).json({
       error: 'Tu sesión no es válida o ha expirado.'
