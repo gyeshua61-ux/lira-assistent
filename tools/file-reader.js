@@ -2,20 +2,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const { getUserWorkspace } = require('./workspace-path');
 
-const WORKSPACE = path.resolve(
-  process.env.LIRA_WORKSPACE_DIR ||
-  path.join(process.cwd(), 'workspace')
-);
-
-function readTextFile(filePath) {
+function readTextFile(filePath, userId) {
   if (typeof filePath !== 'string' || !filePath.trim()) {
     throw new Error('Debes indicar una ruta válida.');
   }
 
-  fs.mkdirSync(WORKSPACE, { recursive: true });
-
-  const root = fs.realpathSync(WORKSPACE);
+  const root = getUserWorkspace(userId);
   const target = path.resolve(root, filePath);
   const relative = path.relative(root, target);
 
