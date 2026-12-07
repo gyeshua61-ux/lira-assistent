@@ -2,16 +2,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const { getUserWorkspace } = require('./workspace-path');
 
-const WORKSPACE = path.resolve(
-  process.env.LIRA_WORKSPACE_DIR ||
-  path.join(process.cwd(), 'workspace')
-);
-
-function listFiles(directory = '.') {
-  fs.mkdirSync(WORKSPACE, { recursive: true });
-
-  const root = fs.realpathSync(WORKSPACE);
+function listFiles(directory = '.', userId) {
+  const root = getUserWorkspace(userId);
   const target = path.resolve(root, directory);
   const relative = path.relative(root, target);
 
