@@ -4,11 +4,33 @@ const { Octokit } = require('@octokit/rest');
 const { createAppAuth } = require('@octokit/auth-app');
 const { readConfig } = require('./config');
 
-function createGitHubClient() {
-  const config = readConfig().github;
+const {
+  getGitHubConnection
+} = require('../integrations/github-connections');
 
-  if (!config.appId || !config.privateKey || !config.installationId) {
-    throw new Error('La conexión de GitHub no está configurada.');
+function createGitHubClient(userId) {
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  const config = readConfig().github;
+  const connection = getGitHubConnection(userId);
+
+  if (!config.appId || !config.privateKey) {
+    throw new Error('La aplicación GitHub de LIRA no está configurada.');
+  }
+
+  if (!connection || !connection.installationId) {
+    throw new Error('Este usuario todavía no ha conectado GitHub.');
+  }
+
+  const installationId = Number(connection.installationId);
+
+  if (
+    !Number.isSafeInteger(installationId) ||
+    installationId <= 0
+  ) {
+    throw new Error('La instalación GitHub del usuario no es válida.');
   }
 
   return new Octokit({
@@ -16,13 +38,13 @@ function createGitHubClient() {
     auth: {
       appId: config.appId,
       privateKey: config.privateKey,
-      installationId: config.installationId
+      installationId
     }
   });
 }
 
-async function listRepositories() {
-  const octokit = createGitHubClient();
+async function listRepositories(userId) {
+  const octokit = createGitHubClient(userId);
 
   const { data } =
     await octokit.apps.listReposAccessibleToInstallation({
@@ -38,8 +60,17 @@ async function listRepositories() {
   }));
 }
 
-async function listRepositoryFiles(owner, repo, branch) {
-  const octokit = createGitHubClient();
+async function listRepositoryFiles(
+  userId,
+  owner,
+  repo,
+  branch
+) {
+  if (!owner || !repo) {
+    throw new Error('Debes indicar el propietario y el repositorio.');
+  }
+
+  const octokit = createGitHubClient(userId);
 
   const { data: repository } = await octokit.repos.get({
     owner,
@@ -73,8 +104,18 @@ async function listRepositoryFiles(owner, repo, branch) {
   };
 }
 
-async function readRepositoryFile(owner, repo, filePath, ref) {
-  const octokit = createGitHubClient();
+async function readRepositoryFile(
+  userId,
+  owner,
+  repo,
+  filePath,
+  ref
+) {
+  if (!owner || !repo || !filePath) {
+    throw new Error('Faltan datos para leer el archivo.');
+  }
+
+  const octokit = createGitHubClient(userId);
 
   const { data } = await octokit.repos.getContent({
     owner,
