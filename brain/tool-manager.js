@@ -1,6 +1,7 @@
 'use strict';
 
 const tools = require('../tools');
+const memory = require('../memory');
 
 const TOOL_SCHEMAS = Object.freeze([
   {
@@ -23,9 +24,9 @@ const TOOL_SCHEMAS = Object.freeze([
       parameters: {
         type: 'object',
         properties: {
-          owner: { type: 'string', description: 'Propietario del repositorio.' },
-          repo: { type: 'string', description: 'Nombre del repositorio.' },
-          branch: { type: 'string', description: 'Rama opcional.' }
+          owner: { type: 'string' },
+          repo: { type: 'string' },
+          branch: { type: 'string' }
         },
         required: ['owner', 'repo'],
         additionalProperties: false
@@ -36,14 +37,14 @@ const TOOL_SCHEMAS = Object.freeze([
     type: 'function',
     function: {
       name: 'readGitHubFile',
-      description: 'Lee el contenido de un archivo de un repositorio de GitHub.',
+      description: 'Lee un archivo de un repositorio de GitHub.',
       parameters: {
         type: 'object',
         properties: {
-          owner: { type: 'string', description: 'Propietario del repositorio.' },
-          repo: { type: 'string', description: 'Nombre del repositorio.' },
-          filePath: { type: 'string', description: 'Ruta del archivo.' },
-          branch: { type: 'string', description: 'Rama opcional.' }
+          owner: { type: 'string' },
+          repo: { type: 'string' },
+          filePath: { type: 'string' },
+          branch: { type: 'string' }
         },
         required: ['owner', 'repo', 'filePath'],
         additionalProperties: false
@@ -58,7 +59,7 @@ const TOOL_SCHEMAS = Object.freeze([
       parameters: {
         type: 'object',
         properties: {
-          filePath: { type: 'string', description: 'Ruta del archivo.' }
+          filePath: { type: 'string' }
         },
         required: ['filePath'],
         additionalProperties: false
@@ -73,8 +74,156 @@ const TOOL_SCHEMAS = Object.freeze([
       parameters: {
         type: 'object',
         properties: {
-          directory: { type: 'string', description: 'Carpeta que se desea consultar.' }
+          directory: { type: 'string' }
         },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'saveNote',
+      description: 'Guarda una nota en la memoria privada del usuario.',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string' },
+          projectId: { type: 'string' }
+        },
+        required: ['text'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'getNotes',
+      description: 'Consulta las notas guardadas por el usuario.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string' }
+        },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'searchNotes',
+      description: 'Busca información dentro de las notas del usuario.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string' }
+        },
+        required: ['query'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'createProject',
+      description: 'Crea un proyecto en la memoria privada del usuario.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          description: { type: 'string' },
+          status: { type: 'string' },
+          repository: { type: 'string' }
+        },
+        required: ['name'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'getProjects',
+      description: 'Lista los proyectos guardados por el usuario.',
+      parameters: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'createTask',
+      description: 'Crea una tarea en la memoria privada del usuario.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          description: { type: 'string' },
+          projectId: { type: 'string' }
+        },
+        required: ['title'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'getTasks',
+      description: 'Consulta las tareas del usuario.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string' }
+        },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'completeTask',
+      description: 'Marca una tarea del usuario como completada.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' }
+        },
+        required: ['id'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'searchTasks',
+      description: 'Busca tareas del usuario por su contenido.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string' }
+        },
+        required: ['query'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'getPendingTasks',
+      description: 'Consulta las tareas pendientes del usuario.',
+      parameters: {
+        type: 'object',
+        properties: {},
         additionalProperties: false
       }
     }
@@ -86,6 +235,19 @@ const AVAILABLE_TOOLS = Object.freeze(
     TOOL_SCHEMAS.map(item => [item.function.name, true])
   )
 );
+
+const MEMORY_TOOLS = new Set([
+  'saveNote',
+  'getNotes',
+  'searchNotes',
+  'createProject',
+  'getProjects',
+  'createTask',
+  'getTasks',
+  'completeTask',
+  'searchTasks',
+  'getPendingTasks'
+]);
 
 function getAvailableTools() {
   return Object.keys(AVAILABLE_TOOLS);
@@ -131,12 +293,28 @@ function validateArguments(args, allowedFields) {
   }
 }
 
-async function executeTool(name, args = {}) {
+function requireUserId(userId) {
+  if (
+    typeof userId !== 'string' ||
+    !userId.trim() ||
+    userId.length > 128
+  ) {
+    throw new Error('Se necesita un usuario autenticado para usar la memoria.');
+  }
+
+  return userId.trim();
+}
+
+async function executeTool(name, args = {}, userId) {
   if (
     typeof name !== 'string' ||
     !Object.prototype.hasOwnProperty.call(AVAILABLE_TOOLS, name)
   ) {
     throw new Error('La herramienta solicitada no está permitida.');
+  }
+
+  if (MEMORY_TOOLS.has(name)) {
+    userId = requireUserId(userId);
   }
 
   switch (name) {
@@ -186,6 +364,121 @@ async function executeTool(name, args = {}) {
         : validateText(args.directory, 'directory', 1000);
 
       return await tools.listFiles(directory);
+    }
+
+    case 'saveNote': {
+      validateArguments(args, ['text', 'projectId']);
+
+      const text = validateText(args.text, 'text', 5000);
+      const projectId = validateOptionalText(args.projectId, 'projectId', 128);
+
+      return memory.notes.createNote(userId, text, projectId || null);
+    }
+
+    case 'getNotes': {
+      validateArguments(args, ['projectId']);
+
+      const projectId = validateOptionalText(args.projectId, 'projectId', 128);
+
+      return memory.notes.getNotes(userId, projectId || null);
+    }
+
+    case 'searchNotes': {
+      validateArguments(args, ['query']);
+
+      const query = validateText(args.query, 'query', 500);
+
+      return memory.notes.searchNotes(userId, query);
+    }
+
+    case 'createProject': {
+      validateArguments(args, [
+        'name',
+        'description',
+        'status',
+        'repository'
+      ]);
+
+      const project = {
+        name: validateText(args.name, 'name', 200),
+        description: validateOptionalText(
+          args.description,
+          'description',
+          5000
+        ) || '',
+        status: validateOptionalText(
+          args.status,
+          'status',
+          50
+        ) || 'active',
+        repository: validateOptionalText(
+          args.repository,
+          'repository',
+          500
+        ) || null
+      };
+
+      return memory.projects.createProject(userId, project);
+    }
+
+    case 'getProjects': {
+      validateArguments(args, []);
+
+      return memory.projects.getProjects(userId);
+    }
+
+    case 'createTask': {
+      validateArguments(args, [
+        'title',
+        'description',
+        'projectId'
+      ]);
+
+      const task = {
+        title: validateText(args.title, 'title', 200),
+        description: validateOptionalText(
+          args.description,
+          'description',
+          5000
+        ) || '',
+        projectId: validateOptionalText(
+          args.projectId,
+          'projectId',
+          128
+        ) || null
+      };
+
+      return memory.tasks.createTask(userId, task);
+    }
+
+    case 'getTasks': {
+      validateArguments(args, ['projectId']);
+
+      const projectId = validateOptionalText(args.projectId, 'projectId', 128);
+
+      return memory.tasks.getTasks(userId, projectId || null);
+    }
+
+    case 'completeTask': {
+      validateArguments(args, ['id']);
+
+      const id = validateText(args.id, 'id', 128);
+
+      return memory.tasks.completeTask(userId, id);
+    }
+
+    case 'searchTasks': {
+      validateArguments(args, ['query']);
+
+      const query = validateText(args.query, 'query', 500);
+
+      return memory.taskSearch.searchTasks(userId, query);
+    }
+
+    case 'getPendingTasks': {
+      validateArguments(args, []);
+
+      return memory.taskSearch.getPendingTasks(userId);
     }
 
     default:
