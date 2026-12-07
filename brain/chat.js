@@ -62,13 +62,22 @@ function sanitizeHistory(history) {
   return safeHistory;
 }
 
-async function processMessage(message, history = []) {
+async function processMessage(message, history = [], user) {
   const cleanMessage = validateMessage(message);
   const safeHistory = sanitizeHistory(history);
 
+  if (
+    !user ||
+    typeof user.uid !== 'string' ||
+    !user.uid.trim()
+  ) {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
   const response = await askAI(
     cleanMessage,
-    safeHistory
+    safeHistory,
+    user.uid
   );
 
   if (typeof response !== 'string' || !response.trim()) {
