@@ -55,7 +55,7 @@ const TOOL_SCHEMAS = Object.freeze([
     type: 'function',
     function: {
       name: 'readTextFile',
-      description: 'Lee un archivo de texto permitido del espacio de trabajo.',
+      description: 'Lee un archivo de texto permitido del espacio de trabajo privado del usuario.',
       parameters: {
         type: 'object',
         properties: {
@@ -70,7 +70,7 @@ const TOOL_SCHEMAS = Object.freeze([
     type: 'function',
     function: {
       name: 'listFiles',
-      description: 'Muestra los archivos de una carpeta permitida.',
+      description: 'Muestra los archivos de una carpeta privada del usuario.',
       parameters: {
         type: 'object',
         properties: {
@@ -249,6 +249,11 @@ const MEMORY_TOOLS = new Set([
   'getPendingTasks'
 ]);
 
+const USER_WORKSPACE_TOOLS = new Set([
+  'readTextFile',
+  'listFiles'
+]);
+
 function getAvailableTools() {
   return Object.keys(AVAILABLE_TOOLS);
 }
@@ -299,7 +304,7 @@ function requireUserId(userId) {
     !userId.trim() ||
     userId.length > 128
   ) {
-    throw new Error('Se necesita un usuario autenticado para usar la memoria.');
+    throw new Error('Se necesita un usuario autenticado.');
   }
 
   return userId.trim();
@@ -313,7 +318,10 @@ async function executeTool(name, args = {}, userId) {
     throw new Error('La herramienta solicitada no está permitida.');
   }
 
-  if (MEMORY_TOOLS.has(name)) {
+  if (
+    MEMORY_TOOLS.has(name) ||
+    USER_WORKSPACE_TOOLS.has(name)
+  ) {
     userId = requireUserId(userId);
   }
 
@@ -353,7 +361,8 @@ async function executeTool(name, args = {}, userId) {
       validateArguments(args, ['filePath']);
 
       const filePath = validateText(args.filePath, 'filePath', 1000);
-      return await tools.readTextFile(filePath);
+
+      return await tools.readTextFile(filePath, userId);
     }
 
     case 'listFiles': {
@@ -363,7 +372,7 @@ async function executeTool(name, args = {}, userId) {
         ? '.'
         : validateText(args.directory, 'directory', 1000);
 
-      return await tools.listFiles(directory);
+      return await tools.listFiles(directory, userId);
     }
 
     case 'saveNote': {
@@ -491,3 +500,4 @@ module.exports = {
   getToolDefinitions,
   executeTool
 };
+      
