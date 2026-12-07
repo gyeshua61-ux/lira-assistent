@@ -1,5 +1,7 @@
 'use strict';
 
+const { createMentorCoordinator } = require('./mentor-coordinator');
+
 const MAX_KNOWLEDGE_LENGTH = 50000;
 
 function validateUserId(userId) {
@@ -69,8 +71,11 @@ function createLearningEngine({
   knowledgeStore,
   learningPolicy
 } = {}) {
+  const configuredMentorCoordinator =
+    mentorCoordinator || createMentorCoordinator();
+
   validateDependencies({
-    mentorCoordinator,
+    mentorCoordinator: configuredMentorCoordinator,
     researchEngine,
     experienceCollector,
     knowledgeEvaluator,
@@ -198,7 +203,7 @@ function createLearningEngine({
         data: { topic, context }
       });
 
-      const result = await mentorCoordinator.collectLessons({
+      const result = await configuredMentorCoordinator.collectLessons({
         userId,
         topic: topic.trim(),
         context
@@ -300,3 +305,4 @@ function createLearningEngine({
 module.exports = {
   createLearningEngine
 };
+      
