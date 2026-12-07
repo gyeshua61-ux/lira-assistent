@@ -1,0 +1,295 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const CONNECTIONS_DIR = path.resolve(
+  process.env.LIRA_GITHUB_CONNECTIONS_DIR ||
+  path.join(
+    process.env.LIRA_MEMORY_DIR || '/data/memory',
+    '..',
+    'github-connections'
+  )
+);
+
+function validateUserId(userId) {
+  if (
+    typeof userId !== 'string' ||
+    !userId.trim() ||
+    userId.length > 128
+  ) {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  return userId.trim();
+}
+
+function getEncryptionKey() {
+  const encodedKey = process.env.LIRA_GITHUB_CONNECTIONS_KEY;
+
+  if (!encodedKey) {
+    throw new Error(
+      'La clave de cifrado de conexiones GitHub no está configurada.'
+    );
+  }
+
+  const key = Buffer.from(encodedKey, 'base64');
+
+  if (key.length !== 32) {
+    throw new Error(
+      'La clave de cifrado GitHub debe contener 32 bytes en base64.'
+    );
+  }
+
+  return key;
+}
+
+function getUserHash(userId) {
+  return crypto
+    .createHash('sha256')
+    .update(validateUserId(userId))
+    .digest('hex');
+}
+
+function getConnectionFile(userId) {
+  return path.join(
+    CONNECTIONS_DIR,
+    `${getUserHash(userId)}.json`
+  );
+}
+
+function ensureDirectory() {
+  fs.mkdirSync(CONNECTIONS_DIR, {
+    recursive: true,
+    mode: 0o700
+  });
+
+  const stats = fs.lstatSync(CONNECTIONS_DIR);
+
+  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+    throw new Error('El almacenamiento GitHub no es válido.');
+  }
+
+  fs.chmodSync(CONNECTIONS_DIR, 0o700);
+}
+
+function validateConnection(connection) {
+  if (
+    !connection ||
+    typeof connection !== 'object' ||
+    !/^\d{1,20}$/.test(String(connection.installationId || ''))
+  ) {
+    throw new Error('La conexión GitHub no es válida.');
+  }
+
+  const accountLogin =
+    typeof connection.accountLogin === 'string'
+      ? connection.accountLogin.trim().slice(0, 100)
+      : null;
+
+  const accountId =
+    connection.accountId === null ||
+    connection.accountId === undefined
+      ? null
+      : Number(connection.accountId);
+
+  if (
+    accountId !== null &&
+    (!Number.isSafeInteger(accountId) || accountId <= 0)
+  ) {
+    throw new Error('La cuenta GitHub no es válida.');
+  }
+
+  return {
+    version: 1,
+    installationId: String(connection.installationId),
+    accountId,
+    accountLogin,
+    connectedAt:
+      typeof connection.connectedAt === 'string'
+        ? connection.connectedAt
+        : new Date().toISOString()
+  };
+}
+
+function encryptConnection(userHash, connection) {
+  const key = getEncryptionKey();
+  const iv = crypto.randomBytes(12);
+
+  const cipher = crypto.createCipheriv(
+    'aes-256-gcm',
+    key,
+    iv
+  );
+
+  cipher.setAAD(
+    Buffer.from(`lira-github-connection:v1:${userHash}`)
+  );
+
+  const encrypted = Buffer.concat([
+    cipher.update(JSON.stringify(connection), 'utf8'),
+    cipher.final()
+  ]);
+
+  return {
+    version: 1,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64')
+  };
+}
+
+function decryptConnection(userHash, envelope) {
+  if (
+    !envelope ||
+    envelope.version !== 1 ||
+    typeof envelope.iv !== 'string' ||
+    typeof envelope.tag !== 'string' ||
+    typeof envelope.data !== 'string'
+  ) {
+    throw new Error('El registro GitHub no es válido.');
+  }
+
+  const key = getEncryptionKey();
+
+  const iv = Buffer.from(envelope.iv, 'base64');
+  const tag = Buffer.from(envelope.tag, 'base64');
+  const encrypted = Buffer.from(envelope.data, 'base64');
+
+  if (
+    iv.length !== 12 ||
+    tag.length !== 16 ||
+    !encrypted.length
+  ) {
+    throw new Error('El registro GitHub está dañado.');
+  }
+
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    key,
+    iv
+  );
+
+  decipher.setAAD(
+    Buffer.from(`lira-github-connection:v1:${userHash}`)
+  );
+
+  decipher.setAuthTag(tag);
+
+  const decrypted = Buffer.concat([
+    decipher.update(encrypted),
+    decipher.final()
+  ]);
+
+  return validateConnection(
+    JSON.parse(decrypted.toString('utf8'))
+  );
+}
+
+function saveGitHubConnection(userId, connection) {
+  const userHash = getUserHash(userId);
+  const file = getConnectionFile(userId);
+
+  ensureDirectory();
+
+  const safeConnection = validateConnection(connection);
+  const encrypted = encryptConnection(
+    userHash,
+    safeConnection
+  );
+
+  const temporaryFile = path.join(
+    CONNECTIONS_DIR,
+    `${userHash}-${crypto.randomUUID()}.tmp`
+  );
+
+  try {
+    fs.writeFileSync(
+      temporaryFile,
+      JSON.stringify(encrypted),
+      {
+        encoding: 'utf8',
+        flag: 'wx',
+        mode: 0o600
+      }
+    );
+
+    fs.renameSync(temporaryFile, file);
+    fs.chmodSync(file, 0o600);
+
+    return {
+      connected: true,
+      accountLogin: safeConnection.accountLogin,
+      connectedAt: safeConnection.connectedAt
+    };
+  } catch (error) {
+    try {
+      if (fs.existsSync(temporaryFile)) {
+        fs.unlinkSync(temporaryFile);
+      }
+    } catch (_) {
+      // Se conserva el error original.
+    }
+
+    throw new Error(
+      'No se pudo guardar la conexión GitHub.'
+    );
+  }
+}
+
+function getGitHubConnection(userId) {
+  const userHash = getUserHash(userId);
+  const file = getConnectionFile(userId);
+
+  ensureDirectory();
+
+  if (!fs.existsSync(file)) {
+    return null;
+  }
+
+  try {
+    const stats = fs.lstatSync(file);
+
+    if (stats.isSymbolicLink() || !stats.isFile()) {
+      throw new Error('Archivo de conexión no válido.');
+    }
+
+    const envelope = JSON.parse(
+      fs.readFileSync(file, 'utf8')
+    );
+
+    return decryptConnection(userHash, envelope);
+  } catch (_) {
+    throw new Error(
+      'No se pudo recuperar la conexión GitHub.'
+    );
+  }
+}
+
+function deleteGitHubConnection(userId) {
+  const file = getConnectionFile(userId);
+
+  ensureDirectory();
+
+  if (!fs.existsSync(file)) {
+    return { disconnected: true };
+  }
+
+  const stats = fs.lstatSync(file);
+
+  if (stats.isSymbolicLink() || !stats.isFile()) {
+    throw new Error('El registro GitHub no es válido.');
+  }
+
+  fs.unlinkSync(file);
+
+  return { disconnected: true };
+}
+
+module.exports = {
+  saveGitHubConnection,
+  getGitHubConnection,
+  deleteGitHubConnection
+};
+  
