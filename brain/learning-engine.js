@@ -1,21 +1,5 @@
 'use strict';
 
-/**
- * LIRA AI — Learning Engine
- *
- * Cerebro central del sistema de aprendizaje.
- *
- * Coordina:
- * - Las tres inteligencias tutoras.
- * - La inteligencia investigadora.
- * - Las experiencias internas de LIRA.
- * - La evaluación de conocimientos.
- * - El almacenamiento de memoria.
- *
- * Los módulos externos se inyectan como dependencias.
- * Este archivo no realiza llamadas externas por sí solo.
- */
-
 const MAX_KNOWLEDGE_LENGTH = 50000;
 
 function validateUserId(userId) {
@@ -24,9 +8,7 @@ function validateUserId(userId) {
     !userId.trim() ||
     userId.length > 128
   ) {
-    throw new Error(
-      'Se necesita un usuario autenticado para aprender.'
-    );
+    throw new Error('Se necesita un usuario autenticado.');
   }
 
   return userId.trim();
@@ -44,28 +26,41 @@ function validateTopic(topic) {
   return topic.trim();
 }
 
+function validateContext(context) {
+  if (
+    !context ||
+    typeof context !== 'object' ||
+    Array.isArray(context)
+  ) {
+    throw new Error('El contexto no es válido.');
+  }
+}
+
 function validateDependencies(dependencies) {
   if (
     !dependencies ||
     typeof dependencies !== 'object' ||
     Array.isArray(dependencies)
   ) {
-    throw new Error('Las dependencias del cerebro no son válidas.');
+    throw new Error('Las dependencias no son válidas.');
   }
 
-  const required = [
-    'mentorCoordinator',
-    'researchEngine',
-    'experienceCollector',
-    'knowledgeEvaluator',
-    'knowledgeStore',
-    'learningPolicy'
-  ];
+  const required = {
+    mentorCoordinator: 'collectLessons',
+    researchEngine: 'research',
+    experienceCollector: 'collect',
+    knowledgeEvaluator: 'evaluate',
+    knowledgeStore: 'save',
+    learningPolicy: 'canLearn'
+  };
 
-  for (const name of required) {
-    if (!dependencies[name]) {
+  for (const [name, method] of Object.entries(required)) {
+    if (
+      !dependencies[name] ||
+      typeof dependencies[name][method] !== 'function'
+    ) {
       throw new Error(
-        `Falta conectar el módulo de aprendizaje: ${name}.`
+        `El módulo ${name} no tiene la función ${method}.`
       );
     }
   }
@@ -84,11 +79,11 @@ function createLearningEngine(dependencies) {
       initialized: true,
       activeOperations,
       sources: {
-        mentors: Boolean(modules.mentorCoordinator),
-        externalResearch: Boolean(modules.researchEngine),
-        internalExperience: Boolean(modules.experienceCollector),
-        evaluation: Boolean(modules.knowledgeEvaluator),
-        memory: Boolean(modules.knowledgeStore)
+        mentors: true,
+        externalResearch: true,
+        internalExperience: true,
+        evaluation: true,
+        memory: true
       }
     };
   }
@@ -102,7 +97,7 @@ function createLearningEngine(dependencies) {
 
     if (allowed !== true) {
       throw new Error(
-        'La política de seguridad no autorizó este aprendizaje.'
+        'El aprendizaje no está autorizado.'
       );
     }
   }
@@ -118,7 +113,7 @@ function createLearningEngine(dependencies) {
       typeof result !== 'object' ||
       Array.isArray(result)
     ) {
-      throw new Error('La fuente no devolvió información válida.');
+      throw new Error('La fuente devolvió información inválida.');
     }
 
     const content =
@@ -133,8 +128,6 @@ function createLearningEngine(dependencies) {
       throw new Error('El contenido de aprendizaje no es válido.');
     }
 
-    await authorizeLearning(userId, source, result);
-
     const evaluation = await modules.knowledgeEvaluator.evaluate({
       userId,
       source,
@@ -143,10 +136,7 @@ function createLearningEngine(dependencies) {
       metadata: result.metadata || {}
     });
 
-    if (
-      !evaluation ||
-      evaluation.approved !== true
-    ) {
+    if (!evaluation || evaluation.approved !== true) {
       return {
         saved: false,
         reason: 'El conocimiento no superó la evaluación.',
@@ -163,16 +153,13 @@ function createLearningEngine(dependencies) {
       learnedAt: new Date().toISOString()
     };
 
-    const saved = await modules.knowledgeStore.save({
+    await modules.knowledgeStore.save({
       userId,
       knowledge
     });
 
     return {
       saved: true,
-      knowledgeId: saved && saved.id
-        ? saved.id
-        : null,
       source,
       topic,
       learnedAt: knowledge.learnedAt
@@ -185,10 +172,7 @@ function createLearningEngine(dependencies) {
     try {
       return await callback();
     } finally {
-      activeOperations = Math.max(
-        0,
-        activeOperations - 1
-      );
+      activeOperations = Math.max(0, activeOperations - 1);
     }
   }
 
@@ -200,6 +184,14 @@ function createLearningEngine(dependencies) {
     return runOperation(async () => {
       const cleanUserId = validateUserId(userId);
       const cleanTopic = validateTopic(topic);
+
+      validateContext(context);
+
+      await authorizeLearning(
+        cleanUserId,
+        'mentors',
+        { topic: cleanTopic, context }
+      );
 
       const result =
         await modules.mentorCoordinator.collectLessons({
@@ -225,6 +217,14 @@ function createLearningEngine(dependencies) {
     return runOperation(async () => {
       const cleanUserId = validateUserId(userId);
       const cleanTopic = validateTopic(topic);
+
+      validateContext(context);
+
+      await authorizeLearning(
+        cleanUserId,
+        'external_research',
+        { topic: cleanTopic, context }
+      );
 
       const result = await modules.researchEngine.research({
         userId: cleanUserId,
@@ -256,6 +256,12 @@ function createLearningEngine(dependencies) {
         throw new Error('La experiencia no es válida.');
       }
 
+      await authorizeLearning(
+        cleanUserId,
+        'internal_experience',
+        experience
+      );
+
       const result =
         await modules.experienceCollector.collect({
           userId: cleanUserId,
@@ -282,4 +288,3 @@ function createLearningEngine(dependencies) {
 module.exports = {
   createLearningEngine
 };
-    
