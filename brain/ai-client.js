@@ -107,7 +107,7 @@ async function requestAI(provider, config, messages) {
   }
 }
 
-async function runProvider(provider, config, messages) {
+async function runProvider(provider, config, messages, userId) {
   const conversation = [...messages];
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
@@ -154,7 +154,7 @@ async function runProvider(provider, config, messages) {
       let result;
 
       try {
-        result = await executeTool(toolName, args);
+        result = await executeTool(toolName, args, userId);
       } catch (error) {
         result = {
           error: error.message || 'No se pudo ejecutar la herramienta.'
@@ -172,7 +172,11 @@ async function runProvider(provider, config, messages) {
   throw new Error('No se pudo completar la respuesta de LIRA.');
 }
 
-async function askAI(message, history = []) {
+async function askAI(message, history = [], userId) {
+  if (typeof userId !== 'string' || !userId.trim()) {
+    throw new Error('Se necesita un usuario autenticado para consultar LIRA.');
+  }
+
   const config = readConfig().ai;
 
   const messages = [
@@ -195,7 +199,12 @@ async function askAI(message, history = []) {
 
   for (const provider of providers) {
     try {
-      return await runProvider(provider, config, messages);
+      return await runProvider(
+        provider,
+        config,
+        messages,
+        userId
+      );
 
     } catch (error) {
       errors.push({
@@ -224,4 +233,4 @@ module.exports = {
   requestAI,
   runProvider
 };
-        
+  
