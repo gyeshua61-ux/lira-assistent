@@ -27,8 +27,9 @@ function createResearchEngine({ researcher } = {}) {
       throw new Error('Research context must be an object.');
     }
 
+    // No compartimos el identificador del usuario
+    // con el proveedor externo.
     const response = await researcher.research({
-      userId,
       topic: topic.trim(),
       context
     });
@@ -46,7 +47,8 @@ function createResearchEngine({ researcher } = {}) {
     const sources = Array.isArray(response.sources)
       ? response.sources.filter(source =>
           source &&
-          typeof source === 'object'
+          typeof source === 'object' &&
+          !Array.isArray(source)
         )
       : [];
 
