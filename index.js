@@ -38,20 +38,15 @@ app.use(helmet({
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-// Mostrar la interfaz web de LIRA.
+// Mostrar los archivos de la interfaz web.
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Protección general contra solicitudes excesivas.
+// Protección general de la API.
 app.use('/api', apiLimiter);
 
-// Estado general del servicio.
+// Página principal de LIRA.
 app.get('/', (req, res) => {
-  res.json({
-    name: config.app.name,
-    version: config.app.version,
-    status: 'online',
-    message: 'Hola, soy Lira. Mi sistema está iniciado.'
-  });
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 // Comprobación de salud.
