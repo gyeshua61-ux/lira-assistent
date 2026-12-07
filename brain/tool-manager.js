@@ -8,7 +8,7 @@ const TOOL_SCHEMAS = Object.freeze([
     type: 'function',
     function: {
       name: 'getMyRepositories',
-      description: 'Obtiene la lista de repositorios disponibles en GitHub.',
+      description: 'Obtiene los repositorios de GitHub del usuario autenticado.',
       parameters: {
         type: 'object',
         properties: {},
@@ -20,7 +20,7 @@ const TOOL_SCHEMAS = Object.freeze([
     type: 'function',
     function: {
       name: 'exploreRepository',
-      description: 'Explora los archivos y carpetas de un repositorio de GitHub.',
+      description: 'Explora archivos de un repositorio al que tiene acceso el usuario autenticado.',
       parameters: {
         type: 'object',
         properties: {
@@ -37,7 +37,7 @@ const TOOL_SCHEMAS = Object.freeze([
     type: 'function',
     function: {
       name: 'readGitHubFile',
-      description: 'Lee un archivo de un repositorio de GitHub.',
+      description: 'Lee un archivo de un repositorio al que tiene acceso el usuario autenticado.',
       parameters: {
         type: 'object',
         properties: {
@@ -254,6 +254,12 @@ const USER_WORKSPACE_TOOLS = new Set([
   'listFiles'
 ]);
 
+const GITHUB_TOOLS = new Set([
+  'getMyRepositories',
+  'exploreRepository',
+  'readGitHubFile'
+]);
+
 function getAvailableTools() {
   return Object.keys(AVAILABLE_TOOLS);
 }
@@ -320,7 +326,8 @@ async function executeTool(name, args = {}, userId) {
 
   if (
     MEMORY_TOOLS.has(name) ||
-    USER_WORKSPACE_TOOLS.has(name)
+    USER_WORKSPACE_TOOLS.has(name) ||
+    GITHUB_TOOLS.has(name)
   ) {
     userId = requireUserId(userId);
   }
@@ -328,7 +335,7 @@ async function executeTool(name, args = {}, userId) {
   switch (name) {
     case 'getMyRepositories': {
       validateArguments(args, []);
-      return await tools.getMyRepositories();
+      return await tools.getMyRepositories(userId);
     }
 
     case 'exploreRepository': {
@@ -338,7 +345,12 @@ async function executeTool(name, args = {}, userId) {
       const repo = validateText(args.repo, 'repo', 100);
       const branch = validateOptionalText(args.branch, 'branch');
 
-      return await tools.exploreRepository(owner, repo, branch);
+      return await tools.exploreRepository(
+        owner,
+        repo,
+        branch,
+        userId
+      );
     }
 
     case 'readGitHubFile': {
@@ -353,7 +365,8 @@ async function executeTool(name, args = {}, userId) {
         owner,
         repo,
         filePath,
-        branch
+        branch,
+        userId
       );
     }
 
