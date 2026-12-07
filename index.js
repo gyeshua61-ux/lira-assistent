@@ -8,6 +8,8 @@ const helmet = require('helmet');
 const path = require('path');
 
 const chatRoute = require('./api/chat-route');
+const adminRoute = require('./api/admin-route');
+
 const { apiLimiter } = require('./api/rate-limit');
 const { readConfig } = require('./api/config');
 
@@ -38,18 +40,14 @@ app.use(helmet({
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-// Mostrar los archivos de la interfaz web.
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Protección general de la API.
 app.use('/api', apiLimiter);
 
-// Página principal de LIRA.
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Comprobación de salud.
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -57,17 +55,18 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Rutas de la API.
+// API del chat.
 app.use('/api', chatRoute);
 
-// Ruta para direcciones inexistentes.
+// API privada del administrador.
+app.use('/api', adminRoute);
+
 app.use((req, res) => {
   res.status(404).json({
     error: 'La ruta solicitada no existe.'
   });
 });
 
-// Manejo general de errores.
 app.use((err, req, res, next) => {
   console.error('Error del servidor:', err.message);
 
