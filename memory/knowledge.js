@@ -30,7 +30,11 @@ function getUserFile(userId) {
     .update(userId.trim())
     .digest('hex');
 
-  return path.join(KNOWLEDGE_DIR, userHash, 'knowledge.json');
+  return path.join(
+    KNOWLEDGE_DIR,
+    userHash,
+    'knowledge.json'
+  );
 }
 
 async function readKnowledge(userId) {
@@ -102,7 +106,9 @@ async function saveKnowledge({
     Array.isArray(evaluation) ||
     evaluation.approved !== true
   ) {
-    throw new Error('Knowledge must be approved before saving.');
+    throw new Error(
+      'Knowledge must be approved before saving.'
+    );
   }
 
   const records = await readKnowledge(userId);
@@ -125,7 +131,8 @@ async function saveKnowledge({
 
   const filePath = getUserFile(userId);
   const directory = path.dirname(filePath);
-  const temporaryPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+  const temporaryPath =
+    `${filePath}.${crypto.randomUUID()}.tmp`;
 
   await fs.mkdir(directory, { recursive: true });
 
@@ -176,6 +183,8 @@ async function searchKnowledge({
   return records
     .filter(record =>
       record &&
+      typeof record.topic === 'string' &&
+      typeof record.content === 'string' &&
       (
         record.topic.toLowerCase().includes(searchTerm) ||
         record.content.toLowerCase().includes(searchTerm)
@@ -188,6 +197,6 @@ async function searchKnowledge({
 module.exports = {
   readKnowledge,
   saveKnowledge,
+  save: saveKnowledge,
   searchKnowledge
 };
-  
