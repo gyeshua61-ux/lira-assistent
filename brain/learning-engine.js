@@ -2,6 +2,8 @@
 
 const { createMentorCoordinator } = require('./mentor-coordinator');
 const { createResearchEngine } = require('./research-engine');
+const knowledgeMemory = require('../memory/knowledge');
+const learningHistory = require('../memory/learning-history');
 
 const MAX_KNOWLEDGE_LENGTH = 50000;
 
@@ -41,7 +43,8 @@ function validateDependencies({
   experienceCollector,
   knowledgeEvaluator,
   knowledgeStore,
-  learningPolicy
+  learningPolicy,
+  historyStore
 }) {
   const dependencies = [
     [mentorCoordinator, 'collectLessons', 'mentorCoordinator'],
@@ -49,7 +52,8 @@ function validateDependencies({
     [experienceCollector, 'collect', 'experienceCollector'],
     [knowledgeEvaluator, 'evaluate', 'knowledgeEvaluator'],
     [knowledgeStore, 'save', 'knowledgeStore'],
-    [learningPolicy, 'canLearn', 'learningPolicy']
+    [learningPolicy, 'canLearn', 'learningPolicy'],
+    [historyStore, 'recordLearning', 'historyStore']
   ];
 
   for (const [dependency, method, name] of dependencies) {
@@ -69,8 +73,9 @@ function createLearningEngine({
   researchEngine,
   experienceCollector,
   knowledgeEvaluator,
-  knowledgeStore,
-  learningPolicy
+  knowledgeStore = knowledgeMemory,
+  learningPolicy,
+  historyStore = learningHistory
 } = {}) {
   const configuredMentorCoordinator =
     mentorCoordinator || createMentorCoordinator();
@@ -84,7 +89,8 @@ function createLearningEngine({
     experienceCollector,
     knowledgeEvaluator,
     knowledgeStore,
-    learningPolicy
+    learningPolicy,
+    historyStore
   });
 
   let activeOperations = 0;
@@ -99,6 +105,7 @@ function createLearningEngine({
         experienceCollector: true,
         knowledgeEvaluator: true,
         knowledgeStore: true,
+        learningHistory: true,
         learningPolicy: true
       }
     };
@@ -122,6 +129,38 @@ function createLearningEngine({
     }
   }
 
+  async function recordHistory({
+    userId,
+    topic,
+    source,
+    status,
+    knowledgeId = null,
+    evaluation = {},
+    metadata = {}
+  }) {
+    try {
+      const record = await historyStore.recordLearning({
+        userId,
+        topic,
+        source,
+        status,
+        knowledgeId,
+        evaluation,
+        metadata
+      });
+
+      return {
+        recorded: true,
+        historyId: record.id
+      };
+    } catch {
+      return {
+        recorded: false,
+        historyId: null
+      };
+    }
+  }
+
   async function evaluateAndRemember({
     userId,
     topic,
@@ -139,21 +178,34 @@ function createLearningEngine({
       );
     }
 
+    const metadata = result.metadata || {};
+
     const evaluation = await knowledgeEvaluator.evaluate({
       userId,
       topic,
       source,
       content: result.content,
-      metadata: result.metadata || {}
+      metadata
     });
 
     if (
       !evaluation ||
       evaluation.approved !== true
     ) {
+      const history = await recordHistory({
+        userId,
+        topic,
+        source,
+        status: 'rejected',
+        evaluation: evaluation || {},
+        metadata
+      });
+
       return {
         success: false,
         approved: false,
+        historyRecorded: history.recorded,
+        historyId: history.historyId,
         reason: 'Knowledge was not approved.',
         evaluation
       };
@@ -164,19 +216,34 @@ function createLearningEngine({
       topic,
       source,
       content: result.content.trim(),
-      metadata: result.metadata || {},
+      metadata,
       evaluation,
       savedAt: new Date().toISOString()
     });
 
-    if (!saved) {
+    if (
+      !saved ||
+      typeof saved.id !== 'string'
+    ) {
       throw new Error('Knowledge could not be saved.');
     }
+
+    const history = await recordHistory({
+      userId,
+      topic,
+      source,
+      status: 'approved',
+      knowledgeId: saved.id,
+      evaluation,
+      metadata
+    });
 
     return {
       success: true,
       approved: true,
-      knowledgeId: saved.id || null,
+      knowledgeId: saved.id,
+      historyRecorded: history.recorded,
+      historyId: history.historyId,
       evaluation
     };
   }
@@ -310,4 +377,3 @@ function createLearningEngine({
 module.exports = {
   createLearningEngine
 };
-        
