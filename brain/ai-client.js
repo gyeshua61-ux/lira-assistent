@@ -15,6 +15,7 @@ const PROVIDER_URLS = {
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOOL_RESULT_LENGTH = 20000;
+const MAX_PROVIDER_ERROR_LENGTH = 1800;
 
 function getProviderConfig(config, provider) {
   return config[provider];
@@ -34,6 +35,19 @@ function serializeToolResult(result) {
   }
 
   return content.slice(0, MAX_TOOL_RESULT_LENGTH);
+}
+
+function sanitizeProviderError(body, apiKey) {
+  let detail = typeof body === 'string' ? body : String(body || '');
+
+  if (apiKey) {
+    detail = detail.split(apiKey).join('[API KEY HIDDEN]');
+  }
+
+  detail = detail.replace(/Bearer\s+\S+/gi, 'Bearer [HIDDEN]');
+  detail = detail.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[API KEY HIDDEN]');
+
+  return detail.trim().slice(0, MAX_PROVIDER_ERROR_LENGTH);
 }
 
 async function requestAI(provider, config, messages) {
@@ -81,8 +95,21 @@ async function requestAI(provider, config, messages) {
     });
 
     if (!response.ok) {
+      let responseBody = '';
+
+      try {
+        responseBody = await response.text();
+      } catch {
+        responseBody = 'No se pudo leer el cuerpo de la respuesta.';
+      }
+
+      const detail = sanitizeProviderError(responseBody, apiKey);
+      const suffix = detail
+        ? ` Detalle del proveedor: ${detail}`
+        : '';
+
       throw new Error(
-        `El proveedor ${provider} respondió con error HTTP ${response.status}.`
+        `El proveedor ${provider} respondió con error HTTP ${response.status}.${suffix}`
       );
     }
 
@@ -233,4 +260,4 @@ module.exports = {
   requestAI,
   runProvider
 };
-  
+        
