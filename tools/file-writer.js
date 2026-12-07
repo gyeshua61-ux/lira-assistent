@@ -2,13 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { getUserWorkspace } = require('./workspace-path');
 
-const WORKSPACE = path.resolve(
-  process.env.LIRA_WORKSPACE_DIR ||
-  path.join(process.cwd(), 'workspace')
-);
-
-function writeTextFile(filePath, content, options = {}) {
+function writeTextFile(filePath, content, userId, options = {}) {
   if (typeof filePath !== 'string' || !filePath.trim()) {
     throw new Error('Debes indicar una ruta válida.');
   }
@@ -21,13 +17,15 @@ function writeTextFile(filePath, content, options = {}) {
     throw new Error('El archivo supera el límite de 1 MB.');
   }
 
-  fs.mkdirSync(WORKSPACE, { recursive: true });
-
-  const root = fs.realpathSync(WORKSPACE);
+  const root = getUserWorkspace(userId);
   const target = path.resolve(root, filePath);
   const relative = path.relative(root, target);
 
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+  if (
+    !relative ||
+    relative.startsWith('..') ||
+    path.isAbsolute(relative)
+  ) {
     throw new Error('La ruta está fuera del espacio de trabajo.');
   }
 
@@ -37,23 +35,32 @@ function writeTextFile(filePath, content, options = {}) {
   const realParent = fs.realpathSync(parent);
   const parentRelative = path.relative(root, realParent);
 
-  if (parentRelative.startsWith('..') || path.isAbsolute(parentRelative)) {
+  if (
+    parentRelative.startsWith('..') ||
+    path.isAbsolute(parentRelative)
+  ) {
     throw new Error('Acceso fuera del espacio de trabajo.');
   }
 
   if (fs.existsSync(target)) {
     if (!options.overwrite) {
-      throw new Error('El archivo ya existe. Se necesita autorización para reemplazarlo.');
+      throw new Error(
+        'El archivo ya existe. Se necesita autorización para reemplazarlo.'
+      );
     }
 
-    if (fs.lstatSync(target).isSymbolicLink() || !fs.statSync(target).isFile()) {
+    if (
+      fs.lstatSync(target).isSymbolicLink() ||
+      !fs.statSync(target).isFile()
+    ) {
       throw new Error('El destino no es un archivo normal.');
     }
   }
 
   fs.writeFileSync(target, content, {
     encoding: 'utf8',
-    flag: options.overwrite ? 'w' : 'wx'
+    flag: options.overwrite ? 'w' : 'wx',
+    mode: 0o600
   });
 
   return {
