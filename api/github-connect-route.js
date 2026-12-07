@@ -12,7 +12,9 @@ const { requireAuth } = require('./auth');
 const { readConfig } = require('./config');
 
 const {
-  saveGitHubConnection
+  saveGitHubConnection,
+  getGitHubConnection,
+  deleteGitHubConnection
 } = require('../integrations/github-connections');
 
 const router = express.Router();
@@ -176,7 +178,6 @@ function consumePendingState(payload) {
   );
 
   try {
-    // El cambio de nombre reclama el estado una sola vez.
     fs.renameSync(pendingFile, claimedFile);
 
     const record = JSON.parse(
@@ -224,11 +225,10 @@ function createAppClient() {
   });
 }
 
-// Iniciar conexión: requiere una sesión Firebase válida.
+// Iniciar conexión individual de GitHub.
 router.post('/github/connect/start', requireAuth, (req, res) => {
   try {
     const config = getGitHubConfig();
-
     const state = createPendingState(req.user.uid);
 
     const installUrl =
@@ -248,7 +248,55 @@ router.post('/github/connect/start', requireAuth, (req, res) => {
   }
 });
 
-// GitHub devuelve aquí al usuario después de autorizar la instalación.
+// Consultar el estado de GitHub del usuario autenticado.
+router.get('/github/status', requireAuth, (req, res) => {
+  try {
+    const connection = getGitHubConnection(req.user.uid);
+
+    if (!connection) {
+      return res.json({
+        success: true,
+        connected: false,
+        account: null,
+        connectedAt: null
+      });
+    }
+
+    return res.json({
+      success: true,
+      connected: true,
+      account: connection.accountLogin,
+      connectedAt: connection.connectedAt
+    });
+  } catch (error) {
+    console.error('No se pudo consultar el estado de GitHub.');
+
+    return res.status(500).json({
+      error: 'No se pudo consultar la conexión GitHub.'
+    });
+  }
+});
+
+// Desconectar únicamente la cuenta GitHub del usuario autenticado.
+router.post('/github/disconnect', requireAuth, (req, res) => {
+  try {
+    deleteGitHubConnection(req.user.uid);
+
+    return res.json({
+      success: true,
+      connected: false,
+      message: 'La cuenta GitHub se desconectó correctamente.'
+    });
+  } catch (error) {
+    console.error('No se pudo desconectar GitHub.');
+
+    return res.status(500).json({
+      error: 'No se pudo desconectar la cuenta GitHub.'
+    });
+  }
+});
+
+// Callback de autorización de GitHub.
 router.get('/github/connect/callback', async (req, res) => {
   try {
     const installationId = String(
@@ -270,12 +318,10 @@ router.get('/github/connect/callback', async (req, res) => {
 
     const payload = verifyState(req.query.state);
 
-    // Impide reutilizar una autorización anterior.
     consumePendingState(payload);
 
     const octokit = createAppClient();
 
-    // Comprueba la instalación directamente con GitHub.
     const { data: installation } =
       await octokit.apps.getInstallation({
         installation_id: Number(installationId)
@@ -294,8 +340,6 @@ router.get('/github/connect/callback', async (req, res) => {
       });
     }
 
-    // Vincula la instalación exclusivamente al UID autenticado
-    // que inició el proceso y quedó protegido dentro del state.
     await saveGitHubConnection(payload.uid, {
       installationId,
       accountId: installation.account.id,
@@ -320,4 +364,3 @@ router.get('/github/connect/callback', async (req, res) => {
 });
 
 module.exports = router;
-      
