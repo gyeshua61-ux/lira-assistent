@@ -54,6 +54,32 @@ const TOOL_SCHEMAS = Object.freeze([
   {
     type: 'function',
     function: {
+      name: 'updateGitHubFile',
+      description: 'Crea o actualiza un archivo en un repositorio de GitHub al que tiene acceso el usuario autenticado.',
+      parameters: {
+        type: 'object',
+        properties: {
+          owner: { type: 'string' },
+          repo: { type: 'string' },
+          path: { type: 'string' },
+          content: { type: 'string' },
+          message: { type: 'string' },
+          branch: { type: 'string' }
+        },
+        required: [
+          'owner',
+          'repo',
+          'path',
+          'content',
+          'message'
+        ],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'readTextFile',
       description: 'Lee un archivo de texto permitido del espacio de trabajo privado del usuario.',
       parameters: {
@@ -257,7 +283,8 @@ const USER_WORKSPACE_TOOLS = new Set([
 const GITHUB_TOOLS = new Set([
   'getMyRepositories',
   'exploreRepository',
-  'readGitHubFile'
+  'readGitHubFile',
+  'updateGitHubFile'
 ]);
 
 function getAvailableTools() {
@@ -368,6 +395,40 @@ async function executeTool(name, args = {}, userId) {
         branch,
         userId
       );
+    }
+
+    case 'updateGitHubFile': {
+      validateArguments(args, [
+        'owner',
+        'repo',
+        'path',
+        'content',
+        'message',
+        'branch'
+      ]);
+
+      const owner = validateText(args.owner, 'owner', 100);
+      const repo = validateText(args.repo, 'repo', 100);
+      const path = validateText(args.path, 'path', 1000);
+      const message = validateText(args.message, 'message', 500);
+      const branch = validateOptionalText(args.branch, 'branch', 200);
+
+      if (
+        typeof args.content !== 'string' ||
+        args.content.length > 1000000
+      ) {
+        throw new Error('El contenido del archivo no es válido.');
+      }
+
+      return await tools.updateGitHubFile({
+        owner,
+        repo,
+        path,
+        content: args.content,
+        message,
+        branch,
+        userId
+      });
     }
 
     case 'readTextFile': {
@@ -513,4 +574,3 @@ module.exports = {
   getToolDefinitions,
   executeTool
 };
-      
