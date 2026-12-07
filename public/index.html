@@ -1,331 +1,276 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#09090f">
-  <meta name="description" content="LIRA AI - Un universo de posibilidades.">
-  <title>LIRA AI</title>
-
-  <style>
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: Arial, sans-serif;
-      background: #09090f;
-      color: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-    }
-
-    .container {
-      width: 100%;
-      max-width: 410px;
-      text-align: center;
-    }
-
-    .logo {
-      width: 76px;
-      height: 76px;
-      margin: 0 auto 22px;
-      border-radius: 25px;
-      display: grid;
-      place-items: center;
-      background: linear-gradient(135deg, #9b5cff, #5426a8);
-      box-shadow: 0 0 45px #853cff55;
-      font-size: 35px;
-      font-weight: bold;
-    }
-
-    h1 {
-      margin: 0;
-      font-size: 38px;
-      letter-spacing: 7px;
-    }
-
-    .subtitle {
-      color: #a99abf;
-      margin: 12px 0 35px;
-      font-size: 14px;
-    }
-
-    .panel {
-      padding: 27px 22px;
-      background: #14131d;
-      border: 1px solid #292338;
-      border-radius: 20px;
-      text-align: left;
-    }
-
-    .panel h2 {
-      margin: 0 0 8px;
-      font-size: 22px;
-    }
-
-    .description {
-      color: #a6a1b1;
-      font-size: 13px;
-      margin-bottom: 25px;
-      line-height: 1.5;
-    }
-
-    label {
-      display: block;
-      margin: 16px 0 8px;
-      font-size: 13px;
-      color: #d4cce3;
-    }
-
-    input {
-      width: 100%;
-      padding: 15px;
-      border-radius: 11px;
-      border: 1px solid #373044;
-      outline: none;
-      background: #0c0b12;
-      color: white;
-      font-size: 15px;
-    }
-
-    input:focus {
-      border-color: #9860ed;
-    }
-
-    button {
-      width: 100%;
-      margin-top: 22px;
-      padding: 15px;
-      border: 0;
-      border-radius: 11px;
-      color: white;
-      font-weight: bold;
-      font-size: 15px;
-      background: linear-gradient(100deg, #8c4de5, #6332b5);
-      cursor: pointer;
-    }
-
-    button:disabled {
-      opacity: 0.6;
-      cursor: wait;
-    }
-
-    .switch {
-      margin-top: 22px;
-      text-align: center;
-      color: #b9a5df;
-      font-size: 13px;
-      cursor: pointer;
-    }
-
-    #message {
-      margin-top: 15px;
-      color: #e0b8ff;
-      font-size: 13px;
-      line-height: 1.5;
-      text-align: center;
-    }
-
-    footer {
-      margin-top: 28px;
-      color: #625d70;
-      font-size: 11px;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#09090f">
+<title>LIRA AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#09090f;color:#f7f4fc;font-family:Arial,sans-serif}
+button,input,textarea{font:inherit}
+.hidden{display:none!important}
+button{cursor:pointer}
+.auth{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:22px}
+.authbox{width:100%;max-width:410px;text-align:center}
+.logo{width:76px;height:76px;margin:0 auto 20px;border-radius:24px;display:grid;place-items:center;background:linear-gradient(135deg,#9b5cff,#5426a8);font-size:36px;font-weight:bold;box-shadow:0 0 40px #853cff55}
+h1{margin:0;letter-spacing:7px;font-size:38px}
+.sub{color:#a99abf;margin:12px 0 32px;font-size:14px}
+.panel{padding:25px 22px;background:#14131d;border:1px solid #292338;border-radius:20px;text-align:left}
+.panel h2{margin:0 0 8px}
+.desc{color:#aaa2b6;font-size:13px;line-height:1.5;margin-bottom:22px}
+label{display:block;margin:16px 0 8px;font-size:13px;color:#d4cce3}
+input{width:100%;padding:15px;border-radius:11px;border:1px solid #373044;background:#0c0b12;color:white;outline:none}
+input:focus,textarea:focus{border-color:#9860ed}
+.primary{border:0;border-radius:11px;color:white;font-weight:bold;background:linear-gradient(100deg,#8c4de5,#6332b5)}
+#submit{width:100%;padding:15px;margin-top:22px}
+button:disabled{opacity:.55}
+.switch{text-align:center;margin-top:20px;color:#c5a9f0;font-size:13px;cursor:pointer}
+#authMessage{min-height:20px;text-align:center;color:#e0b8ff;font-size:13px;margin-top:12px}
+footer{color:#625d70;font-size:11px;margin-top:25px}
+.chat{height:100dvh;max-width:1000px;margin:auto;display:flex;flex-direction:column;padding:0 16px}
+header{height:68px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #292338}
+.brand{display:flex;align-items:center;gap:10px;font-weight:bold;letter-spacing:3px}
+.mark{width:38px;height:38px;border-radius:13px;background:linear-gradient(135deg,#9b5cff,#5426a8);display:grid;place-items:center}
+.actions{display:flex;gap:8px}
+.secondary{background:#171421;border:1px solid #352a49;color:#d9c9f4;padding:10px 12px;border-radius:10px;font-size:12px}
+.area{flex:1;min-height:0;width:100%;max-width:820px;margin:auto;display:flex;flex-direction:column}
+.welcome{text-align:center;margin:auto 0;padding:35px 10px}
+.welcome .logo{width:60px;height:60px;font-size:28px;margin-bottom:17px}
+.welcome h2{margin:0 0 10px}
+.welcome p{color:#a6a1b1;font-size:14px;line-height:1.6}
+.messages{flex:1;overflow-y:auto;padding:25px 3px;display:flex;flex-direction:column;gap:17px}
+.message{display:flex;align-items:flex-start;gap:10px}
+.message.user{flex-direction:row-reverse}
+.avatar{width:30px;height:30px;flex-shrink:0;border-radius:10px;background:#292038;display:grid;place-items:center;color:#d7baff;font-size:11px;font-weight:bold}
+.message.user .avatar{background:#56318a;color:white}
+.bubble{max-width:80%;padding:13px 15px;border:1px solid #292437;border-radius:5px 15px 15px 15px;background:#15131e;color:#eeeaf5;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.message.user .bubble{background:#39245a;border-color:#54347c;border-radius:15px 5px 15px 15px}
+.typing{color:#bba4dc;font-size:13px;padding:0 0 12px 40px}
+.composer-wrap{padding:12px 0 max(18px,env(safe-area-inset-bottom))}
+.composer{display:flex;align-items:flex-end;gap:9px;padding:9px;background:#15131e;border:1px solid #342b43;border-radius:16px}
+textarea{flex:1;min-height:44px;max-height:140px;resize:vertical;border:1px solid transparent;outline:none;background:transparent;color:white;padding:12px 8px;font-size:14px}
+textarea::placeholder{color:#777184}
+.send{width:46px;height:44px;flex-shrink:0;border-radius:12px;font-size:19px}
+.hint{text-align:center;color:#6e687a;font-size:10px;margin-top:9px}
+@media(max-width:600px){.chat{padding:0 11px}.secondary{padding:9px}.bubble{max-width:calc(100vw - 85px);font-size:13px}}
+</style>
 </head>
-
 <body>
-  <main class="container">
 
-    <div class="logo">L</div>
+<section class="auth" id="authScreen">
+ <main class="authbox">
+  <div class="logo">L</div>
+  <h1>LIRA</h1>
+  <p class="sub">Un universo de posibilidades.</p>
+  <section class="panel">
+   <h2 id="formTitle">Bienvenido a LIRA</h2>
+   <p class="desc" id="formDesc">Tu espacio inteligente comienza aquí. Inicia sesión para continuar.</p>
+   <form id="authForm">
+    <label for="email">Correo electrónico</label>
+    <input id="email" type="email" placeholder="tu@correo.com" autocomplete="email" required>
+    <label for="password">Contraseña</label>
+    <input id="password" type="password" placeholder="Tu contraseña" minlength="6" required>
+    <button class="primary" id="submit" type="submit">Iniciar sesión</button>
+   </form>
+   <div class="switch" id="switchMode">¿No tienes cuenta? Crear una cuenta</div>
+   <div id="authMessage" role="status"></div>
+  </section>
+  <footer>LIRA AI · Tu mundo, tus ideas, tus posibilidades.</footer>
+ </main>
+</section>
 
-    <h1>LIRA</h1>
+<section class="chat hidden" id="chatScreen">
+ <header>
+  <div class="brand"><div class="mark">L</div><span>LIRA AI</span></div>
+  <div class="actions">
+   <button class="secondary" id="newChat">Nuevo chat</button>
+   <button class="secondary" id="logout">Salir</button>
+  </div>
+ </header>
+ <main class="area">
+  <div class="welcome" id="welcome">
+   <div class="logo">L</div>
+   <h2>Hola, soy LIRA.</h2>
+   <p>Estoy aquí para ayudarte a pensar, crear y resolver.<br>¿Qué hacemos hoy?</p>
+  </div>
+  <div class="messages hidden" id="messages" aria-live="polite"></div>
+  <div class="typing hidden" id="typing">LIRA está pensando...</div>
+  <div class="composer-wrap">
+   <form class="composer" id="chatForm">
+    <textarea id="chatInput" rows="1" placeholder="Escribe tu mensaje a LIRA..." required></textarea>
+    <button class="primary send" id="send" type="submit">➤</button>
+   </form>
+   <div class="hint">LIRA AI puede cometer errores. Verifica la información importante.</div>
+  </div>
+ </main>
+</section>
 
-    <p class="subtitle">
-      Un universo de posibilidades.
-    </p>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 
-    <section class="panel">
+const firebaseConfig={
+ apiKey:"AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",
+ authDomain:"lira-e44ae.firebaseapp.com",
+ projectId:"lira-e44ae",
+ storageBucket:"lira-e44ae.firebasestorage.app",
+ messagingSenderId:"987404066354",
+ appId:"1:987404066354:web:61c59dfa31f200ea01e62b",
+ measurementId:"G-W0XPP6MEPW"
+};
 
-      <h2 id="formTitle">Bienvenido a LIRA</h2>
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const $=id=>document.getElementById(id);
+let creating=false;
+let user=null;
+let history=[];
+let sending=false;
 
-      <p class="description" id="formDescription">
-        Tu espacio inteligente comienza aquí.
-        Inicia sesión para continuar.
-      </p>
+function showAuth(){
+ $("authScreen").classList.remove("hidden");
+ $("chatScreen").classList.add("hidden");
+}
+function showChat(){
+ $("authScreen").classList.add("hidden");
+ $("chatScreen").classList.remove("hidden");
+}
+function key(){return user?"lira_history_"+user.uid:""}
+function save(){
+ try{localStorage.setItem(key(),JSON.stringify(history.slice(-40)))}catch{}
+}
+function addMessage(role,content){
+ const row=document.createElement("div");
+ row.className="message "+role;
+ const avatar=document.createElement("div");
+ avatar.className="avatar";
+ avatar.textContent=role==="user"?"TÚ":"L";
+ const bubble=document.createElement("div");
+ bubble.className="bubble";
+ bubble.textContent=content;
+ row.append(avatar,bubble);
+ $("messages").append(row);
+ $("messages").scrollTop=$("messages").scrollHeight;
+}
+function render(){
+ $("messages").replaceChildren();
+ const has=history.length>0;
+ $("welcome").classList.toggle("hidden",has);
+ $("messages").classList.toggle("hidden",!has);
+ history.forEach(m=>addMessage(m.role,m.content));
+}
+function load(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(key())||"[]");
+  history=Array.isArray(saved)?saved.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-40):[];
+ }catch{history=[]}
+ render();
+}
 
-      <form id="authForm">
+$("switchMode").onclick=()=>{
+ creating=!creating;
+ $("formTitle").textContent=creating?"Crear tu cuenta":"Bienvenido a LIRA";
+ $("formDesc").textContent=creating?"Crea tu cuenta para comenzar tu experiencia.":"Tu espacio inteligente comienza aquí. Inicia sesión para continuar.";
+ $("submit").textContent=creating?"Crear cuenta":"Iniciar sesión";
+ $("switchMode").textContent=creating?"¿Ya tienes cuenta? Iniciar sesión":"¿No tienes cuenta? Crear una cuenta";
+ $("authMessage").textContent="";
+};
 
-        <label for="email">Correo electrónico</label>
+$("authForm").onsubmit=async e=>{
+ e.preventDefault();
+ $("submit").disabled=true;
+ $("authMessage").textContent="Conectando con LIRA...";
+ try{
+  const email=$("email").value.trim();
+  const password=$("password").value;
+  if(creating) await createUserWithEmailAndPassword(auth,email,password);
+  else await signInWithEmailAndPassword(auth,email,password);
+ }catch(error){
+  const errors={
+   "auth/email-already-in-use":"Este correo ya tiene una cuenta.",
+   "auth/invalid-email":"El correo no es válido.",
+   "auth/weak-password":"La contraseña debe tener al menos 6 caracteres.",
+   "auth/invalid-credential":"Correo o contraseña incorrectos.",
+   "auth/network-request-failed":"Revisa tu conexión a internet.",
+   "auth/too-many-requests":"Demasiados intentos. Espera un momento.",
+   "auth/operation-not-allowed":"Activa Correo electrónico/Contraseña en Firebase."
+  };
+  $("authMessage").textContent=errors[error.code]||"No se pudo completar el acceso: "+error.code;
+ }finally{$("submit").disabled=false}
+};
 
-        <input
-          id="email"
-          type="email"
-          placeholder="tu@correo.com"
-          autocomplete="email"
-          required
-        >
+$("chatForm").onsubmit=async e=>{
+ e.preventDefault();
+ if(sending||!user)return;
+ const input=$("chatInput");
+ const message=input.value.trim();
+ if(!message)return;
+ sending=true;
+ $("send").disabled=true;
+ $("typing").classList.remove("hidden");
+ $("welcome").classList.add("hidden");
+ $("messages").classList.remove("hidden");
+ history.push({role:"user",content:message});
+ addMessage("user",message);
+ input.value="";
+ save();
+ try{
+  const token=await user.getIdToken();
+  sessionStorage.setItem("lira_token",token);
+  const response=await fetch("/api/chat",{
+   method:"POST",
+   headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},
+   body:JSON.stringify({message,history:history.slice(0,-1).slice(-20)})
+  });
+  let data={};
+  try{data=await response.json()}catch{}
+  if(!response.ok)throw new Error(data.error||"Error del servidor ("+response.status+").");
+  if(typeof data.message!=="string"||!data.message.trim())throw new Error("LIRA recibió una respuesta vacía.");
+  history.push({role:"assistant",content:data.message});
+  save();
+  addMessage("assistant",data.message);
+ }catch(error){
+  const msg=error.message.includes("Failed to fetch")?"No pude conectar con el servidor. Comprueba tu conexión.":error.message;
+  addMessage("assistant","No pude completar tu mensaje: "+msg);
+ }finally{
+  $("typing").classList.add("hidden");
+  $("send").disabled=false;
+  sending=false;
+  input.focus();
+ }
+};
 
-        <label for="password">Contraseña</label>
+$("newChat").onclick=()=>{
+ history=[];
+ save();
+ render();
+ $("chatInput").focus();
+};
 
-        <input
-          id="password"
-          type="password"
-          placeholder="Tu contraseña"
-          minlength="6"
-          autocomplete="current-password"
-          required
-        >
+$("logout").onclick=async()=>{
+ try{await signOut(auth);sessionStorage.removeItem("lira_token")}
+ catch{alert("No se pudo cerrar la sesión. Inténtalo de nuevo.")}
+};
 
-        <button id="submitButton" type="submit">
-          Iniciar sesión
-        </button>
-
-      </form>
-
-      <div class="switch" id="switchMode">
-        ¿No tienes cuenta? Crear una cuenta
-      </div>
-
-      <div id="message" role="status"></div>
-
-    </section>
-
-    <footer>
-      LIRA AI · Tu mundo, tus ideas, tus posibilidades.
-    </footer>
-
-  </main>
-
-  <script type="module">
-
-    import { initializeApp } from
-      "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-
-    import {
-      getAuth,
-      signInWithEmailAndPassword,
-      createUserWithEmailAndPassword
-    } from
-      "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
-
-    // CONFIGURACIÓN DEL NUEVO FIREBASE DE LIRA
-
-    const firebaseConfig = {
-      apiKey: "AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",
-      authDomain: "lira-e44ae.firebaseapp.com",
-      projectId: "lira-e44ae",
-      storageBucket: "lira-e44ae.firebasestorage.app",
-      messagingSenderId: "987404066354",
-      appId: "1:987404066354:web:61c59dfa31f200ea01e62b",
-      measurementId: "G-W0XPP6MEPW"
-    };
-
-    const app = initializeApp(firebaseConfig);
-    const auth = getAuth(app);
-
-    let creatingAccount = false;
-
-    const form = document.getElementById("authForm");
-    const message = document.getElementById("message");
-    const switchMode = document.getElementById("switchMode");
-    const submitButton = document.getElementById("submitButton");
-
-    switchMode.addEventListener("click", () => {
-
-      creatingAccount = !creatingAccount;
-
-      document.getElementById("formTitle").textContent =
-        creatingAccount
-          ? "Crear tu cuenta"
-          : "Bienvenido a LIRA";
-
-      document.getElementById("formDescription").textContent =
-        creatingAccount
-          ? "Crea tu cuenta para comenzar tu experiencia."
-          : "Tu espacio inteligente comienza aquí. Inicia sesión para continuar.";
-
-      submitButton.textContent =
-        creatingAccount
-          ? "Crear cuenta"
-          : "Iniciar sesión";
-
-      document.getElementById("password").autocomplete =
-        creatingAccount ? "new-password" : "current-password";
-
-      switchMode.textContent =
-        creatingAccount
-          ? "¿Ya tienes cuenta? Iniciar sesión"
-          : "¿No tienes cuenta? Crear una cuenta";
-
-      message.textContent = "";
-    });
-
-    form.addEventListener("submit", async (event) => {
-
-      event.preventDefault();
-
-      submitButton.disabled = true;
-      message.textContent = "Conectando con LIRA...";
-
-      const email = document.getElementById("email").value.trim();
-      const password = document.getElementById("password").value;
-
-      try {
-
-        const result = creatingAccount
-          ? await createUserWithEmailAndPassword(auth, email, password)
-          : await signInWithEmailAndPassword(auth, email, password);
-
-        const token = await result.user.getIdToken();
-
-        sessionStorage.setItem("lira_token", token);
-
-        message.textContent =
-          "¡Acceso correcto! Tu cuenta está conectada con LIRA.";
-
-      } catch (error) {
-
-        const errors = {
-          "auth/email-already-in-use":
-            "Este correo ya tiene una cuenta.",
-
-          "auth/invalid-email":
-            "El correo no es válido.",
-
-          "auth/weak-password":
-            "La contraseña debe tener al menos 6 caracteres.",
-
-          "auth/invalid-credential":
-            "Correo o contraseña incorrectos.",
-
-          "auth/network-request-failed":
-            "Revisa tu conexión a internet.",
-
-          "auth/too-many-requests":
-            "Demasiados intentos. Espera un momento.",
-
-          "auth/operation-not-allowed":
-            "Activa Correo electrónico/Contraseña en Firebase."
-        };
-
-        message.textContent =
-          errors[error.code] ||
-          "No se pudo completar el acceso. Código: " + error.code;
-
-      } finally {
-
-        submitButton.disabled = false;
-
-      }
-
-    });
-
-  </script>
+onAuthStateChanged(auth,async currentUser=>{
+ user=currentUser;
+ if(user){
+  try{
+   const token=await user.getIdToken();
+   sessionStorage.setItem("lira_token",token);
+   showChat();
+   load();
+  }catch{
+   showAuth();
+   $("authMessage").textContent="No se pudo verificar la sesión. Inicia sesión otra vez.";
+  }
+ }else{
+  sessionStorage.removeItem("lira_token");
+  history=[];
+  showAuth();
+ }
+});
+</script>
 </body>
 </html>
