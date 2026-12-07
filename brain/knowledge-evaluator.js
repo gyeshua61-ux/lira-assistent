@@ -1,10 +1,36 @@
 'use strict';
 
 const MAX_CONTENT_LENGTH = 50000;
+const MAX_TOPIC_LENGTH = 500;
+const MAX_SOURCE_LENGTH = 100;
+const MAX_USER_ID_LENGTH = 128;
 
-function createKnowledgeEvaluator({
-  evaluator
-} = {}) {
+const VALID_SCOPES = new Set([
+  'private',
+  'global'
+]);
+
+function validateUserId(userId) {
+  if (
+    typeof userId !== 'string' ||
+    !userId.trim() ||
+    userId.length > MAX_USER_ID_LENGTH
+  ) {
+    throw new Error('A valid userId is required.');
+  }
+}
+
+function validateObject(value, field) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value)
+  ) {
+    throw new Error(`${field} must be an object.`);
+  }
+}
+
+function createKnowledgeEvaluator({ evaluator } = {}) {
   if (
     !evaluator ||
     typeof evaluator.evaluate !== 'function'
@@ -19,20 +45,15 @@ function createKnowledgeEvaluator({
     topic,
     source,
     content,
-    metadata = {}
+    metadata = {},
+    scope = 'private'
   } = {}) {
-    if (
-      typeof userId !== 'string' ||
-      !userId.trim() ||
-      userId.length > 128
-    ) {
-      throw new Error('A valid userId is required.');
-    }
+    validateUserId(userId);
 
     if (
       typeof topic !== 'string' ||
       !topic.trim() ||
-      topic.length > 500
+      topic.length > MAX_TOPIC_LENGTH
     ) {
       throw new Error('Invalid knowledge topic.');
     }
@@ -40,7 +61,7 @@ function createKnowledgeEvaluator({
     if (
       typeof source !== 'string' ||
       !source.trim() ||
-      source.length > 100
+      source.length > MAX_SOURCE_LENGTH
     ) {
       throw new Error('Invalid knowledge source.');
     }
@@ -53,19 +74,18 @@ function createKnowledgeEvaluator({
       throw new Error('Invalid knowledge content.');
     }
 
-    if (
-      !metadata ||
-      typeof metadata !== 'object' ||
-      Array.isArray(metadata)
-    ) {
-      throw new Error('Knowledge metadata must be an object.');
+    validateObject(metadata, 'Knowledge metadata');
+
+    if (!VALID_SCOPES.has(scope)) {
+      throw new Error('Invalid knowledge scope.');
     }
 
     const result = await evaluator.evaluate({
       topic: topic.trim(),
       source: source.trim(),
       content: content.trim(),
-      metadata
+      metadata,
+      scope
     });
 
     if (
@@ -77,16 +97,39 @@ function createKnowledgeEvaluator({
       );
     }
 
+    const privacySafe =
+      result.privacySafe === true;
+
+    const approved =
+      result.approved === true &&
+      (
+        scope !== 'global' ||
+        privacySafe
+      );
+
+    const reasons = Array.isArray(result.reasons)
+      ? result.reasons
+          .filter(reason => typeof reason === 'string')
+          .slice(0, 20)
+      : [];
+
+    if (
+      scope === 'global' &&
+      !privacySafe
+    ) {
+      reasons.push(
+        'Global knowledge requires explicit privacy approval.'
+      );
+    }
+
     return {
-      approved: result.approved,
+      approved,
+      privacySafe,
+      scope,
       score: Number.isFinite(result.score)
         ? Math.max(0, Math.min(100, result.score))
         : null,
-      reasons: Array.isArray(result.reasons)
-        ? result.reasons.filter(
-            reason => typeof reason === 'string'
-          ).slice(0, 20)
-        : [],
+      reasons,
       evaluatedAt: new Date().toISOString()
     };
   }
