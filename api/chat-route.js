@@ -21,7 +21,8 @@ router.post('/chat', requireAuth, async (req, res) => {
 
     const result = await processMessage(
       body.message,
-      body.history || []
+      body.history || [],
+      req.user
     );
 
     return res.status(200).json(result);
