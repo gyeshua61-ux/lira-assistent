@@ -61,12 +61,12 @@ function sanitizeValue(value, depth = 0) {
   return '[VALOR OMITIDO]';
 }
 
-function createErrorAnalysisRouter({ errorAnalysisAdapter } = {}) {
+function createErrorAnalysisRouter({ errorAnalyzer } = {}) {
   if (
-    !errorAnalysisAdapter ||
-    typeof errorAnalysisAdapter.analyze !== 'function'
+    !errorAnalyzer ||
+    typeof errorAnalyzer.analyzeError !== 'function'
   ) {
-    throw new Error('A valid errorAnalysisAdapter is required.');
+    throw new Error('A valid errorAnalyzer is required.');
   }
 
   const router = express.Router();
@@ -115,14 +115,15 @@ function createErrorAnalysisRouter({ errorAnalysisAdapter } = {}) {
     }
 
     try {
-      const result = await errorAnalysisAdapter.analyze({
+      const result = await errorAnalyzer.analyzeError({
+        userId: req.user.uid,
         error: redactText(body.error.trim()),
         context: sanitizeValue(context)
       });
 
       return res.status(200).json({
-        success: true,
-        verified: false,
+        success: result.success === true,
+        verified: result.verified === true,
         result
       });
     } catch (error) {
