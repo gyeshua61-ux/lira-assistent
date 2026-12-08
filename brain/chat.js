@@ -1,6 +1,7 @@
 'use strict';
 
 const { askAI } = require('./ai-client');
+const memoryStore = require('../memory/store');
 
 const MAX_MESSAGE_LENGTH = 10000;
 const MAX_HISTORY_MESSAGES = 30;
@@ -52,6 +53,60 @@ function validateHistory(history) {
   });
 }
 
+// Detecta órdenes explícitas de guardar recuerdos.
+function isExplicitMemoryRequest(message) {
+  return /^\s*(?:por favor\s+)?(?:recuerda|memoriza|guarda|anota)\b/i
+    .test(message);
+}
+
+// Guarda directamente los recuerdos solicitados por el usuario.
+function saveExplicitMemory(message, userId) {
+  if (!isExplicitMemoryRequest(message)) {
+    return null;
+  }
+
+  try {
+    const savedMemory = memoryStore.addMemory(userId, {
+      content: message.trim(),
+      category: 'explicit_request',
+      importance: 9,
+      source: 'explicit_user_request',
+      tags: ['memoria_largo_plazo', 'solicitud_explicita']
+    });
+
+    if (!savedMemory || !savedMemory.id) {
+      throw new Error('El almacenamiento no confirmó el recuerdo.');
+    }
+
+    // Verificación adicional: comprobar que el recuerdo puede leerse.
+    const stored = memoryStore.readMemory(userId);
+
+    const verifiedMemory = stored.memories.find(
+      item => item.id === savedMemory.id
+    );
+
+    if (!verifiedMemory) {
+      throw new Error('El recuerdo no apareció después de guardarlo.');
+    }
+
+    console.info('[MEMORY_SAVE_SUCCESS]', {
+      memoryId: verifiedMemory.id,
+      category: verifiedMemory.category,
+      timestamp: verifiedMemory.updatedAt,
+      verified: true
+    });
+
+    return verifiedMemory;
+
+  } catch (error) {
+    console.error('[MEMORY_SAVE_FAILED]', {
+      message: error.message
+    });
+
+    return null;
+  }
+}
+
 async function processMessage(message, history = [], user) {
   const cleanMessage = validateMessage(message);
   const cleanHistory = validateHistory(history);
@@ -61,8 +116,13 @@ async function processMessage(message, history = [], user) {
     typeof user.uid !== 'string' ||
     !user.uid.trim()
   ) {
-    throw new Error('Se necesita un usuario autenticado para consultar LIRA.');
+    throw new Error(
+      'Se necesita un usuario autenticado para consultar LIRA.'
+    );
   }
+
+  // El guardado explícito no depende de la decisión del modelo.
+  saveExplicitMemory(cleanMessage, user.uid);
 
   const reply = await askAI(
     cleanMessage,
