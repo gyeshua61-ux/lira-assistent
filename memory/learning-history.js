@@ -11,6 +11,9 @@ const HISTORY_DIR = path.resolve(
 
 const MAX_RECORDS = 5000;
 
+// Cola independiente para cada usuario.
+const writeQueues = new Map();
+
 function validateUserId(userId) {
   if (
     typeof userId !== 'string' ||
@@ -34,6 +37,25 @@ function getUserFile(userId) {
     userHash,
     'history.json'
   );
+}
+
+async function withUserQueue(userId, operation) {
+  const filePath = getUserFile(userId);
+  const previous = writeQueues.get(filePath) || Promise.resolve();
+
+  const current = previous
+    .catch(() => {})
+    .then(operation);
+
+  writeQueues.set(filePath, current);
+
+  try {
+    return await current;
+  } finally {
+    if (writeQueues.get(filePath) === current) {
+      writeQueues.delete(filePath);
+    }
+  }
 }
 
 async function readLearningHistory(userId) {
@@ -123,49 +145,51 @@ async function recordLearning({
     throw new Error('Invalid learning metadata.');
   }
 
-  const records = await readLearningHistory(userId);
+  return withUserQueue(userId, async () => {
+    const records = await readLearningHistory(userId);
 
-  if (records.length >= MAX_RECORDS) {
-    throw new Error('Learning history limit reached.');
-  }
+    if (records.length >= MAX_RECORDS) {
+      throw new Error('Learning history limit reached.');
+    }
 
-  const record = {
-    id: crypto.randomUUID(),
-    topic: topic.trim(),
-    source,
-    status,
-    knowledgeId,
-    evaluation,
-    metadata,
-    createdAt: new Date().toISOString()
-  };
+    const record = {
+      id: crypto.randomUUID(),
+      topic: topic.trim(),
+      source,
+      status,
+      knowledgeId,
+      evaluation,
+      metadata,
+      createdAt: new Date().toISOString()
+    };
 
-  records.push(record);
+    records.push(record);
 
-  const filePath = getUserFile(userId);
-  const directory = path.dirname(filePath);
-  const temporaryPath =
-    `${filePath}.${crypto.randomUUID()}.tmp`;
+    const filePath = getUserFile(userId);
+    const directory = path.dirname(filePath);
+    const temporaryPath =
+      `${filePath}.${crypto.randomUUID()}.tmp`;
 
-  await fs.mkdir(directory, { recursive: true });
+    await fs.mkdir(directory, { recursive: true });
 
-  try {
-    await fs.writeFile(
-      temporaryPath,
-      JSON.stringify(records, null, 2),
-      'utf8'
-    );
+    try {
+      await fs.writeFile(
+        temporaryPath,
+        JSON.stringify(records, null, 2),
+        'utf8'
+      );
 
-    await fs.rename(temporaryPath, filePath);
-  } catch (error) {
-    await fs.rm(temporaryPath, { force: true }).catch(() => {});
-    throw error;
-  }
+      await fs.rename(temporaryPath, filePath);
+    } catch (error) {
+      await fs.rm(temporaryPath, { force: true }).catch(() => {});
+      throw error;
+    }
 
-  return {
-    id: record.id,
-    createdAt: record.createdAt
-  };
+    return {
+      id: record.id,
+      createdAt: record.createdAt
+    };
+  });
 }
 
 async function searchLearningHistory({
@@ -197,6 +221,8 @@ async function searchLearningHistory({
     .filter(record =>
       record &&
       typeof record.topic === 'string' &&
+      typeof record.source === 'string' &&
+      typeof record.status === 'string' &&
       (
         record.topic.toLowerCase().includes(searchTerm) ||
         record.source.toLowerCase().includes(searchTerm) ||
@@ -212,3 +238,4 @@ module.exports = {
   readLearningHistory,
   searchLearningHistory
 };
+
