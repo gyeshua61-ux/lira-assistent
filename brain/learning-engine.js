@@ -8,7 +8,7 @@ const globalKnowledgeMemory = require('../memory/global-knowledge');
 const learningHistory = require('../memory/learning-history');
 
 const {
-  hasGlobalSharingConsent
+  runWithGlobalSharingConsent
 } = require('../memory/global-sharing-consent');
 
 const MAX_KNOWLEDGE_LENGTH = 50000;
@@ -87,8 +87,7 @@ function createLearningEngine({
   knowledgeStore = knowledgeMemory,
   globalKnowledgeStore = globalKnowledgeMemory,
   learningPolicy,
-  historyStore = learningHistory,
-  consentChecker = hasGlobalSharingConsent
+  historyStore = learningHistory
 } = {}) {
   const configuredMentorCoordinator =
     mentorCoordinator || createMentorCoordinator();
@@ -106,10 +105,6 @@ function createLearningEngine({
     learningPolicy,
     historyStore
   });
-
-  if (typeof consentChecker !== 'function') {
-    throw new Error('A valid consentChecker is required.');
-  }
 
   let activeOperations = 0;
 
@@ -311,7 +306,6 @@ function createLearningEngine({
 
     if (shareGlobally) {
       try {
-        // Primera comprobación: autorización de aprendizaje.
         await authorizeLearning({
           userId,
           source,
@@ -337,28 +331,32 @@ function createLearningEngine({
           globalSharing.reason =
             'Global knowledge failed privacy or quality evaluation.';
         } else {
-          // Segunda comprobación: consentimiento justo antes
-          // de guardar en la biblioteca global.
-          const consentStillActive =
-            await consentChecker(userId);
+          // La comprobación del consentimiento y el guardado
+          // se ejecutan dentro de la misma cola que las revocaciones.
+          const guardedSave =
+            await runWithGlobalSharingConsent(
+              userId,
+              async () => {
+                const globalSource =
+                  source === 'tutors'
+                    ? 'tutors'
+                    : 'external-research';
 
-          if (consentStillActive !== true) {
+                return globalKnowledgeStore.save({
+                  topic,
+                  content: result.content.trim(),
+                  source: globalSource,
+                  evaluation: globalEvaluation,
+                  metadata: getGlobalMetadata(metadata)
+                });
+              }
+            );
+
+          if (!guardedSave.authorized) {
             globalSharing.reason =
               'Global sharing consent is no longer active.';
           } else {
-            const globalSource =
-              source === 'tutors'
-                ? 'tutors'
-                : 'external-research';
-
-            const globalSaved =
-              await globalKnowledgeStore.save({
-                topic,
-                content: result.content.trim(),
-                source: globalSource,
-                evaluation: globalEvaluation,
-                metadata: getGlobalMetadata(metadata)
-              });
+            const globalSaved = guardedSave.result;
 
             if (
               globalSaved &&
