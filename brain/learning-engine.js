@@ -95,6 +95,18 @@ function createLearningEngine({
   const configuredResearchEngine =
     researchEngine || createResearchEngine();
 
+  // Compatibilidad con versiones anteriores del almacén global.
+  if (
+    globalKnowledgeStore &&
+    typeof globalKnowledgeStore.save !== 'function' &&
+    typeof globalKnowledgeStore.saveGlobalKnowledge === 'function'
+  ) {
+    globalKnowledgeStore = {
+      ...globalKnowledgeStore,
+      save: globalKnowledgeStore.saveGlobalKnowledge
+    };
+  }
+
   validateDependencies({
     mentorCoordinator: configuredMentorCoordinator,
     researchEngine: configuredResearchEngine,
