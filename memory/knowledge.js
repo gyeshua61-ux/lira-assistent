@@ -12,6 +12,9 @@ const KNOWLEDGE_DIR = path.resolve(
 const MAX_CONTENT_LENGTH = 50000;
 const MAX_RECORDS = 10000;
 
+// Cola de escrituras independiente para cada usuario.
+const writeQueues = new Map();
+
 function validateUserId(userId) {
   if (
     typeof userId !== 'string' ||
@@ -35,6 +38,25 @@ function getUserFile(userId) {
     userHash,
     'knowledge.json'
   );
+}
+
+async function withUserQueue(userId, operation) {
+  const filePath = getUserFile(userId);
+  const previous = writeQueues.get(filePath) || Promise.resolve();
+
+  const current = previous
+    .catch(() => {})
+    .then(operation);
+
+  writeQueues.set(filePath, current);
+
+  try {
+    return await current;
+  } finally {
+    if (writeQueues.get(filePath) === current) {
+      writeQueues.delete(filePath);
+    }
+  }
 }
 
 async function readKnowledge(userId) {
@@ -111,48 +133,50 @@ async function saveKnowledge({
     );
   }
 
-  const records = await readKnowledge(userId);
+  return withUserQueue(userId, async () => {
+    const records = await readKnowledge(userId);
 
-  if (records.length >= MAX_RECORDS) {
-    throw new Error('Knowledge storage limit reached.');
-  }
+    if (records.length >= MAX_RECORDS) {
+      throw new Error('Knowledge storage limit reached.');
+    }
 
-  const record = {
-    id: crypto.randomUUID(),
-    topic: topic.trim(),
-    source: source.trim(),
-    content: content.trim(),
-    metadata,
-    evaluation,
-    createdAt: new Date().toISOString()
-  };
+    const record = {
+      id: crypto.randomUUID(),
+      topic: topic.trim(),
+      source: source.trim(),
+      content: content.trim(),
+      metadata,
+      evaluation,
+      createdAt: new Date().toISOString()
+    };
 
-  records.push(record);
+    records.push(record);
 
-  const filePath = getUserFile(userId);
-  const directory = path.dirname(filePath);
-  const temporaryPath =
-    `${filePath}.${crypto.randomUUID()}.tmp`;
+    const filePath = getUserFile(userId);
+    const directory = path.dirname(filePath);
+    const temporaryPath =
+      `${filePath}.${crypto.randomUUID()}.tmp`;
 
-  await fs.mkdir(directory, { recursive: true });
+    await fs.mkdir(directory, { recursive: true });
 
-  try {
-    await fs.writeFile(
-      temporaryPath,
-      JSON.stringify(records, null, 2),
-      'utf8'
-    );
+    try {
+      await fs.writeFile(
+        temporaryPath,
+        JSON.stringify(records, null, 2),
+        'utf8'
+      );
 
-    await fs.rename(temporaryPath, filePath);
-  } catch (error) {
-    await fs.rm(temporaryPath, { force: true }).catch(() => {});
-    throw error;
-  }
+      await fs.rename(temporaryPath, filePath);
+    } catch (error) {
+      await fs.rm(temporaryPath, { force: true }).catch(() => {});
+      throw error;
+    }
 
-  return {
-    id: record.id,
-    createdAt: record.createdAt
-  };
+    return {
+      id: record.id,
+      createdAt: record.createdAt
+    };
+  });
 }
 
 async function searchKnowledge({
