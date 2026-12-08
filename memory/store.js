@@ -282,6 +282,35 @@ function writeMemory(userId, memory) {
   );
 }
 
+// Ejecuta lectura, modificación y escritura bajo un único bloqueo.
+function mutateMemory(userId, mutator) {
+  if (typeof mutator !== 'function') {
+    throw new Error('La operación de memoria no es válida.');
+  }
+
+  return withMemoryLock(userId, () => {
+    const memory = readMemoryUnlocked(userId);
+    const outcome = mutator(memory);
+
+    // Permite cancelar la escritura cuando no hubo cambios.
+    if (
+      outcome &&
+      typeof outcome === 'object' &&
+      Object.prototype.hasOwnProperty.call(outcome, 'changed')
+    ) {
+      if (outcome.changed) {
+        writeMemoryUnlocked(userId, memory);
+      }
+
+      return outcome.value;
+    }
+
+    writeMemoryUnlocked(userId, memory);
+
+    return outcome;
+  });
+}
+
 function addProject(userId, project) {
   if (
     !project ||
@@ -505,6 +534,7 @@ function updateMemory(userId, memoryId, changes) {
 module.exports = {
   readMemory,
   writeMemory,
+  mutateMemory,
   addProject,
   addNote,
   addMemory,
