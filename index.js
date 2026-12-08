@@ -7,7 +7,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const path = require('path');
 
-const chatRoute = require('./api/chat-route');
+const { createChatRouter } = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
 const githubConnectRoute = require('./api/github-connect-route');
 
@@ -23,6 +23,11 @@ const config = readConfig();
 
 // Inicializar el sistema de aprendizaje de LIRA.
 const learningSystem = createLearningSystem();
+
+// Conectar el chat con la misma instancia del monitor.
+const chatRoute = createChatRouter({
+  appMonitor: learningSystem.appMonitor
+});
 
 app.set('trust proxy', 1);
 
