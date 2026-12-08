@@ -7,6 +7,10 @@ const knowledgeMemory = require('../memory/knowledge');
 const globalKnowledgeMemory = require('../memory/global-knowledge');
 const learningHistory = require('../memory/learning-history');
 
+const {
+  hasGlobalSharingConsent
+} = require('../memory/global-sharing-consent');
+
 const MAX_KNOWLEDGE_LENGTH = 50000;
 
 const GLOBAL_SOURCES = new Set([
@@ -70,9 +74,7 @@ function validateDependencies({
       !dependency ||
       typeof dependency[method] !== 'function'
     ) {
-      throw new Error(
-        `${name} must implement ${method}().`
-      );
+      throw new Error(`${name} must implement ${method}().`);
     }
   }
 }
@@ -85,7 +87,8 @@ function createLearningEngine({
   knowledgeStore = knowledgeMemory,
   globalKnowledgeStore = globalKnowledgeMemory,
   learningPolicy,
-  historyStore = learningHistory
+  historyStore = learningHistory,
+  consentChecker = hasGlobalSharingConsent
 } = {}) {
   const configuredMentorCoordinator =
     mentorCoordinator || createMentorCoordinator();
@@ -103,6 +106,10 @@ function createLearningEngine({
     learningPolicy,
     historyStore
   });
+
+  if (typeof consentChecker !== 'function') {
+    throw new Error('A valid consentChecker is required.');
+  }
 
   let activeOperations = 0;
 
@@ -143,9 +150,7 @@ function createLearningEngine({
     });
 
     if (allowed !== true) {
-      throw new Error(
-        'Learning operation was not authorized.'
-      );
+      throw new Error('Learning operation was not authorized.');
     }
   }
 
@@ -188,9 +193,7 @@ function createLearningEngine({
       !result.content.trim() ||
       result.content.length > MAX_KNOWLEDGE_LENGTH
     ) {
-      throw new Error(
-        'Learning source returned invalid knowledge.'
-      );
+      throw new Error('Learning source returned invalid knowledge.');
     }
 
     if (
@@ -242,14 +245,11 @@ function createLearningEngine({
     }
 
     if (shareGlobally && !GLOBAL_SOURCES.has(source)) {
-      throw new Error(
-        'This learning source cannot be shared globally.'
-      );
+      throw new Error('This learning source cannot be shared globally.');
     }
 
     const metadata = result.metadata || {};
 
-    // First destination: the owner's private knowledge.
     const privateEvaluation = await knowledgeEvaluator.evaluate({
       userId,
       topic,
@@ -269,9 +269,7 @@ function createLearningEngine({
         source,
         status: 'rejected',
         evaluation: privateEvaluation || {},
-        metadata: {
-          scope: 'private'
-        }
+        metadata: { scope: 'private' }
       });
 
       return {
@@ -299,9 +297,7 @@ function createLearningEngine({
       !privateSaved ||
       typeof privateSaved.id !== 'string'
     ) {
-      throw new Error(
-        'Private knowledge could not be saved.'
-      );
+      throw new Error('Private knowledge could not be saved.');
     }
 
     let globalSharing = {
@@ -313,17 +309,14 @@ function createLearningEngine({
         : 'Global sharing was not requested.'
     };
 
-    // Private knowledge never enters global storage automatically.
     if (shareGlobally) {
       try {
+        // Primera comprobación: autorización de aprendizaje.
         await authorizeLearning({
           userId,
           source,
           scope: 'global',
-          data: {
-            topic,
-            shareGlobally: true
-          }
+          data: { topic, shareGlobally: true }
         });
 
         const globalEvaluation =
@@ -344,33 +337,43 @@ function createLearningEngine({
           globalSharing.reason =
             'Global knowledge failed privacy or quality evaluation.';
         } else {
-          const globalSource =
-            source === 'tutors'
-              ? 'tutors'
-              : 'external-research';
+          // Segunda comprobación: consentimiento justo antes
+          // de guardar en la biblioteca global.
+          const consentStillActive =
+            await consentChecker(userId);
 
-          const globalSaved =
-            await globalKnowledgeStore.save({
-              topic,
-              content: result.content.trim(),
-              source: globalSource,
-              evaluation: globalEvaluation,
-              metadata: getGlobalMetadata(metadata)
-            });
-
-          if (
-            globalSaved &&
-            typeof globalSaved.id === 'string'
-          ) {
-            globalSharing = {
-              requested: true,
-              shared: true,
-              knowledgeId: globalSaved.id,
-              reason: null
-            };
-          } else {
+          if (consentStillActive !== true) {
             globalSharing.reason =
-              'Global knowledge could not be saved.';
+              'Global sharing consent is no longer active.';
+          } else {
+            const globalSource =
+              source === 'tutors'
+                ? 'tutors'
+                : 'external-research';
+
+            const globalSaved =
+              await globalKnowledgeStore.save({
+                topic,
+                content: result.content.trim(),
+                source: globalSource,
+                evaluation: globalEvaluation,
+                metadata: getGlobalMetadata(metadata)
+              });
+
+            if (
+              globalSaved &&
+              typeof globalSaved.id === 'string'
+            ) {
+              globalSharing = {
+                requested: true,
+                shared: true,
+                knowledgeId: globalSaved.id,
+                reason: null
+              };
+            } else {
+              globalSharing.reason =
+                'Global knowledge could not be saved.';
+            }
           }
         }
       } catch (error) {
@@ -517,9 +520,7 @@ function createLearningEngine({
       });
 
       if (!result || result.success !== true) {
-        throw new Error(
-          'Experience could not be collected.'
-        );
+        throw new Error('Experience could not be collected.');
       }
 
       return {
@@ -547,4 +548,3 @@ function createLearningEngine({
 module.exports = {
   createLearningEngine
 };
-
