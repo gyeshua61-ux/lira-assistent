@@ -1,6 +1,6 @@
 'use strict';
 
-const { readMemory, writeMemory } = require('./store');
+const { readMemory, mutateMemory } = require('./store');
 const crypto = require('crypto');
 
 function createTask(userId, data) {
@@ -28,22 +28,24 @@ function createTask(userId, data) {
       ? data.projectId.trim()
       : null;
 
-  const memory = readMemory(userId);
+  return mutateMemory(userId, memory => {
+    const task = {
+      id: crypto.randomUUID(),
+      title,
+      description,
+      projectId,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      completedAt: null
+    };
 
-  const task = {
-    id: crypto.randomUUID(),
-    title,
-    description,
-    projectId,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-    completedAt: null
-  };
+    memory.tasks.push(task);
 
-  memory.tasks.push(task);
-  writeMemory(userId, memory);
-
-  return task;
+    return {
+      changed: true,
+      value: task
+    };
+  });
 }
 
 function getTasks(userId, projectId = null) {
@@ -63,22 +65,26 @@ function completeTask(userId, id) {
     return null;
   }
 
-  const memory = readMemory(userId);
+  return mutateMemory(userId, memory => {
+    const task = memory.tasks.find(
+      item => item.id === id
+    );
 
-  const task = memory.tasks.find(
-    item => item.id === id
-  );
+    if (!task) {
+      return {
+        changed: false,
+        value: null
+      };
+    }
 
-  if (!task) {
-    return null;
-  }
+    task.status = 'completed';
+    task.completedAt = new Date().toISOString();
 
-  task.status = 'completed';
-  task.completedAt = new Date().toISOString();
-
-  writeMemory(userId, memory);
-
-  return task;
+    return {
+      changed: true,
+      value: task
+    };
+  });
 }
 
 module.exports = {
