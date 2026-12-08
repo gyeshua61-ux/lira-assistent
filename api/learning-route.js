@@ -57,6 +57,13 @@ function createLearningRouter({ learningEngine } = {}) {
     );
   }
 
+  function validateShareOption(value) {
+    return (
+      value === undefined ||
+      typeof value === 'boolean'
+    );
+  }
+
   router.post('/learning/tutors', requireAuth, (req, res) => {
     const body = req.body || {};
 
@@ -64,10 +71,11 @@ function createLearningRouter({ learningEngine } = {}) {
       typeof body.topic !== 'string' ||
       !body.topic.trim() ||
       body.topic.length > 500 ||
-      !validateContext(body.context)
+      !validateContext(body.context) ||
+      !validateShareOption(body.shareGlobally)
     ) {
       return res.status(400).json({
-        error: 'El tema o contexto no es válido.'
+        error: 'El tema, contexto o permiso de compartir no es válido.'
       });
     }
 
@@ -75,7 +83,8 @@ function createLearningRouter({ learningEngine } = {}) {
       learningEngine.learnFromTutors({
         userId,
         topic: body.topic,
-        context: body.context || {}
+        context: body.context || {},
+        shareGlobally: body.shareGlobally === true
       })
     );
   });
@@ -87,10 +96,11 @@ function createLearningRouter({ learningEngine } = {}) {
       typeof body.topic !== 'string' ||
       !body.topic.trim() ||
       body.topic.length > 500 ||
-      !validateContext(body.context)
+      !validateContext(body.context) ||
+      !validateShareOption(body.shareGlobally)
     ) {
       return res.status(400).json({
-        error: 'El tema o contexto no es válido.'
+        error: 'El tema, contexto o permiso de compartir no es válido.'
       });
     }
 
@@ -98,7 +108,8 @@ function createLearningRouter({ learningEngine } = {}) {
       learningEngine.researchTopic({
         userId,
         topic: body.topic,
-        context: body.context || {}
+        context: body.context || {},
+        shareGlobally: body.shareGlobally === true
       })
     );
   });
