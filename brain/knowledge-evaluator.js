@@ -10,6 +10,43 @@ const VALID_SCOPES = new Set([
   'global'
 ]);
 
+// Detecta algunos datos sensibles frecuentes.
+// No sustituye una auditoría completa de privacidad.
+const PRIVACY_PATTERNS = [
+  {
+    name: 'email address',
+    pattern: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i
+  },
+  {
+    name: 'private key',
+    pattern: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i
+  },
+  {
+    name: 'credential assignment',
+    pattern: /\b(?:api[_-]?key|secret|password|access[_-]?token)\s*[:=]\s*["']?[^"' \r\n]{8,}/i
+  },
+  {
+    name: 'bearer token',
+    pattern: /\bBearer\s+[A-Za-z0-9._~+/-]{12,}/i
+  },
+  {
+    name: 'GitHub token',
+    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/
+  },
+  {
+    name: 'AWS access key',
+    pattern: /\bAKIA[0-9A-Z]{16}\b/
+  },
+  {
+    name: 'US Social Security number',
+    pattern: /\b\d{3}-\d{2}-\d{4}\b/
+  },
+  {
+    name: 'phone-like number',
+    pattern: /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/
+  }
+];
+
 function validateUserId(userId) {
   if (
     typeof userId !== 'string' ||
@@ -30,7 +67,70 @@ function validateObject(value, field) {
   }
 }
 
-function createKnowledgeEvaluator({ evaluator } = {}) {
+function inspectPrivacy(content, metadata) {
+  const searchableText = [
+    content,
+    JSON.stringify(metadata)
+  ].join('\n');
+
+  const findings = [];
+
+  for (const item of PRIVACY_PATTERNS) {
+    if (item.pattern.test(searchableText)) {
+      findings.push(item.name);
+    }
+  }
+
+  return {
+    privacySafe: findings.length === 0,
+    findings
+  };
+}
+
+function createDefaultEvaluator() {
+  return {
+    async evaluate({
+      content,
+      metadata = {},
+      scope
+    }) {
+      const privacy = inspectPrivacy(content, metadata);
+      const reasons = [];
+
+      if (content.trim().length < 30) {
+        reasons.push('Knowledge content is too short.');
+      }
+
+      if (!privacy.privacySafe) {
+        reasons.push(
+          `Possible sensitive information detected: ${privacy.findings.join(', ')}.`
+        );
+      }
+
+      const approved = content.trim().length >= 30;
+
+      if (
+        scope === 'global' &&
+        !privacy.privacySafe
+      ) {
+        reasons.push(
+          'Content cannot enter global knowledge while privacy findings remain.'
+        );
+      }
+
+      return {
+        approved,
+        privacySafe: privacy.privacySafe,
+        score: approved ? 75 : 20,
+        reasons
+      };
+    }
+  };
+}
+
+function createKnowledgeEvaluator({
+  evaluator = createDefaultEvaluator()
+} = {}) {
   if (
     !evaluator ||
     typeof evaluator.evaluate !== 'function'
@@ -118,7 +218,7 @@ function createKnowledgeEvaluator({ evaluator } = {}) {
       !privacySafe
     ) {
       reasons.push(
-        'Global knowledge requires explicit privacy approval.'
+        'Global knowledge requires privacy approval.'
       );
     }
 
