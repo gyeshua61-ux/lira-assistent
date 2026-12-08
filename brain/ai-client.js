@@ -100,6 +100,11 @@ function uniqueItems(items, getId) {
   ];
 }
 
+/**
+ * Detecta órdenes explícitas de guardar información.
+ * No activa el guardado por preguntas que simplemente mencionan
+ * recordar, memoria o almacenamiento.
+ */
 function isExplicitMemorySaveRequest(message) {
   if (typeof message !== 'string') {
     return false;
@@ -113,20 +118,30 @@ function isExplicitMemorySaveRequest(message) {
     .replace(/\s+/g, ' ')
     .trim();
 
+  if (!normalized) {
+    return false;
+  }
+
   const savePatterns = [
-    /\brecuerda\b/,
-    /\brecuerdame\b/,
-    /\bguarda\b/,
-    /\bguardalo\b/,
-    /\bguardala\b/,
-    /\bguardalo en tu memoria\b/,
-    /\bmemoriza\b/,
-    /\bconserva este dato\b/,
-    /\bno olvides\b/,
-    /\bten presente\b/,
-    /\bsave this\b/,
-    /\bremember this\b/,
-    /\bstore this\b/
+    // Órdenes directas en español.
+    /^(?:por favor\s+)?recuerda\s+(?:para futuras conversaciones|que|esto|este dato|lo siguiente)\b/,
+    /^(?:por favor\s+)?guarda\s+(?:este dato|esta informacion|esta preferencia|esto|lo siguiente|que)\b/,
+    /^(?:por favor\s+)?guarda(?:lo|la)\s+en tu memoria\b/,
+    /^(?:por favor\s+)?memoriza\s+(?:esto|este dato|que)\b/,
+    /^(?:por favor\s+)?conserva\s+(?:este dato|esta informacion|esto)\b/,
+    /^(?:por favor\s+)?no olvides\s+(?:que|esto|este dato|lo siguiente)\b/,
+    /^(?:por favor\s+)?ten presente\s+(?:que|esto|este dato|lo siguiente)\b/,
+
+    // Peticiones explícitas formuladas como deseo.
+    /^(?:por favor\s+)?quiero que recuerdes\s+(?:que|esto|este dato|lo siguiente)\b/,
+    /^(?:por favor\s+)?quiero que guardes\s+(?:que|esto|este dato|esta informacion|lo siguiente)\b/,
+    /^(?:por favor\s+)?necesito que recuerdes\s+(?:que|esto|este dato|lo siguiente)\b/,
+    /^(?:por favor\s+)?necesito que guardes\s+(?:que|esto|este dato|esta informacion|lo siguiente)\b/,
+
+    // Órdenes en inglés.
+    /^(?:please\s+)?remember\s+(?:this|that|the following)\b/,
+    /^(?:please\s+)?save\s+(?:this|that|the following)\b/,
+    /^(?:please\s+)?store\s+(?:this|that|the following)\b/
   ];
 
   return savePatterns.some(pattern => pattern.test(normalized));
