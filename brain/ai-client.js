@@ -524,6 +524,18 @@ async function runProvider(
       );
     }
 
+    // En una orden explícita de guardado solo aceptamos una llamada.
+    // Así evitamos ejecutar varias escrituras en la misma respuesta.
+    if (
+      forceMemorySave &&
+      round === 0 &&
+      toolCalls.length !== 1
+    ) {
+      throw new Error(
+        'El proveedor devolvió una cantidad inesperada de llamadas a memoria. No se ejecutó ninguna.'
+      );
+    }
+
     conversation.push({
       role: 'assistant',
       content: assistantMessage.content || null,
@@ -577,6 +589,11 @@ async function runProvider(
             provider,
             saved: true
           });
+
+          // El guardado ya fue confirmado por tool-manager.
+          // Respondemos inmediatamente: no hay otra llamada al proveedor
+          // ni posibilidad de repetir esta escritura en otra ronda.
+          return 'He guardado ese recuerdo en tu memoria de largo plazo.';
         }
 
       } catch (error) {
