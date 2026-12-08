@@ -5,6 +5,7 @@ const { requireAuth } = require('./auth');
 
 const MAX_ERROR_LENGTH = 20000;
 const MAX_CONTEXT_SIZE = 10000;
+const MAX_CONTEXT_DEPTH = 8;
 
 function redactText(value) {
   return value
@@ -13,16 +14,21 @@ function redactText(value) {
       '[CLAVE PRIVADA OCULTA]'
     )
     .replace(/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g, '[TOKEN GITHUB OCULTO]')
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, '[TOKEN GITHUB OCULTO]')
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[CLAVE AWS OCULTA]')
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[CLAVE GOOGLE OCULTA]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{20,}\b/g, '[CLAVE GROQ OCULTA]')
+    .replace(/\bsk-or-v1-[A-Za-z0-9]{20,}\b/g, '[CLAVE OPENROUTER OCULTA]')
+    .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, '[TOKEN SLACK OCULTO]')
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [TOKEN OCULTO]')
     .replace(
-      /\b(password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*["']?[^"',\s}]+/gi,
+      /\b(password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)\s*[:=]\s*["']?[^"',\s}]+/gi,
       '$1=[DATO PRIVADO OCULTO]'
     );
 }
 
 function sanitizeValue(value, depth = 0) {
-  if (depth > 8) {
+  if (depth > MAX_CONTEXT_DEPTH) {
     return '[CONTENIDO OMITIDO]';
   }
 
@@ -40,7 +46,7 @@ function sanitizeValue(value, depth = 0) {
     const result = {};
 
     for (const [key, item] of Object.entries(value).slice(0, 100)) {
-      if (/password|secret|token|api.?key|private.?key|credential/i.test(key)) {
+      if (/password|secret|token|api.?key|private.?key|credential|authorization/i.test(key)) {
         result[key] = '[DATO PRIVADO OCULTO]';
       } else {
         result[key] = sanitizeValue(item, depth + 1);
