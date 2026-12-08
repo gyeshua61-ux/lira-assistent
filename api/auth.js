@@ -50,10 +50,20 @@ function getFirebaseAuth() {
 }
 
 async function requireAuth(req, res, next) {
+  console.info('[AUTH_REQUEST_RECEIVED]', {
+    method: req.method,
+    path: req.originalUrl || req.url,
+    hasAuthorizationHeader: Boolean(req.headers.authorization)
+  });
+
   const authorization = req.headers.authorization || '';
   const match = authorization.match(/^Bearer\s+(.+)$/i);
 
   if (!match) {
+    console.warn('[AUTH_TOKEN_MISSING]', {
+      path: req.originalUrl || req.url
+    });
+
     return res.status(401).json({
       error: 'Debes iniciar sesión para continuar.'
     });
@@ -64,6 +74,8 @@ async function requireAuth(req, res, next) {
   try {
     const auth = getFirebaseAuth();
 
+    console.info('[AUTH_FIREBASE_READY]');
+
     stage = 'Verificando token de Firebase';
 
     const decodedToken = await auth.verifyIdToken(
@@ -71,7 +83,13 @@ async function requireAuth(req, res, next) {
       true
     );
 
+    console.info('[AUTH_TOKEN_VERIFIED]', {
+      hasUid: Boolean(decodedToken.uid)
+    });
+
     if (!decodedToken.uid) {
+      console.error('[AUTH_UID_MISSING]');
+
       return res.status(401).json({
         error: 'La sesión no es válida.'
       });
@@ -83,20 +101,25 @@ async function requireAuth(req, res, next) {
       emailVerified: decodedToken.email_verified === true
     };
 
+    console.info('[AUTH_SUCCESS]', {
+      authenticated: true
+    });
+
     return next();
 
   } catch (error) {
+    console.error('[AUTH_FAILED]', {
+      etapa: stage,
+      codigo: error.code || 'AUTH_ERROR',
+      statusCode: error.statusCode || null,
+      mensaje: error.message || 'Sin mensaje adicional'
+    });
+
     if (error.statusCode === 503) {
       return res.status(503).json({
         error: 'El servicio de autenticación no está disponible.'
       });
     }
-
-    console.error('ERROR FIREBASE LIRA:', {
-      etapa: stage,
-      codigo: error.code || 'AUTH_ERROR',
-      mensaje: error.message || 'Sin mensaje adicional'
-    });
 
     return res.status(401).json({
       error: 'Tu sesión no es válida o ha expirado.'
