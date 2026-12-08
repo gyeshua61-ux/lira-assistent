@@ -26,7 +26,7 @@ const STOP_WORDS = new Set([
   'tengo', 'quiero', 'puede', 'puedo', 'debe', 'debo',
   'esta', 'esto', 'esas', 'esos', 'aqui', 'alli',
   'con', 'sin', 'por', 'una', 'uno', 'unos', 'unas',
-  'que', 'del', 'las', 'los', 'una', 'el', 'la',
+  'que', 'del', 'las', 'los', 'el', 'la',
   'the', 'and', 'for', 'with', 'from', 'this', 'that',
   'are', 'was', 'have', 'has'
 ]);
@@ -81,6 +81,16 @@ function selectRelevant(items, queryTerms, getText, limit) {
     .map(entry => entry.item);
 }
 
+function uniqueItems(items, getId) {
+  return [
+    ...new Map(
+      items
+        .filter(Boolean)
+        .map(item => [getId(item), item])
+    ).values()
+  ];
+}
+
 function buildMemoryContext(userId, query = '', history = []) {
   const memory = readMemory(userId);
 
@@ -103,27 +113,61 @@ function buildMemoryContext(userId, query = '', history = []) {
     ? memory.tasks
     : [];
 
+  const memories = Array.isArray(memory.memories)
+    ? memory.memories
+    : [];
+
+  // NOTAS
   const relevantNotes = selectRelevant(
     notes,
     queryTerms,
     note => note.text || '',
+    20
+  );
+
+  const recentNotes = notes.slice(-8);
+
+  const selectedNotes = uniqueItems(
+    [...relevantNotes, ...recentNotes],
+    note => note.id || note.text
+  ).filter(note => typeof note.text === 'string');
+
+  // RECUERDOS DURADEROS
+  const relevantMemories = selectRelevant(
+    memories,
+    queryTerms,
+    item => [
+      item.content || '',
+      item.category || '',
+      ...(Array.isArray(item.tags) ? item.tags : [])
+    ].join(' '),
     25
   );
 
-  const recentNotes = notes.slice(-10);
+  const importantMemories = memories
+    .filter(item => item && Number(item.importance) >= 8)
+    .slice(-10);
 
-  const selectedNotes = [
-    ...new Map(
-      [...relevantNotes, ...recentNotes]
-        .filter(note => note && typeof note.text === 'string')
-        .map(note => [note.id || note.text, note])
-    ).values()
-  ];
+  const recentMemories = memories.slice(-8);
 
-  const selectedProjects = selectRelevant(
+  const selectedMemories = uniqueItems(
+    [
+      ...relevantMemories,
+      ...importantMemories,
+      ...recentMemories
+    ],
+    item => item.id || item.content
+  ).filter(item => typeof item.content === 'string');
+
+  // PROYECTOS
+  const relevantProjects = selectRelevant(
     projects,
     queryTerms,
-    project => `${project.name || ''} ${project.description || ''} ${project.repository || ''}`,
+    project => [
+      project.name || '',
+      project.description || '',
+      project.repository || ''
+    ].join(' '),
     12
   );
 
@@ -131,49 +175,64 @@ function buildMemoryContext(userId, query = '', history = []) {
     .filter(project => project && project.status === 'active')
     .slice(-8);
 
-  const allProjects = [
-    ...new Map(
-      [...selectedProjects, ...activeProjects]
-        .filter(Boolean)
-        .map(project => [project.id || project.name, project])
-    ).values()
-  ];
+  const selectedProjects = uniqueItems(
+    [...relevantProjects, ...activeProjects],
+    project => project.id || project.name
+  );
 
+  // TAREAS PENDIENTES
   const pendingTasks = tasks.filter(
     task => task && task.status !== 'completed'
   );
 
-  const selectedTasks = selectRelevant(
+  const relevantTasks = selectRelevant(
     pendingTasks,
     queryTerms,
     task => `${task.title || ''} ${task.description || ''}`,
-    15
+    12
   );
 
   const recentTasks = pendingTasks.slice(-8);
 
-  const allTasks = [
-    ...new Map(
-      [...selectedTasks, ...recentTasks]
-        .map(task => [task.id || task.title, task])
-    ).values()
-  ];
+  const selectedTasks = uniqueItems(
+    [...relevantTasks, ...recentTasks],
+    task => task.id || task.title
+  );
 
   const sections = [];
 
-  if (allProjects.length) {
+  if (selectedMemories.length) {
+    sections.push(
+      'RECUERDOS DURADEROS DEL USUARIO:\n' +
+      selectedMemories.map(item => {
+        const tags = Array.isArray(item.tags)
+          ? item.tags.join(', ')
+          : '';
+
+        return [
+          `- ${item.content.trim().slice(0, 1000)}`,
+          `Categoría: ${item.category || 'general'}`,
+          `Importancia: ${item.importance || 5}/10`,
+          tags ? `Etiquetas: ${tags}` : '',
+          item.projectId ? `Proyecto: ${item.projectId}` : ''
+        ].filter(Boolean).join(' | ');
+      }).join('\n')
+    );
+  }
+
+  if (selectedProjects.length) {
     sections.push(
       'PROYECTOS RECORDADOS:\n' +
-      allProjects.map(project =>
+      selectedProjects.map(project =>
         `- ${project.name || 'Proyecto sin nombre'} | Estado: ${project.status || 'sin estado'} | Descripción: ${project.description || 'sin descripción'} | Repositorio: ${project.repository || 'no registrado'}`
       ).join('\n')
     );
   }
 
-  if (allTasks.length) {
+  if (selectedTasks.length) {
     sections.push(
       'TAREAS PENDIENTES:\n' +
-      allTasks.map(task =>
+      selectedTasks.map(task =>
         `- ${task.title || 'Tarea sin título'} | ${task.description || 'Sin descripción'}`
       ).join('\n')
     );
@@ -181,7 +240,7 @@ function buildMemoryContext(userId, query = '', history = []) {
 
   if (selectedNotes.length) {
     sections.push(
-      'RECUERDOS Y DECISIONES:\n' +
+      'NOTAS ANTERIORES:\n' +
       selectedNotes.map(note =>
         `- ${note.text.trim().slice(0, 1000)}`
       ).join('\n')
@@ -189,23 +248,35 @@ function buildMemoryContext(userId, query = '', history = []) {
   }
 
   if (!sections.length) {
-    return '';
+    return `
+MEMORIA DE LARGO PLAZO:
+
+Todavía no hay recuerdos guardados para esta cuenta.
+Cuando el usuario comparta información importante, utiliza las herramientas de memoria disponibles para conservarla.
+`;
   }
 
-  const context = `
+  return `
 
 MEMORIA DE LARGO PLAZO DE LIRA:
 
-La siguiente información procede de la memoria privada del usuario.
-Utilízala para mantener continuidad entre conversaciones y sesiones.
-Prioriza los recuerdos relacionados con el mensaje actual.
-No inventes avances, decisiones ni datos que no estén registrados.
-Si un dato parece contradictorio o antiguo, pregunta antes de asumir que sigue vigente.
+La siguiente información procede de la memoria privada del usuario autenticado.
 
 ${sections.join('\n\n')}
-`;
 
-  return context.slice(0, MAX_MEMORY_CONTEXT_LENGTH);
+REGLAS PARA UTILIZAR Y ACTUALIZAR LA MEMORIA:
+
+- Consulta estos datos antes de responder preguntas sobre conversaciones, decisiones o proyectos anteriores.
+- Utiliza los recuerdos relacionados con el mensaje actual, aunque se hayan guardado en conversaciones anteriores.
+- No afirmes recordar algo que no aparezca en el contexto o que no hayas recuperado mediante una herramienta.
+- Si el usuario comparte una preferencia estable, una decisión importante o un avance relevante de un proyecto, utiliza saveMemory para conservarlo.
+- No guardes saludos, preguntas triviales ni información pasajera.
+- Antes de actualizar un recuerdo, comprueba que corresponde al mismo dato y que el usuario ha confirmado el cambio.
+- Utiliza getMemories cuando necesites recuperar recuerdos que no aparecen en el contexto proporcionado.
+- No inventes archivos, tareas, avances ni decisiones.
+- Conserva la forma natural y cercana de expresarte. La memoria debe mejorar tu continuidad, no hacerte responder de manera robótica.
+
+`.slice(0, MAX_MEMORY_CONTEXT_LENGTH);
 }
 
 function serializeToolResult(result) {
@@ -398,6 +469,7 @@ async function askAI(message, history = [], userId) {
   }
 
   const config = readConfig().ai;
+
   const memoryContext = buildMemoryContext(
     userId,
     message,
