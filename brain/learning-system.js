@@ -25,6 +25,14 @@ const {
 } = require('./error-analysis-adapter');
 
 const {
+  createErrorAnalyzer
+} = require('./error-analyzer');
+
+const {
+  createErrorVerifier
+} = require('./error-verifier');
+
+const {
   createErrorAnalysisRouter
 } = require('../api/error-analysis-route');
 
@@ -47,6 +55,17 @@ const {
 const {
   createAppMonitorRouter
 } = require('../api/app-monitor-route');
+
+// No existe todavía un ejecutor de pruebas aisladas.
+// Este adaptador falla de forma segura: nunca declara
+// una solución como verificada ni permite guardarla.
+const unavailableTestRunner = {
+  async run() {
+    throw new Error(
+      'No isolated test runner is configured.'
+    );
+  }
+};
 
 function createLearningSystem({
   consentStore
@@ -74,6 +93,16 @@ function createLearningSystem({
 
   const errorAnalysisAdapter = createErrorAnalysisAdapter();
 
+  const errorVerifier = createErrorVerifier({
+    testRunner: unavailableTestRunner
+  });
+
+  const errorAnalyzer = createErrorAnalyzer({
+    analyzer: errorAnalysisAdapter,
+    verifier: errorVerifier,
+    errorStore: errorHistoryStore
+  });
+
   const errorAnalysisRouter = createErrorAnalysisRouter({
     errorAnalysisAdapter
   });
@@ -98,6 +127,8 @@ function createLearningSystem({
     appMonitorRouter,
     anomalyDetector,
     errorAnalysisAdapter,
+    errorVerifier,
+    errorAnalyzer,
     errorAnalysisRouter,
     errorHistoryStore
   };
