@@ -9,13 +9,18 @@ const MEMORY_DIR = path.resolve(
   path.join(process.cwd(), 'data')
 );
 
+const LOCK_TIMEOUT_MS = 10000;
+const LOCK_STALE_MS = 120000;
+
 function validateUserId(userId) {
   if (
     typeof userId !== 'string' ||
     !userId.trim() ||
     userId.length > 128
   ) {
-    throw new Error('Se necesita un usuario autenticado para acceder a la memoria.');
+    throw new Error(
+      'Se necesita un usuario autenticado para acceder a la memoria.'
+    );
   }
 
   return userId.trim();
@@ -54,7 +59,6 @@ function validateMemory(memory) {
     throw new Error('Formato de memoria inválido.');
   }
 
-  // Compatibilidad con archivos de memoria anteriores.
   if (!Array.isArray(memory.memories)) {
     memory.memories = [];
   }
@@ -92,7 +96,7 @@ function ensureMemory(userId) {
   return memoryFile;
 }
 
-function readMemory(userId) {
+function readMemoryUnlocked(userId) {
   const memoryFile = ensureMemory(userId);
 
   try {
@@ -101,13 +105,122 @@ function readMemory(userId) {
 
     return validateMemory(memory);
   } catch (error) {
-    throw new Error(
-      'No se pudo leer la memoria de esta cuenta.'
+    console.error('[MEMORY_READ_FAILED]', {
+      code: error.code || 'MEMORY_READ_ERROR',
+      message: error.message,
+      fileExists: fs.existsSync(memoryFile)
+    });
+
+    const wrappedError = new Error(
+      'No se pudo leer la memoria de esta cuenta.',
+      { cause: error }
+    );
+
+    wrappedError.code = error.code || 'MEMORY_READ_ERROR';
+
+    throw wrappedError;
+  }
+}
+
+function acquireMemoryLock(userId) {
+  const memoryFile = ensureMemory(userId);
+  const lockDirectory = `${memoryFile}.lock`;
+
+  const startTime = Date.now();
+
+  while (true) {
+    try {
+      fs.mkdirSync(lockDirectory);
+
+      fs.writeFileSync(
+        path.join(lockDirectory, 'owner.json'),
+        JSON.stringify({
+          pid: process.pid,
+          createdAt: Date.now()
+        }),
+        'utf8'
+      );
+
+      return lockDirectory;
+
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        throw error;
+      }
+    }
+
+    try {
+      const stats = fs.statSync(lockDirectory);
+      const lockAge = Date.now() - stats.mtimeMs;
+
+      if (lockAge > LOCK_STALE_MS) {
+        fs.rmSync(lockDirectory, {
+          recursive: true,
+          force: true
+        });
+
+        continue;
+      }
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        continue;
+      }
+
+      throw error;
+    }
+
+    if (Date.now() - startTime >= LOCK_TIMEOUT_MS) {
+      const error = new Error(
+        'Tiempo de espera agotado al acceder a la memoria.'
+      );
+
+      error.code = 'MEMORY_LOCK_TIMEOUT';
+
+      console.error('[MEMORY_LOCK_TIMEOUT]', {
+        userFolder: path.basename(path.dirname(memoryFile))
+      });
+
+      throw error;
+    }
+
+    Atomics.wait(
+      new Int32Array(new SharedArrayBuffer(4)),
+      0,
+      0,
+      25
     );
   }
 }
 
-function writeMemory(userId, memory) {
+function releaseMemoryLock(lockDirectory) {
+  try {
+    fs.rmSync(lockDirectory, {
+      recursive: true,
+      force: true
+    });
+  } catch (error) {
+    console.error('[MEMORY_LOCK_RELEASE_FAILED]', {
+      code: error.code || 'LOCK_RELEASE_ERROR',
+      message: error.message
+    });
+  }
+}
+
+function withMemoryLock(userId, operation) {
+  const lockDirectory = acquireMemoryLock(userId);
+
+  try {
+    return operation();
+  } finally {
+    releaseMemoryLock(lockDirectory);
+  }
+}
+
+function readMemory(userId) {
+  return readMemoryUnlocked(userId);
+}
+
+function writeMemoryUnlocked(userId, memory) {
   validateUserId(userId);
   validateMemory(memory);
 
@@ -134,19 +247,39 @@ function writeMemory(userId, memory) {
     fs.renameSync(temporaryFile, memoryFile);
 
     return memory;
+
   } catch (error) {
     try {
       if (fs.existsSync(temporaryFile)) {
         fs.unlinkSync(temporaryFile);
       }
-    } catch (_) {
-      // Conserva el error original.
+    } catch (cleanupError) {
+      console.error('[MEMORY_TEMP_CLEANUP_FAILED]', {
+        code: cleanupError.code || 'CLEANUP_ERROR',
+        message: cleanupError.message
+      });
     }
 
-    throw new Error(
-      'No se pudo guardar la memoria de esta cuenta.'
+    console.error('[MEMORY_WRITE_FAILED]', {
+      code: error.code || 'MEMORY_WRITE_ERROR',
+      message: error.message
+    });
+
+    const wrappedError = new Error(
+      'No se pudo guardar la memoria de esta cuenta.',
+      { cause: error }
     );
+
+    wrappedError.code = error.code || 'MEMORY_WRITE_ERROR';
+
+    throw wrappedError;
   }
+}
+
+function writeMemory(userId, memory) {
+  return withMemoryLock(userId, () =>
+    writeMemoryUnlocked(userId, memory)
+  );
 }
 
 function addProject(userId, project) {
@@ -158,24 +291,27 @@ function addProject(userId, project) {
     throw new Error('El proyecto necesita un nombre válido.');
   }
 
-  const memory = readMemory(userId);
+  return withMemoryLock(userId, () => {
+    const memory = readMemoryUnlocked(userId);
 
-  const newProject = {
-    id: crypto.randomUUID(),
-    name: project.name.trim(),
-    description:
-      typeof project.description === 'string'
-        ? project.description.trim()
-        : '',
-    status: project.status || 'active',
-    repository: project.repository || null,
-    createdAt: new Date().toISOString()
-  };
+    const newProject = {
+      id: crypto.randomUUID(),
+      name: project.name.trim(),
+      description:
+        typeof project.description === 'string'
+          ? project.description.trim()
+          : '',
+      status: project.status || 'active',
+      repository: project.repository || null,
+      createdAt: new Date().toISOString()
+    };
 
-  memory.projects.push(newProject);
-  writeMemory(userId, memory);
+    memory.projects.push(newProject);
 
-  return newProject;
+    writeMemoryUnlocked(userId, memory);
+
+    return newProject;
+  });
 }
 
 function addNote(userId, text, projectId = null) {
@@ -186,22 +322,24 @@ function addNote(userId, text, projectId = null) {
     throw new Error('La nota no puede estar vacía.');
   }
 
-  const memory = readMemory(userId);
+  return withMemoryLock(userId, () => {
+    const memory = readMemoryUnlocked(userId);
 
-  const note = {
-    id: crypto.randomUUID(),
-    projectId,
-    text: text.trim(),
-    createdAt: new Date().toISOString()
-  };
+    const note = {
+      id: crypto.randomUUID(),
+      projectId,
+      text: text.trim(),
+      createdAt: new Date().toISOString()
+    };
 
-  memory.notes.push(note);
-  writeMemory(userId, memory);
+    memory.notes.push(note);
 
-  return note;
+    writeMemoryUnlocked(userId, memory);
+
+    return note;
+  });
 }
 
-// Guarda recuerdos importantes y evita duplicados exactos.
 function addMemory(userId, data) {
   if (
     !data ||
@@ -231,62 +369,66 @@ function addMemory(userId, data) {
     .toLowerCase()
     .replace(/\s+/g, ' ');
 
-  const memory = readMemory(userId);
+  return withMemoryLock(userId, () => {
+    const memory = readMemoryUnlocked(userId);
 
-  const existing = memory.memories.find(item =>
-    item.category === category &&
-    (item.projectId || null) === projectId &&
-    typeof item.content === 'string' &&
-    item.content.toLowerCase().replace(/\s+/g, ' ') === normalizedContent
-  );
+    const existing = memory.memories.find(item =>
+      item.category === category &&
+      (item.projectId || null) === projectId &&
+      typeof item.content === 'string' &&
+      item.content.toLowerCase().replace(/\s+/g, ' ') ===
+        normalizedContent
+    );
 
-  if (existing) {
-    existing.updatedAt = new Date().toISOString();
+    if (existing) {
+      existing.updatedAt = new Date().toISOString();
 
-    if (typeof data.importance === 'number') {
-      existing.importance = Math.max(
-        1,
-        Math.min(10, Math.round(data.importance))
-      );
+      if (typeof data.importance === 'number') {
+        existing.importance = Math.max(
+          1,
+          Math.min(10, Math.round(data.importance))
+        );
+      }
+
+      writeMemoryUnlocked(userId, memory);
+
+      return existing;
     }
 
-    writeMemory(userId, memory);
-    return existing;
-  }
+    const now = new Date().toISOString();
 
-  const now = new Date().toISOString();
+    const newMemory = {
+      id: crypto.randomUUID(),
+      category,
+      content,
+      projectId,
+      importance:
+        typeof data.importance === 'number'
+          ? Math.max(1, Math.min(10, Math.round(data.importance)))
+          : 5,
+      source:
+        typeof data.source === 'string'
+          ? data.source.trim().slice(0, 100)
+          : 'conversation',
+      tags: Array.isArray(data.tags)
+        ? data.tags
+            .filter(tag => typeof tag === 'string')
+            .map(tag => tag.trim().toLowerCase())
+            .filter(Boolean)
+            .slice(0, 20)
+        : [],
+      createdAt: now,
+      updatedAt: now
+    };
 
-  const newMemory = {
-    id: crypto.randomUUID(),
-    category,
-    content,
-    projectId,
-    importance:
-      typeof data.importance === 'number'
-        ? Math.max(1, Math.min(10, Math.round(data.importance)))
-        : 5,
-    source:
-      typeof data.source === 'string'
-        ? data.source.trim().slice(0, 100)
-        : 'conversation',
-    tags: Array.isArray(data.tags)
-      ? data.tags
-          .filter(tag => typeof tag === 'string')
-          .map(tag => tag.trim().toLowerCase())
-          .filter(Boolean)
-          .slice(0, 20)
-      : [],
-    createdAt: now,
-    updatedAt: now
-  };
+    memory.memories.push(newMemory);
 
-  memory.memories.push(newMemory);
-  writeMemory(userId, memory);
+    writeMemoryUnlocked(userId, memory);
 
-  return newMemory;
+    return newMemory;
+  });
 }
 
-// Actualiza un recuerdo existente sin cambiar su identificador original.
 function updateMemory(userId, memoryId, changes) {
   if (
     typeof memoryId !== 'string' ||
@@ -295,57 +437,69 @@ function updateMemory(userId, memoryId, changes) {
     typeof changes !== 'object' ||
     Array.isArray(changes)
   ) {
-    throw new Error('Los datos para actualizar el recuerdo no son válidos.');
-  }
-
-  const memory = readMemory(userId);
-
-  const item = memory.memories.find(
-    entry => entry.id === memoryId
-  );
-
-  if (!item) {
-    return null;
-  }
-
-  if (typeof changes.content === 'string') {
-    const content = changes.content.trim();
-
-    if (!content || content.length > 5000) {
-      throw new Error('El contenido del recuerdo no es válido.');
-    }
-
-    item.content = content;
-  }
-
-  if (typeof changes.category === 'string' && changes.category.trim()) {
-    item.category = changes.category.trim().toLowerCase();
-  }
-
-  if (typeof changes.projectId === 'string' || changes.projectId === null) {
-    item.projectId = changes.projectId;
-  }
-
-  if (typeof changes.importance === 'number') {
-    item.importance = Math.max(
-      1,
-      Math.min(10, Math.round(changes.importance))
+    throw new Error(
+      'Los datos para actualizar el recuerdo no son válidos.'
     );
   }
 
-  if (Array.isArray(changes.tags)) {
-    item.tags = changes.tags
-      .filter(tag => typeof tag === 'string')
-      .map(tag => tag.trim().toLowerCase())
-      .filter(Boolean)
-      .slice(0, 20);
-  }
+  return withMemoryLock(userId, () => {
+    const memory = readMemoryUnlocked(userId);
 
-  item.updatedAt = new Date().toISOString();
+    const item = memory.memories.find(
+      entry => entry.id === memoryId
+    );
 
-  writeMemory(userId, memory);
+    if (!item) {
+      return null;
+    }
 
-  return item;
+    if (typeof changes.content === 'string') {
+      const content = changes.content.trim();
+
+      if (!content || content.length > 5000) {
+        throw new Error(
+          'El contenido del recuerdo no es válido.'
+        );
+      }
+
+      item.content = content;
+    }
+
+    if (
+      typeof changes.category === 'string' &&
+      changes.category.trim()
+    ) {
+      item.category = changes.category.trim().toLowerCase();
+    }
+
+    if (
+      typeof changes.projectId === 'string' ||
+      changes.projectId === null
+    ) {
+      item.projectId = changes.projectId;
+    }
+
+    if (typeof changes.importance === 'number') {
+      item.importance = Math.max(
+        1,
+        Math.min(10, Math.round(changes.importance))
+      );
+    }
+
+    if (Array.isArray(changes.tags)) {
+      item.tags = changes.tags
+        .filter(tag => typeof tag === 'string')
+        .map(tag => tag.trim().toLowerCase())
+        .filter(Boolean)
+        .slice(0, 20);
+    }
+
+    item.updatedAt = new Date().toISOString();
+
+    writeMemoryUnlocked(userId, memory);
+
+    return item;
+  });
 }
 
 module.exports = {
