@@ -2,6 +2,7 @@
 
 const tools = require('../tools');
 const memory = require('../memory');
+const memoryStore = require('../memory/store');
 
 const TOOL_SCHEMAS = Object.freeze([
   {
@@ -154,6 +155,67 @@ const TOOL_SCHEMAS = Object.freeze([
   {
     type: 'function',
     function: {
+      name: 'saveMemory',
+      description: 'Guarda un recuerdo importante y duradero del usuario. Úsalo para preferencias estables, decisiones, datos relevantes y avances importantes de proyectos. No guardes conversaciones triviales.',
+      parameters: {
+        type: 'object',
+        properties: {
+          content: { type: 'string' },
+          category: { type: 'string' },
+          projectId: { type: 'string' },
+          importance: { type: 'number' },
+          source: { type: 'string' },
+          tags: {
+            type: 'array',
+            items: { type: 'string' }
+          }
+        },
+        required: ['content'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'getMemories',
+      description: 'Consulta los recuerdos duraderos del usuario. Puede filtrar por categoría, proyecto o texto.',
+      parameters: {
+        type: 'object',
+        properties: {
+          category: { type: 'string' },
+          projectId: { type: 'string' },
+          query: { type: 'string' }
+        },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'updateMemory',
+      description: 'Actualiza un recuerdo existente usando su identificador. Úsalo cuando un dato o decisión haya cambiado y el usuario haya confirmado la actualización.',
+      parameters: {
+        type: 'object',
+        properties: {
+          memoryId: { type: 'string' },
+          content: { type: 'string' },
+          category: { type: 'string' },
+          importance: { type: 'number' },
+          tags: {
+            type: 'array',
+            items: { type: 'string' }
+          }
+        },
+        required: ['memoryId'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'createProject',
       description: 'Crea un proyecto en la memoria privada del usuario.',
       parameters: {
@@ -266,6 +328,9 @@ const MEMORY_TOOLS = new Set([
   'saveNote',
   'getNotes',
   'searchNotes',
+  'saveMemory',
+  'getMemories',
+  'updateMemory',
   'createProject',
   'getProjects',
   'createTask',
@@ -474,6 +539,178 @@ async function executeTool(name, args = {}, userId) {
       return memory.notes.searchNotes(userId, query);
     }
 
+    case 'saveMemory': {
+      validateArguments(args, [
+        'content',
+        'category',
+        'projectId',
+        'importance',
+        'source',
+        'tags'
+      ]);
+
+      const content = validateText(args.content, 'content', 5000);
+      const category = validateOptionalText(
+        args.category,
+        'category',
+        100
+      );
+      const projectId = validateOptionalText(
+        args.projectId,
+        'projectId',
+        128
+      );
+      const source = validateOptionalText(
+        args.source,
+        'source',
+        100
+      );
+
+      if (
+        args.importance !== undefined &&
+        (typeof args.importance !== 'number' ||
+          !Number.isFinite(args.importance))
+      ) {
+        throw new Error('La importancia del recuerdo no es válida.');
+      }
+
+      if (
+        args.tags !== undefined &&
+        (!Array.isArray(args.tags) ||
+          args.tags.length > 20 ||
+          args.tags.some(tag => typeof tag !== 'string' || tag.length > 100))
+      ) {
+        throw new Error('Las etiquetas del recuerdo no son válidas.');
+      }
+
+      return memoryStore.addMemory(userId, {
+        content,
+        category,
+        projectId,
+        importance: args.importance,
+        source,
+        tags: args.tags
+      });
+    }
+
+    case 'getMemories': {
+      validateArguments(args, ['category', 'projectId', 'query']);
+
+      const category = validateOptionalText(
+        args.category,
+        'category',
+        100
+      );
+      const projectId = validateOptionalText(
+        args.projectId,
+        'projectId',
+        128
+      );
+      const query = validateOptionalText(
+        args.query,
+        'query',
+        500
+      );
+
+      const stored = memoryStore.readMemory(userId);
+      let results = stored.memories || [];
+
+      if (category) {
+        results = results.filter(
+          item => item.category === category.toLowerCase()
+        );
+      }
+
+      if (projectId) {
+        results = results.filter(
+          item => item.projectId === projectId
+        );
+      }
+
+      if (query) {
+        const search = query.toLowerCase();
+
+        results = results.filter(item => {
+          const content = [
+            item.content || '',
+            item.category || '',
+            ...(Array.isArray(item.tags) ? item.tags : [])
+          ].join(' ').toLowerCase();
+
+          return content.includes(search);
+        });
+      }
+
+      return results.slice(-50);
+    }
+
+    case 'updateMemory': {
+      validateArguments(args, [
+        'memoryId',
+        'content',
+        'category',
+        'importance',
+        'tags'
+      ]);
+
+      const memoryId = validateText(
+        args.memoryId,
+        'memoryId',
+        128
+      );
+
+      const changes = {};
+
+      if (args.content !== undefined) {
+        changes.content = validateText(
+          args.content,
+          'content',
+          5000
+        );
+      }
+
+      if (args.category !== undefined) {
+        changes.category = validateText(
+          args.category,
+          'category',
+          100
+        );
+      }
+
+      if (args.importance !== undefined) {
+        if (
+          typeof args.importance !== 'number' ||
+          !Number.isFinite(args.importance)
+        ) {
+          throw new Error('La importancia del recuerdo no es válida.');
+        }
+
+        changes.importance = args.importance;
+      }
+
+      if (args.tags !== undefined) {
+        if (
+          !Array.isArray(args.tags) ||
+          args.tags.length > 20 ||
+          args.tags.some(tag => typeof tag !== 'string' || tag.length > 100)
+        ) {
+          throw new Error('Las etiquetas del recuerdo no son válidas.');
+        }
+
+        changes.tags = args.tags;
+      }
+
+      if (Object.keys(changes).length === 0) {
+        throw new Error('Debes indicar qué dato del recuerdo quieres actualizar.');
+      }
+
+      return memoryStore.updateMemory(
+        userId,
+        memoryId,
+        changes
+      );
+    }
+
     case 'createProject': {
       validateArguments(args, [
         'name',
@@ -574,3 +811,4 @@ module.exports = {
   getToolDefinitions,
   executeTool
 };
+    
