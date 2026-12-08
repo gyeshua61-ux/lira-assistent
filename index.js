@@ -81,6 +81,9 @@ app.use('/api', learningSystem.learningConsentRouter);
 // Monitor interno de experiencias y eventos.
 app.use('/api', learningSystem.appMonitorRouter);
 
+// Análisis técnico de errores.
+app.use('/api', learningSystem.errorAnalysisRouter);
+
 app.use((req, res) => {
   res.status(404).json({
     error: 'La ruta solicitada no existe.'
