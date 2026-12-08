@@ -89,6 +89,7 @@ function createErrorAnalyzer({
         success: false,
         verified: false,
         explanation: analysis.explanation.trim(),
+        solution: analysis.solution.trim(),
         reason: 'The proposed solution was not verified.'
       };
     }
