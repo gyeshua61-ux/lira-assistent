@@ -35,6 +35,10 @@ const {
   createLearningConsentRouter
 } = require('../api/learning-consent-route');
 
+const {
+  createAppMonitorRouter
+} = require('../api/app-monitor-route');
+
 function createLearningSystem({
   consentStore
 } = {}) {
@@ -67,11 +71,16 @@ function createLearningSystem({
     ? createLearningConsentRouter({ consentStore })
     : createLearningConsentRouter();
 
+  const appMonitorRouter = createAppMonitorRouter({
+    appMonitor
+  });
+
   return {
     learningEngine,
     learningRouter,
     learningConsentRouter,
     appMonitor,
+    appMonitorRouter,
     anomalyDetector
   };
 }
