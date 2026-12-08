@@ -24,7 +24,6 @@ function validateUserId(userId) {
 function getUserMemoryFile(userId) {
   const cleanUserId = validateUserId(userId);
 
-  // El hash evita utilizar directamente el UID como nombre de carpeta.
   const userFolder = crypto
     .createHash('sha256')
     .update(cleanUserId)
@@ -38,6 +37,7 @@ function createEmptyMemory() {
     projects: [],
     tasks: [],
     notes: [],
+    memories: [],
     updatedAt: new Date().toISOString()
   };
 }
@@ -52,6 +52,11 @@ function validateMemory(memory) {
     !Array.isArray(memory.notes)
   ) {
     throw new Error('Formato de memoria inválido.');
+  }
+
+  // Compatibilidad con archivos de memoria anteriores.
+  if (!Array.isArray(memory.memories)) {
+    memory.memories = [];
   }
 
   return memory;
@@ -78,7 +83,6 @@ function ensureMemory(userId) {
         }
       );
     } catch (error) {
-      // Otro proceso pudo crear el archivo al mismo tiempo.
       if (error.code !== 'EEXIST') {
         throw error;
       }
@@ -169,7 +173,6 @@ function addProject(userId, project) {
   };
 
   memory.projects.push(newProject);
-
   writeMemory(userId, memory);
 
   return newProject;
@@ -193,16 +196,163 @@ function addNote(userId, text, projectId = null) {
   };
 
   memory.notes.push(note);
-
   writeMemory(userId, memory);
 
   return note;
+}
+
+// Guarda recuerdos importantes y evita duplicados exactos.
+function addMemory(userId, data) {
+  if (
+    !data ||
+    typeof data.content !== 'string' ||
+    !data.content.trim()
+  ) {
+    throw new Error('El recuerdo necesita contenido válido.');
+  }
+
+  const content = data.content.trim();
+
+  if (content.length > 5000) {
+    throw new Error('El recuerdo supera el límite permitido.');
+  }
+
+  const category =
+    typeof data.category === 'string' && data.category.trim()
+      ? data.category.trim().toLowerCase()
+      : 'general';
+
+  const projectId =
+    typeof data.projectId === 'string' && data.projectId.trim()
+      ? data.projectId.trim()
+      : null;
+
+  const normalizedContent = content
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+  const memory = readMemory(userId);
+
+  const existing = memory.memories.find(item =>
+    item.category === category &&
+    (item.projectId || null) === projectId &&
+    typeof item.content === 'string' &&
+    item.content.toLowerCase().replace(/\s+/g, ' ') === normalizedContent
+  );
+
+  if (existing) {
+    existing.updatedAt = new Date().toISOString();
+
+    if (typeof data.importance === 'number') {
+      existing.importance = Math.max(
+        1,
+        Math.min(10, Math.round(data.importance))
+      );
+    }
+
+    writeMemory(userId, memory);
+    return existing;
+  }
+
+  const now = new Date().toISOString();
+
+  const newMemory = {
+    id: crypto.randomUUID(),
+    category,
+    content,
+    projectId,
+    importance:
+      typeof data.importance === 'number'
+        ? Math.max(1, Math.min(10, Math.round(data.importance)))
+        : 5,
+    source:
+      typeof data.source === 'string'
+        ? data.source.trim().slice(0, 100)
+        : 'conversation',
+    tags: Array.isArray(data.tags)
+      ? data.tags
+          .filter(tag => typeof tag === 'string')
+          .map(tag => tag.trim().toLowerCase())
+          .filter(Boolean)
+          .slice(0, 20)
+      : [],
+    createdAt: now,
+    updatedAt: now
+  };
+
+  memory.memories.push(newMemory);
+  writeMemory(userId, memory);
+
+  return newMemory;
+}
+
+// Actualiza un recuerdo existente sin cambiar su identificador original.
+function updateMemory(userId, memoryId, changes) {
+  if (
+    typeof memoryId !== 'string' ||
+    !memoryId.trim() ||
+    !changes ||
+    typeof changes !== 'object' ||
+    Array.isArray(changes)
+  ) {
+    throw new Error('Los datos para actualizar el recuerdo no son válidos.');
+  }
+
+  const memory = readMemory(userId);
+
+  const item = memory.memories.find(
+    entry => entry.id === memoryId
+  );
+
+  if (!item) {
+    return null;
+  }
+
+  if (typeof changes.content === 'string') {
+    const content = changes.content.trim();
+
+    if (!content || content.length > 5000) {
+      throw new Error('El contenido del recuerdo no es válido.');
+    }
+
+    item.content = content;
+  }
+
+  if (typeof changes.category === 'string' && changes.category.trim()) {
+    item.category = changes.category.trim().toLowerCase();
+  }
+
+  if (typeof changes.projectId === 'string' || changes.projectId === null) {
+    item.projectId = changes.projectId;
+  }
+
+  if (typeof changes.importance === 'number') {
+    item.importance = Math.max(
+      1,
+      Math.min(10, Math.round(changes.importance))
+    );
+  }
+
+  if (Array.isArray(changes.tags)) {
+    item.tags = changes.tags
+      .filter(tag => typeof tag === 'string')
+      .map(tag => tag.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 20);
+  }
+
+  item.updatedAt = new Date().toISOString();
+
+  writeMemory(userId, memory);
+
+  return item;
 }
 
 module.exports = {
   readMemory,
   writeMemory,
   addProject,
-  addNote
+  addNote,
+  addMemory,
+  updateMemory
 };
-  
