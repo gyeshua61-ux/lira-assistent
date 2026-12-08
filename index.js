@@ -78,6 +78,9 @@ app.use('/api', learningSystem.learningRouter);
 // Administración del consentimiento de aprendizaje global.
 app.use('/api', learningSystem.learningConsentRouter);
 
+// Monitor interno de experiencias y eventos.
+app.use('/api', learningSystem.appMonitorRouter);
+
 app.use((req, res) => {
   res.status(404).json({
     error: 'La ruta solicitada no existe.'
