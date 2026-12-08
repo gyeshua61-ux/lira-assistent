@@ -92,7 +92,11 @@ async function writeConsent(userId, record) {
   }
 }
 
+// Todas las operaciones del mismo usuario utilizan
+// esta cola compartida.
 function enqueueWrite(userId, operation) {
+  validateUserId(userId);
+
   const key = crypto
     .createHash('sha256')
     .update(userId.trim())
@@ -119,6 +123,34 @@ async function hasGlobalSharingConsent(userId) {
   const record = await readConsent(userId);
 
   return record.globalSharing === true;
+}
+
+// Comprueba el consentimiento y ejecuta el guardado
+// dentro de la misma cola que las revocaciones.
+async function runWithGlobalSharingConsent(userId, operation) {
+  validateUserId(userId);
+
+  if (typeof operation !== 'function') {
+    throw new Error('A valid operation is required.');
+  }
+
+  return enqueueWrite(userId, async () => {
+    const record = await readConsent(userId);
+
+    if (record.globalSharing !== true) {
+      return {
+        authorized: false,
+        result: null
+      };
+    }
+
+    const result = await operation();
+
+    return {
+      authorized: true,
+      result
+    };
+  });
 }
 
 async function grantGlobalSharing(userId) {
@@ -183,6 +215,7 @@ async function getGlobalSharingConsent(userId) {
 module.exports = {
   readConsent,
   hasGlobalSharingConsent,
+  runWithGlobalSharingConsent,
   getGlobalSharingConsent,
   grantGlobalSharing,
   revokeGlobalSharing
