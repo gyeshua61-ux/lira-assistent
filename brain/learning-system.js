@@ -16,7 +16,16 @@ const {
   createLearningPolicy
 } = require('./learning-policy');
 
+const {
+  createAnomalyDetector
+} = require('./anomaly-detector');
+
+const {
+  createAppMonitor
+} = require('../tools/app-monitor');
+
 const experienceStore = require('../memory/experiences');
+const appEventStore = require('../memory/app-events');
 
 const {
   createLearningRouter
@@ -43,6 +52,13 @@ function createLearningSystem({
     learningPolicy
   });
 
+  const anomalyDetector = createAnomalyDetector();
+
+  const appMonitor = createAppMonitor({
+    eventStore: appEventStore,
+    anomalyDetector
+  });
+
   const learningRouter = createLearningRouter({
     learningEngine
   });
@@ -54,7 +70,9 @@ function createLearningSystem({
   return {
     learningEngine,
     learningRouter,
-    learningConsentRouter
+    learningConsentRouter,
+    appMonitor,
+    anomalyDetector
   };
 }
 
