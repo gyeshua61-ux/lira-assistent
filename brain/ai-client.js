@@ -20,6 +20,15 @@ const MAX_TOOL_RESULT_LENGTH = 20000;
 const MAX_PROVIDER_ERROR_LENGTH = 1800;
 const MAX_MEMORY_CONTEXT_LENGTH = 18000;
 
+const MEMORY_WRITE_TOOLS = new Set([
+  'saveMemory',
+  'saveNote',
+  'createProject',
+  'createTask',
+  'completeTask',
+  'updateMemory'
+]);
+
 const STOP_WORDS = new Set([
   'para', 'como', 'pero', 'porque', 'cuando', 'donde',
   'desde', 'hasta', 'sobre', 'entre', 'tambien', 'tiene',
@@ -91,6 +100,38 @@ function uniqueItems(items, getId) {
   ];
 }
 
+function isExplicitMemorySaveRequest(message) {
+  if (typeof message !== 'string') {
+    return false;
+  }
+
+  const normalized = message
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[¡!¿?.,;:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const savePatterns = [
+    /\brecuerda\b/,
+    /\brecuerdame\b/,
+    /\bguarda\b/,
+    /\bguardalo\b/,
+    /\bguardala\b/,
+    /\bguardalo en tu memoria\b/,
+    /\bmemoriza\b/,
+    /\bconserva este dato\b/,
+    /\bno olvides\b/,
+    /\bten presente\b/,
+    /\bsave this\b/,
+    /\bremember this\b/,
+    /\bstore this\b/
+  ];
+
+  return savePatterns.some(pattern => pattern.test(normalized));
+}
+
 function buildMemoryContext(userId, query = '', history = []) {
   const memory = readMemory(userId);
 
@@ -117,7 +158,6 @@ function buildMemoryContext(userId, query = '', history = []) {
     ? memory.memories
     : [];
 
-  // NOTAS
   const relevantNotes = selectRelevant(
     notes,
     queryTerms,
@@ -132,7 +172,6 @@ function buildMemoryContext(userId, query = '', history = []) {
     note => note.id || note.text
   ).filter(note => typeof note.text === 'string');
 
-  // RECUERDOS DURADEROS
   const relevantMemories = selectRelevant(
     memories,
     queryTerms,
@@ -159,7 +198,6 @@ function buildMemoryContext(userId, query = '', history = []) {
     item => item.id || item.content
   ).filter(item => typeof item.content === 'string');
 
-  // PROYECTOS
   const relevantProjects = selectRelevant(
     projects,
     queryTerms,
@@ -180,7 +218,6 @@ function buildMemoryContext(userId, query = '', history = []) {
     project => project.id || project.name
   );
 
-  // TAREAS PENDIENTES
   const pendingTasks = tasks.filter(
     task => task && task.status !== 'completed'
   );
@@ -252,7 +289,7 @@ function buildMemoryContext(userId, query = '', history = []) {
 MEMORIA DE LARGO PLAZO:
 
 Todavía no hay recuerdos guardados para esta cuenta.
-Cuando el usuario comparta información importante, utiliza las herramientas de memoria disponibles para conservarla.
+Cuando el usuario comparta información importante, utiliza las herramientas de memoria disponibles para conservarlo.
 `;
   }
 
@@ -309,7 +346,11 @@ function sanitizeProviderError(body, apiKey) {
 }
 
 async function requestAI(provider, config, messages, options = {}) {
-  const { enableTools = true } = options;
+  const {
+    enableTools = true,
+    forceTool = null
+  } = options;
+
   const providerConfig = config[provider];
 
   if (!providerConfig) {
@@ -344,7 +385,17 @@ async function requestAI(provider, config, messages, options = {}) {
 
   if (enableTools) {
     requestBody.tools = getToolDefinitions();
-    requestBody.tool_choice = 'auto';
+
+    if (forceTool) {
+      requestBody.tool_choice = {
+        type: 'function',
+        function: {
+          name: forceTool
+        }
+      };
+    } else {
+      requestBody.tool_choice = 'auto';
+    }
   }
 
   const controller = new AbortController();
@@ -398,19 +449,45 @@ async function requestAI(provider, config, messages, options = {}) {
   }
 }
 
-async function runProvider(provider, config, messages, userId) {
+async function runProvider(
+  provider,
+  config,
+  messages,
+  userId,
+  options = {}
+) {
   const conversation = [...messages];
+  const forceMemorySave = options.forceMemorySave === true;
+
+  let memorySaveCompleted = false;
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
     const assistantMessage = await requestAI(
       provider,
       config,
-      conversation
+      conversation,
+      {
+        forceTool:
+          forceMemorySave && round === 0
+            ? 'saveMemory'
+            : null
+      }
     );
 
     const toolCalls = assistantMessage.tool_calls || [];
 
     if (toolCalls.length === 0) {
+      if (forceMemorySave && !memorySaveCompleted) {
+        console.error('[MEMORY_SAVE_NOT_EXECUTED]', {
+          provider,
+          reason: 'El proveedor no ejecutó saveMemory.'
+        });
+
+        throw new Error(
+          'No se pudo confirmar el guardado del recuerdo. La herramienta de memoria no se ejecutó.'
+        );
+      }
+
       const answer = assistantMessage.content;
 
       if (typeof answer !== 'string' || !answer.trim()) {
@@ -421,7 +498,9 @@ async function runProvider(provider, config, messages, userId) {
     }
 
     if (round === MAX_TOOL_ROUNDS) {
-      throw new Error('LIRA alcanzó el límite de ejecución de herramientas.');
+      throw new Error(
+        'LIRA alcanzó el límite de ejecución de herramientas.'
+      );
     }
 
     conversation.push({
@@ -434,19 +513,64 @@ async function runProvider(provider, config, messages, userId) {
       const toolName = toolCall.function?.name;
       const rawArguments = toolCall.function?.arguments || '{}';
 
+      if (
+        forceMemorySave &&
+        round === 0 &&
+        toolName !== 'saveMemory'
+      ) {
+        throw new Error(
+          'El proveedor no ejecutó la herramienta obligatoria de memoria.'
+        );
+      }
+
       let args;
 
       try {
         args = JSON.parse(rawArguments);
       } catch {
-        throw new Error('La IA envió argumentos de herramienta inválidos.');
+        throw new Error(
+          'La IA envió argumentos de herramienta inválidos.'
+        );
       }
 
       let result;
 
       try {
         result = await executeTool(toolName, args, userId);
+
+        if (toolName === 'saveMemory') {
+          if (
+            !result ||
+            result.success !== true ||
+            result.saved !== true ||
+            !result.memoryId
+          ) {
+            throw new Error(
+              'El almacenamiento no confirmó el guardado del recuerdo.'
+            );
+          }
+
+          memorySaveCompleted = true;
+
+          console.info('[MEMORY_SAVE_CONFIRMED]', {
+            provider,
+            saved: true
+          });
+        }
+
       } catch (error) {
+        if (MEMORY_WRITE_TOOLS.has(toolName)) {
+          console.error('[MEMORY_TOOL_EXECUTION_FAILED]', {
+            tool: toolName,
+            provider,
+            message: error.message
+          });
+
+          throw new Error(
+            `No se pudo completar la operación de memoria (${toolName}): ${error.message}`
+          );
+        }
+
         result = {
           error: error.message || 'No se pudo ejecutar la herramienta.'
         };
@@ -465,7 +589,9 @@ async function runProvider(provider, config, messages, userId) {
 
 async function askAI(message, history = [], userId) {
   if (typeof userId !== 'string' || !userId.trim()) {
-    throw new Error('Se necesita un usuario autenticado para consultar LIRA.');
+    throw new Error(
+      'Se necesita un usuario autenticado para consultar LIRA.'
+    );
   }
 
   const config = readConfig().ai;
@@ -488,6 +614,14 @@ async function askAI(message, history = [], userId) {
     }
   ];
 
+  const forceMemorySave = isExplicitMemorySaveRequest(message);
+
+  if (forceMemorySave) {
+    console.info('[MEMORY_SAVE_REQUEST_DETECTED]', {
+      requiredTool: 'saveMemory'
+    });
+  }
+
   const providers = config.fallbackEnabled
     ? config.providerOrder
     : [config.provider];
@@ -500,7 +634,8 @@ async function askAI(message, history = [], userId) {
         provider,
         config,
         messages,
-        userId
+        userId,
+        { forceMemorySave }
       );
 
     } catch (error) {
@@ -529,5 +664,6 @@ module.exports = {
   askAI,
   requestAI,
   runProvider,
-  buildMemoryContext
+  buildMemoryContext,
+  isExplicitMemorySaveRequest
 };
