@@ -25,7 +25,28 @@ router.post('/chat', requireAuth, async (req, res) => {
       req.user
     );
 
-    return res.status(200).json(result);
+    if (
+      !result ||
+      typeof result.reply !== 'string' ||
+      !result.reply.trim()
+    ) {
+      console.error('CHAT_CONTRACT_ERROR:', {
+        resultType: result === null ? 'null' : typeof result,
+        resultKeys:
+          result && typeof result === 'object'
+            ? Object.keys(result)
+            : []
+      });
+
+      return res.status(502).json({
+        error: 'El motor del chat no devolvió una respuesta válida.',
+        code: 'CHAT_EMPTY_REPLY'
+      });
+    }
+
+    return res.status(200).json({
+      reply: result.reply.trim()
+    });
 
   } catch (error) {
     const validationErrors = [
