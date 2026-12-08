@@ -226,10 +226,10 @@ $("chatForm").onsubmit=async e=>{
   let data={};
   try{data=await response.json()}catch{}
   if(!response.ok)throw new Error(data.error||"Error del servidor ("+response.status+").");
-  if(typeof data.message!=="string"||!data.message.trim())throw new Error("LIRA recibió una respuesta vacía.");
-  history.push({role:"assistant",content:data.message});
+  if(typeof data.reply!=="string"||!data.reply.trim())throw new Error("LIRA recibió una respuesta vacía.");
+  history.push({role:"assistant",content:data.reply});
   save();
-  addMessage("assistant",data.message);
+  addMessage("assistant",data.reply);
  }catch(error){
   const msg=error.message.includes("Failed to fetch")?"No pude conectar con el servidor. Comprueba tu conexión.":error.message;
   addMessage("assistant","No pude completar tu mensaje: "+msg);
