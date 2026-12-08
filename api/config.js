@@ -2,6 +2,21 @@
 
 const SUPPORTED_PROVIDERS = ['gemini', 'groq', 'openrouter'];
 
+const requestedGroqModel = String(
+  process.env.GROQ_MODEL || ''
+).trim();
+
+// Llama 3.3 70B fue retirado de Groq el 16 de agosto de 2026.
+const DEPRECATED_GROQ_MODELS = new Set([
+  'llama-3.3-70b-versatile'
+]);
+
+const groqModel =
+  !requestedGroqModel ||
+  DEPRECATED_GROQ_MODELS.has(requestedGroqModel)
+    ? 'openai/gpt-oss-120b'
+    : requestedGroqModel;
+
 function readConfig() {
   const requestedProvider = String(
     process.env.AI_PROVIDER || 'gemini'
@@ -59,7 +74,7 @@ function readConfig() {
 
       groq: {
         apiKey: process.env.GROQ_API_KEY || null,
-        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'
+        model: groqModel
       },
 
       openrouter: {
