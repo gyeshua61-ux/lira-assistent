@@ -288,7 +288,7 @@ async function searchGlobalKnowledge({
 
 module.exports = {
   saveGlobalKnowledge,
+  save: saveGlobalKnowledge,
   readGlobalKnowledge,
   searchGlobalKnowledge
 };
-        
