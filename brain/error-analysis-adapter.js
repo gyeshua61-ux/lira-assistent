@@ -8,8 +8,12 @@ const MAX_CONTEXT_LENGTH = 10000;
 const MAX_RESPONSE_LENGTH = 30000;
 
 function getConfiguredProviders(config) {
-  const order = Array.isArray(config.providerOrder)
-    ? config.providerOrder
+  const order = config.fallbackEnabled === true
+    ? (
+        Array.isArray(config.providerOrder)
+          ? config.providerOrder
+          : [config.provider]
+      )
     : [config.provider];
 
   return [...new Set(order)].filter(provider => {
