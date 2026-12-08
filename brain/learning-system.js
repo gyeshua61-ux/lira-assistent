@@ -25,6 +25,10 @@ const {
 } = require('./error-analysis-adapter');
 
 const {
+  createErrorAnalysisRouter
+} = require('../api/error-analysis-route');
+
+const {
   createAppMonitor
 } = require('../tools/app-monitor');
 
@@ -68,9 +72,11 @@ function createLearningSystem({
     anomalyDetector
   });
 
-  // Analizador técnico: propone soluciones,
-  // pero no afirma que estén verificadas.
   const errorAnalysisAdapter = createErrorAnalysisAdapter();
+
+  const errorAnalysisRouter = createErrorAnalysisRouter({
+    errorAnalysisAdapter
+  });
 
   const learningRouter = createLearningRouter({
     learningEngine
@@ -92,6 +98,7 @@ function createLearningSystem({
     appMonitorRouter,
     anomalyDetector,
     errorAnalysisAdapter,
+    errorAnalysisRouter,
     errorHistoryStore
   };
 }
