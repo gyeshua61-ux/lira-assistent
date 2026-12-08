@@ -11,11 +11,18 @@ const chatRoute = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
 const githubConnectRoute = require('./api/github-connect-route');
 
+const {
+  createLearningSystem
+} = require('./brain/learning-system');
+
 const { apiLimiter } = require('./api/rate-limit');
 const { readConfig } = require('./api/config');
 
 const app = express();
 const config = readConfig();
+
+// Inicializar el sistema de aprendizaje de LIRA.
+const learningSystem = createLearningSystem();
 
 app.set('trust proxy', 1);
 
@@ -64,6 +71,12 @@ app.use('/api', githubConnectRoute);
 
 // API privada del administrador.
 app.use('/api', adminRoute);
+
+// Sistema de aprendizaje de LIRA.
+app.use('/api', learningSystem.learningRouter);
+
+// Administración del consentimiento de aprendizaje global.
+app.use('/api', learningSystem.learningConsentRouter);
 
 app.use((req, res) => {
   res.status(404).json({
