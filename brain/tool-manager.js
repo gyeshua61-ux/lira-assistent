@@ -56,7 +56,7 @@ const TOOL_SCHEMAS = Object.freeze([
     type: 'function',
     function: {
       name: 'updateGitHubFile',
-      description: 'Crea o actualiza un archivo en un repositorio de GitHub al que tiene acceso el usuario autenticado.',
+      description: 'Crea o actualiza un archivo de un repositorio de GitHub al que tiene acceso el usuario autenticado.',
       parameters: {
         type: 'object',
         properties: {
@@ -67,13 +67,7 @@ const TOOL_SCHEMAS = Object.freeze([
           message: { type: 'string' },
           branch: { type: 'string' }
         },
-        required: [
-          'owner',
-          'repo',
-          'path',
-          'content',
-          'message'
-        ],
+        required: ['owner', 'repo', 'path', 'content', 'message'],
         additionalProperties: false
       }
     }
@@ -583,14 +577,40 @@ async function executeTool(name, args = {}, userId) {
         throw new Error('Las etiquetas del recuerdo no son válidas.');
       }
 
-      return memoryStore.addMemory(userId, {
-        content,
-        category,
-        projectId,
-        importance: args.importance,
-        source,
-        tags: args.tags
-      });
+      try {
+        const savedMemory = memoryStore.addMemory(userId, {
+          content,
+          category,
+          projectId,
+          importance: args.importance,
+          source,
+          tags: args.tags
+        });
+
+        if (!savedMemory || !savedMemory.id) {
+          throw new Error('El almacenamiento no confirmó el recuerdo.');
+        }
+
+        console.info('[MEMORY_SAVE_SUCCESS]', {
+          memoryId: savedMemory.id,
+          category: savedMemory.category,
+          timestamp: savedMemory.updatedAt
+        });
+
+        return {
+          success: true,
+          saved: true,
+          memoryId: savedMemory.id,
+          category: savedMemory.category,
+          message: 'El recuerdo fue guardado correctamente.'
+        };
+      } catch (error) {
+        console.error('[MEMORY_SAVE_FAILED]', {
+          message: error.message
+        });
+
+        throw error;
+      }
     }
 
     case 'getMemories': {
@@ -811,4 +831,4 @@ module.exports = {
   getToolDefinitions,
   executeTool
 };
-    
+      
