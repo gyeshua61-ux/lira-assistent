@@ -12,8 +12,69 @@ const ERRORS_DIR = path.resolve(
 const MAX_RECORDS = 5000;
 const MAX_ERROR_LENGTH = 20000;
 const MAX_SOLUTION_LENGTH = 30000;
+const MAX_DEPTH = 8;
 
 const writeQueues = new Map();
+
+const SECRET_PATTERNS = [
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/gi,
+  /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+  /\b(password|api[_-]?key|secret|access[_-]?token)\s*[:=]\s*["']?[^"'\s,}]{8,}/gi
+];
+
+const SENSITIVE_KEYS =
+  /password|secret|token|authorization|api.?key|private.?key|credential/i;
+
+function redactText(value) {
+  let result = value;
+
+  for (const pattern of SECRET_PATTERNS) {
+    result = result.replace(pattern, '[REDACTED]');
+  }
+
+  return result;
+}
+
+function sanitizeValue(value, depth = 0) {
+  if (depth > MAX_DEPTH) {
+    return '[MAX_DEPTH_REACHED]';
+  }
+
+  if (typeof value === 'string') {
+    return redactText(value);
+  }
+
+  if (
+    value === null ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(item =>
+      sanitizeValue(item, depth + 1)
+    );
+  }
+
+  if (typeof value === 'object') {
+    const clean = Object.create(null);
+
+    for (const [key, item] of Object.entries(value)) {
+      clean[key] = SENSITIVE_KEYS.test(key)
+        ? '[REDACTED]'
+        : sanitizeValue(item, depth + 1);
+    }
+
+    return clean;
+  }
+
+  return String(value);
+}
 
 function validateUserId(userId) {
   if (
@@ -159,14 +220,14 @@ async function saveError({
 
       const record = {
         id: crypto.randomUUID(),
-        error: error.trim(),
-        explanation: explanation.trim(),
-        solution: solution.trim(),
-        verification,
-        context,
+        error: redactText(error.trim()),
+        explanation: redactText(explanation.trim()),
+        solution: redactText(solution.trim()),
+        verification: sanitizeValue(verification),
+        context: sanitizeValue(context),
         analyzedAt:
           typeof analyzedAt === 'string'
-            ? analyzedAt
+            ? redactText(analyzedAt)
             : new Date().toISOString(),
         savedAt: new Date().toISOString()
       };
@@ -220,6 +281,9 @@ async function searchErrors({
   return records
     .filter(record =>
       record &&
+      typeof record.error === 'string' &&
+      typeof record.explanation === 'string' &&
+      typeof record.solution === 'string' &&
       (
         record.error.toLowerCase().includes(term) ||
         record.explanation.toLowerCase().includes(term) ||
@@ -236,3 +300,4 @@ module.exports = {
   searchErrors,
   save: saveError
 };
+  
