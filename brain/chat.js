@@ -53,17 +53,24 @@ function validateHistory(history) {
   });
 }
 
-// Detecta órdenes explícitas de guardar recuerdos.
 function isExplicitMemoryRequest(message) {
-  return /^\s*(?:por favor\s+)?(?:recuerda|memoriza|guarda|anota)\b/i
+  return /^\s*(?:(?:por favor|quiero que|necesito que)\s+)?(?:recuerda|memoriza|guarda|anota)\b/i
     .test(message);
 }
 
-// Guarda directamente los recuerdos solicitados por el usuario.
 function saveExplicitMemory(message, userId) {
   if (!isExplicitMemoryRequest(message)) {
+    console.info('[MEMORY_SAVE_SKIPPED]', {
+      reason: 'No se detectó una orden explícita de memoria'
+    });
+
     return null;
   }
+
+  console.info('[MEMORY_SAVE_ATTEMPT]', {
+    category: 'explicit_request',
+    messageLength: message.length
+  });
 
   try {
     const savedMemory = memoryStore.addMemory(userId, {
@@ -71,14 +78,18 @@ function saveExplicitMemory(message, userId) {
       category: 'explicit_request',
       importance: 9,
       source: 'explicit_user_request',
-      tags: ['memoria_largo_plazo', 'solicitud_explicita']
+      tags: [
+        'memoria_largo_plazo',
+        'solicitud_explicita'
+      ]
     });
 
     if (!savedMemory || !savedMemory.id) {
-      throw new Error('El almacenamiento no confirmó el recuerdo.');
+      throw new Error(
+        'El almacenamiento no confirmó el recuerdo.'
+      );
     }
 
-    // Verificación adicional: comprobar que el recuerdo puede leerse.
     const stored = memoryStore.readMemory(userId);
 
     const verifiedMemory = stored.memories.find(
@@ -86,7 +97,9 @@ function saveExplicitMemory(message, userId) {
     );
 
     if (!verifiedMemory) {
-      throw new Error('El recuerdo no apareció después de guardarlo.');
+      throw new Error(
+        'El recuerdo no apareció después de guardarlo.'
+      );
     }
 
     console.info('[MEMORY_SAVE_SUCCESS]', {
@@ -103,11 +116,19 @@ function saveExplicitMemory(message, userId) {
       message: error.message
     });
 
-    return null;
+    throw new Error(
+      'No se pudo confirmar el guardado del recuerdo.'
+    );
   }
 }
 
 async function processMessage(message, history = [], user) {
+  console.info('[CHAT_PROCESS_ENTERED]', {
+    messageLength:
+      typeof message === 'string' ? message.length : null,
+    hasUser: Boolean(user && user.uid)
+  });
+
   const cleanMessage = validateMessage(message);
   const cleanHistory = validateHistory(history);
 
@@ -116,13 +137,20 @@ async function processMessage(message, history = [], user) {
     typeof user.uid !== 'string' ||
     !user.uid.trim()
   ) {
+    console.error('[CHAT_PROCESS_FAILED]', {
+      reason: 'Usuario autenticado no disponible'
+    });
+
     throw new Error(
       'Se necesita un usuario autenticado para consultar LIRA.'
     );
   }
 
-  // El guardado explícito no depende de la decisión del modelo.
-  saveExplicitMemory(cleanMessage, user.uid);
+  if (isExplicitMemoryRequest(cleanMessage)) {
+    console.info('[MEMORY_REQUEST_DETECTED]');
+
+    saveExplicitMemory(cleanMessage, user.uid);
+  }
 
   const reply = await askAI(
     cleanMessage,
