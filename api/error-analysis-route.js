@@ -1,0 +1,145 @@
+'use strict';
+
+const express = require('express');
+const { requireAuth } = require('./auth');
+
+const MAX_ERROR_LENGTH = 20000;
+const MAX_CONTEXT_SIZE = 10000;
+
+function redactText(value) {
+  return value
+    .replace(
+      /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi,
+      '[CLAVE PRIVADA OCULTA]'
+    )
+    .replace(/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g, '[TOKEN GITHUB OCULTO]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[CLAVE AWS OCULTA]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [TOKEN OCULTO]')
+    .replace(
+      /\b(password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*["']?[^"',\s}]+/gi,
+      '$1=[DATO PRIVADO OCULTO]'
+    );
+}
+
+function sanitizeValue(value, depth = 0) {
+  if (depth > 8) {
+    return '[CONTENIDO OMITIDO]';
+  }
+
+  if (typeof value === 'string') {
+    return redactText(value).slice(0, 5000);
+  }
+
+  if (Array.isArray(value)) {
+    return value.slice(0, 100).map(item =>
+      sanitizeValue(item, depth + 1)
+    );
+  }
+
+  if (value && typeof value === 'object') {
+    const result = {};
+
+    for (const [key, item] of Object.entries(value).slice(0, 100)) {
+      if (/password|secret|token|api.?key|private.?key|credential/i.test(key)) {
+        result[key] = '[DATO PRIVADO OCULTO]';
+      } else {
+        result[key] = sanitizeValue(item, depth + 1);
+      }
+    }
+
+    return result;
+  }
+
+  if (
+    value === null ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value;
+  }
+
+  return '[VALOR OMITIDO]';
+}
+
+function createErrorAnalysisRouter({ errorAnalysisAdapter } = {}) {
+  if (
+    !errorAnalysisAdapter ||
+    typeof errorAnalysisAdapter.analyze !== 'function'
+  ) {
+    throw new Error('A valid errorAnalysisAdapter is required.');
+  }
+
+  const router = express.Router();
+
+  router.post('/errors/analyze', requireAuth, async (req, res) => {
+    const body = req.body || {};
+
+    if (
+      typeof body.error !== 'string' ||
+      !body.error.trim() ||
+      body.error.length > MAX_ERROR_LENGTH
+    ) {
+      return res.status(400).json({
+        error: 'El error enviado no es válido.'
+      });
+    }
+
+    const context = body.context === undefined
+      ? {}
+      : body.context;
+
+    if (
+      !context ||
+      typeof context !== 'object' ||
+      Array.isArray(context)
+    ) {
+      return res.status(400).json({
+        error: 'El contexto debe ser un objeto.'
+      });
+    }
+
+    let contextSize;
+
+    try {
+      contextSize = JSON.stringify(context).length;
+    } catch {
+      return res.status(400).json({
+        error: 'El contexto no se puede procesar.'
+      });
+    }
+
+    if (contextSize > MAX_CONTEXT_SIZE) {
+      return res.status(400).json({
+        error: 'El contexto supera el tamaño permitido.'
+      });
+    }
+
+    try {
+      const result = await errorAnalysisAdapter.analyze({
+        error: redactText(body.error.trim()),
+        context: sanitizeValue(context)
+      });
+
+      return res.status(200).json({
+        success: true,
+        verified: false,
+        result
+      });
+    } catch (error) {
+      console.error(
+        'Error en el análisis técnico de LIRA:',
+        error.message
+      );
+
+      return res.status(500).json({
+        error: 'No se pudo analizar el error.'
+      });
+    }
+  });
+
+  return router;
+}
+
+module.exports = {
+  createErrorAnalysisRouter
+};
