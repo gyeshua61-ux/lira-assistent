@@ -123,7 +123,6 @@ function isExplicitMemorySaveRequest(message) {
   }
 
   const savePatterns = [
-    // Órdenes directas en español.
     /^(?:por favor\s+)?recuerda\s+(?:para futuras conversaciones|que|esto|este dato|lo siguiente)\b/,
     /^(?:por favor\s+)?guarda\s+(?:este dato|esta informacion|esta preferencia|esto|lo siguiente|que)\b/,
     /^(?:por favor\s+)?guarda(?:lo|la)\s+en tu memoria\b/,
@@ -131,14 +130,10 @@ function isExplicitMemorySaveRequest(message) {
     /^(?:por favor\s+)?conserva\s+(?:este dato|esta informacion|esto)\b/,
     /^(?:por favor\s+)?no olvides\s+(?:que|esto|este dato|lo siguiente)\b/,
     /^(?:por favor\s+)?ten presente\s+(?:que|esto|este dato|lo siguiente)\b/,
-
-    // Peticiones explícitas formuladas como deseo.
     /^(?:por favor\s+)?quiero que recuerdes\s+(?:que|esto|este dato|lo siguiente)\b/,
     /^(?:por favor\s+)?quiero que guardes\s+(?:que|esto|este dato|esta informacion|lo siguiente)\b/,
     /^(?:por favor\s+)?necesito que recuerdes\s+(?:que|esto|este dato|lo siguiente)\b/,
     /^(?:por favor\s+)?necesito que guardes\s+(?:que|esto|este dato|esta informacion|lo siguiente)\b/,
-
-    // Órdenes en inglés.
     /^(?:please\s+)?remember\s+(?:this|that|the following)\b/,
     /^(?:please\s+)?save\s+(?:this|that|the following)\b/,
     /^(?:please\s+)?store\s+(?:this|that|the following)\b/
@@ -399,16 +394,27 @@ async function requestAI(provider, config, messages, options = {}) {
   };
 
   if (enableTools) {
-    requestBody.tools = getToolDefinitions();
+    const availableTools = getToolDefinitions();
 
     if (forceTool) {
-      requestBody.tool_choice = {
-        type: 'function',
-        function: {
-          name: forceTool
-        }
-      };
+      const selectedTool = availableTools.filter(
+        item => item.function?.name === forceTool
+      );
+
+      if (selectedTool.length !== 1) {
+        throw new Error(
+          `No se encontró una definición válida para la herramienta ${forceTool}.`
+        );
+      }
+
+      // Solo se ofrece la herramienta requerida al proveedor.
+      // "required" obliga a ejecutar una de las herramientas disponibles.
+      // Como solo existe saveMemory en esta solicitud, no puede elegir otra.
+      requestBody.tools = selectedTool;
+      requestBody.tool_choice = 'required';
+
     } else {
+      requestBody.tools = availableTools;
       requestBody.tool_choice = 'auto';
     }
   }
