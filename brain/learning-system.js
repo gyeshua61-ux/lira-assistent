@@ -104,7 +104,7 @@ function createLearningSystem({
   });
 
   const errorAnalysisRouter = createErrorAnalysisRouter({
-    errorAnalysisAdapter
+    errorAnalyzer
   });
 
   const learningRouter = createLearningRouter({
