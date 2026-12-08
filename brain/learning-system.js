@@ -26,6 +26,7 @@ const {
 
 const experienceStore = require('../memory/experiences');
 const appEventStore = require('../memory/app-events');
+const errorHistoryStore = require('../memory/error-history');
 
 const {
   createLearningRouter
@@ -81,10 +82,12 @@ function createLearningSystem({
     learningConsentRouter,
     appMonitor,
     appMonitorRouter,
-    anomalyDetector
+    anomalyDetector,
+    errorHistoryStore
   };
 }
 
 module.exports = {
   createLearningSystem
 };
+
