@@ -154,7 +154,7 @@ Cuando el error investigado sea una excepción:
 - Si no aparece excepción, comprueba el resultado corregido con assert.
 - Nunca captures una aserción para ocultar su fallo.
 
-Ejemplo ilustrativo para un TypeError concreto:
+EJEMPLO ILUSTRATIVO PARA UN TYPEERROR CONCRETO:
 
 let result;
 let thrownError;
@@ -165,10 +165,16 @@ try {
   thrownError = error;
 }
 
+const message = thrownError && typeof thrownError.message === 'string'
+  ? thrownError.message
+  : '';
+
 const reproducedReportedError =
   thrownError instanceof TypeError &&
-  /Cannot read properties of undefined/.test(thrownError.message) &&
-  /reading 'id'/.test(thrownError.message);
+  (
+    /Cannot read properties of undefined.*reading 'id'/i.test(message) ||
+    /cannot read property 'id' of undefined/i.test(message)
+  );
 
 if (reproducedReportedError) {
   assert(false, "Se reprodujo el TypeError original.");
@@ -181,6 +187,12 @@ if (thrownError) {
 assert(result === null, "Debe devolver null para una entrada inválida.");
 
 En este ejemplo:
+- Node.js/V8 puede emitir:
+  Cannot read properties of undefined (reading 'id')
+- QuickJS puede emitir:
+  cannot read property 'id' of undefined
+- Se exige que sea un TypeError relacionado específicamente
+  con la propiedad id de un valor undefined.
 - El código original debe producir el TypeError concreto informado.
 - Ese error se convierte en un fallo de aserción controlado.
 - Una excepción distinta no se acepta como prueba válida.
