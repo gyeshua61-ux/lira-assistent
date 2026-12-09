@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -99,12 +98,6 @@ fun HomeScreen(
                 item { StoriesSection() }
 
                 item {
-                    GroupShortcut(
-                        onClick = { onNavigate("group") }
-                    )
-                }
-
-                item {
                     FeedSelector(
                         selectedFeed = selectedFeed,
                         onSelect = { selectedFeed = it }
@@ -143,65 +136,6 @@ fun HomeScreen(
 }
 
 @Composable
-private fun GroupShortcut(
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(HomeSurface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(43.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(Color(0xFF292C32)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "◎",
-                color = HomeWhite,
-                fontSize = 25.sp
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp)
-        ) {
-            Text(
-                text = "Grupos",
-                color = HomeWhite,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Spacer(modifier = Modifier.height(3.dp))
-
-            Text(
-                text = "Comunidades, canales y conversaciones grupales",
-                color = HomeGray,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Text(
-            text = "›",
-            color = HomeGray,
-            fontSize = 27.sp
-        )
-    }
-}
-
-@Composable
 private fun HomeTopBar() {
     Row(
         modifier = Modifier
@@ -235,7 +169,6 @@ private fun HomeTopBar() {
         }
     }
 }
-
 @Composable
 private fun StoriesSection() {
     Row(
@@ -470,8 +403,7 @@ private fun PostCard(post: FeedPost) {
                 fontSize = 14.sp
             )
         }
-
-        Row(
+                Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp, vertical = 13.dp),
@@ -549,7 +481,7 @@ private fun PostCard(post: FeedPost) {
                 }
         )
     }
- 
+
     if (showComments) {
         AlertDialog(
             onDismissRequest = {
@@ -626,8 +558,7 @@ private fun PostCard(post: FeedPost) {
             }
         )
     }
-
-    if (showShare) {
+        if (showShare) {
         AlertDialog(
             onDismissRequest = {
                 showShare = false
