@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
 
 private val GroupBlack = Color(0xFF08090B)
 private val GroupGraphite = Color(0xFF17191D)
@@ -67,30 +68,25 @@ fun GroupScreen(
     onBack: () -> Unit = {},
     onOpenProjects: () -> Unit = {}
 ) {
-    val groups = remember {
-        mutableStateListOf(
-            LiraGroup(
-                "community",
-                "Comunidad LIRA",
-                "Espacio general de colaboración",
-                24,
-                "L"
-            ),
-            LiraGroup(
-                "developers",
-                "Desarrolladores",
-                "Tecnología, código y desarrollo",
-                12,
-                "D"
-            ),
-            LiraGroup(
-                "creators",
-                "Creadores",
-                "Ideas, contenido y creatividad",
-                8,
-                "C"
+    val groups = remember { mutableStateListOf<LiraGroup>() }
+
+    val membersByGroup = remember {
+        mutableStateMapOf<String, SnapshotStateList<GroupMember>>()
+    }
+
+    val messagesByChannel = remember {
+        mutableStateMapOf<String, SnapshotStateList<GroupMessage>>().apply {
+            put(
+                "community:general",
+                mutableStateListOf(
+                    GroupMessage(
+                        "LIRA",
+                        "Este espacio está preparado para compartir ideas y colaborar.",
+                        "Ahora"
+                    )
+                )
             )
-        )
+        }
     }
 
     val channels = remember {
@@ -102,83 +98,7 @@ fun GroupScreen(
         )
     }
 
-    val membersByGroup = remember {
-        mutableStateMapOf<String, SnapshotStateList<GroupMember>>().apply {
-            put(
-                "community",
-                mutableStateListOf(
-                    GroupMember("me", "Tú", GroupRole.OWNER),
-                    GroupMember("alex", "Alex", GroupRole.ADMIN),
-                    GroupMember("maria", "María", GroupRole.MODERATOR),
-                    GroupMember("lucia", "Lucía", GroupRole.MEMBER),
-                    GroupMember("carlos", "Carlos", GroupRole.MEMBER),
-                    GroupMember("visitor", "Invitado", GroupRole.GUEST)
-                )
-            )
-            put(
-                "developers",
-                mutableStateListOf(
-                    GroupMember("me-dev", "Tú", GroupRole.OWNER),
-                    GroupMember("dev-admin", "Alex", GroupRole.ADMIN),
-                    GroupMember("dev-member", "Carlos", GroupRole.MEMBER)
-                )
-            )
-            put(
-                "creators",
-                mutableStateListOf(
-                    GroupMember("me-creators", "Tú", GroupRole.OWNER),
-                    GroupMember("creator-member", "Lucía", GroupRole.MEMBER)
-                )
-            )
-        }
-    }
-
-    val messagesByChannel = remember {
-        mutableStateMapOf<String, SnapshotStateList<GroupMessage>>().apply {
-            put(
-                "community:general",
-                mutableStateListOf(
-                    GroupMessage(
-                        "Alex",
-                        "Bienvenidos a la comunidad. Este será nuestro espacio para compartir ideas y proyectos.",
-                        "10:32"
-                    ),
-                    GroupMessage(
-                        "María",
-                        "Estoy trabajando en una nueva propuesta. Pronto compartiré los avances.",
-                        "10:35"
-                    ),
-                    GroupMessage(
-                        "LIRA",
-                        "Puedo ayudarles a organizar ideas, revisar proyectos y colaborar en las conversaciones.",
-                        "10:36"
-                    )
-                )
-            )
-            put(
-                "community:ideas",
-                mutableStateListOf(
-                    GroupMessage(
-                        "Lucía",
-                        "Este canal es para compartir ideas y nuevas posibilidades.",
-                        "11:15"
-                    )
-                )
-            )
-            put(
-                "community:projects",
-                mutableStateListOf(
-                    GroupMessage(
-                        "Carlos",
-                        "Comparte aquí los avances de tus proyectos.",
-                        "11:02"
-                    )
-                )
-            )
-        }
-    }
-
-    var selectedGroupId by remember { mutableStateOf("community") }
+    var selectedGroupId by remember { mutableStateOf("") }
     var selectedChannel by remember { mutableStateOf("general") }
     var selectedSection by remember { mutableStateOf("text") }
     var messageText by remember { mutableStateOf("") }
@@ -187,26 +107,108 @@ fun GroupScreen(
     var showCreateGroup by remember { mutableStateOf(false) }
     var showGroupInfo by remember { mutableStateOf(false) }
     var showAdminPanel by remember { mutableStateOf(false) }
-    var showMemberOptions by remember { mutableStateOf(false) }
 
     var newGroupName by remember { mutableStateOf("") }
     var newGroupDescription by remember { mutableStateOf("") }
     var newGroupPublic by remember { mutableStateOf(true) }
-    var selectedMemberId by remember { mutableStateOf("") }
-    var inviteName by remember { mutableStateOf("") }
+
+    var isLoadingGroups by remember { mutableStateOf(true) }
+    var isCreatingGroup by remember { mutableStateOf(false) }
     var adminNotice by remember { mutableStateOf("") }
+    var loadError by remember { mutableStateOf("") }
 
-    val selectedGroup = groups.firstOrNull { it.id == selectedGroupId }
-        ?: groups.first()
+    val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
 
-    val currentMembers = membersByGroup.getOrPut(selectedGroupId) {
-        mutableStateListOf(
-            GroupMember("me-$selectedGroupId", "Tú", GroupRole.OWNER)
-        )
+    fun loadGroups() {
+        isLoadingGroups = true
+        loadError = ""
+
+        LiraGroupsApi.getMyGroups { result ->
+            result.onSuccess { response ->
+                val remoteGroups = LiraGroupsModels.groups(response)
+
+                groups.clear()
+                groups.addAll(
+                    remoteGroups.map { remote ->
+                        LiraGroup(
+                            id = remote.id,
+                            name = remote.name,
+                            description = remote.description,
+                            members = remote.memberCount,
+                            initial = remote.initial,
+                            isPublic = remote.isPublic
+                        )
+                    }
+                )
+
+                if (groups.none { it.id == selectedGroupId }) {
+                    selectedGroupId = groups.firstOrNull()?.id.orEmpty()
+                }
+
+                isLoadingGroups = false
+            }.onFailure { error ->
+                loadError = error.message
+                    ?: "No se pudieron cargar tus comunidades."
+                isLoadingGroups = false
+            }
+        }
     }
 
+    LaunchedEffect(Unit) {
+        loadGroups()
+    }
+
+    LaunchedEffect(selectedGroupId) {
+        if (selectedGroupId.isBlank()) return@LaunchedEffect
+
+        LiraGroupsApi.getMembers(selectedGroupId) { result ->
+            result.onSuccess { response ->
+                val remoteMembers = LiraGroupsModels.members(response)
+
+                membersByGroup[selectedGroupId] =
+                    mutableStateListOf<GroupMember>().apply {
+                        remoteMembers.forEachIndexed { index, member ->
+                            val role = runCatching {
+                                GroupRole.valueOf(member.role.uppercase())
+                            }.getOrDefault(GroupRole.MEMBER)
+
+                            val displayName = if (member.userId == currentUid) {
+                                "Tú"
+                            } else {
+                                "Miembro ${index + 1}"
+                            }
+
+                            add(
+                                GroupMember(
+                                    id = member.userId,
+                                    name = displayName,
+                                    role = role
+                                )
+                            )
+                        }
+                    }
+            }.onFailure { error ->
+                adminNotice = error.message
+                    ?: "No se pudieron cargar los miembros."
+            }
+        }
+    }
+
+    val selectedGroup = groups.firstOrNull {
+        it.id == selectedGroupId
+    } ?: LiraGroup(
+        id = "",
+        name = "Tus comunidades",
+        description = "Crea o selecciona una comunidad.",
+        members = 0,
+        initial = "L"
+    )
+
+    val currentMembers: List<GroupMember> =
+        membersByGroup[selectedGroupId] ?: emptyList()
+
     val currentUser = currentMembers.firstOrNull {
-        it.id.startsWith("me")
+        it.id == currentUid
     }
 
     val currentRole = currentUser?.role ?: GroupRole.MEMBER
@@ -279,14 +281,19 @@ fun GroupScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { showGroupSelector = true }
+                .clickable {
+                    if (groups.isNotEmpty()) showGroupSelector = true
+                }
                 .padding(horizontal = 17.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .background(GroupCharcoal, RoundedCornerShape(14.dp)),
+                    .background(
+                        GroupCharcoal,
+                        RoundedCornerShape(14.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -307,7 +314,8 @@ fun GroupScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "${currentMembers.size} miembros · ${if (selectedGroup.isPublic) "Público" else "Privado"}",
+                    "${selectedGroup.members} miembros · " +
+                        if (selectedGroup.isPublic) "Público" else "Privado",
                     color = GroupMuted,
                     fontSize = 10.sp
                 )
@@ -317,8 +325,7 @@ fun GroupScreen(
         }
 
         HorizontalDivider(color = GroupCharcoal.copy(alpha = 0.6f))
-
-        Row(
+                Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -356,7 +363,7 @@ fun GroupScreen(
             }
         }
 
-        if (selectedSection == "text") {
+        if (selectedSection == "text" && selectedGroupId.isNotBlank()) {
             Text(
                 "CANALES DE TEXTO",
                 color = GroupMuted,
@@ -405,142 +412,239 @@ fun GroupScreen(
             modifier = Modifier.padding(top = 9.dp)
         )
 
-        when (selectedSection) {
-            "voice" -> VoiceChannelsSection()
-            "projects" -> ProjectsCommunityCard(onOpenProjects)
-            "github" -> GitHubCollaborationCard {
-                showGroupInfo = true
+        if (isLoadingGroups && groups.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = GroupSilver)
             }
-            else -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 17.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "# ${channels.firstOrNull { it.id == selectedChannel }?.name ?: "general"}",
-                            color = GroupWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            channels.firstOrNull { it.id == selectedChannel }?.description
-                                ?: "Conversación del grupo",
-                            color = GroupMuted,
-                            fontSize = 11.sp
-                        )
-                    }
+        } else if (groups.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(25.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    "Todavía no tienes comunidades",
+                    color = GroupWhite,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
 
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    loadError.ifBlank {
+                        "Crea tu primera comunidad para comenzar."
+                    },
+                    color = GroupMuted,
+                    fontSize = 12.sp
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        if (loadError.isNotBlank()) {
+                            loadGroups()
+                        } else {
+                            showCreateGroup = true
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GroupCharcoal,
+                        contentColor = GroupWhite
+                    )
+                ) {
                     Text(
-                        "👥 ${currentMembers.size}",
-                        color = GroupSilver,
-                        fontSize = 11.sp
+                        if (loadError.isNotBlank()) {
+                            "Reintentar"
+                        } else {
+                            "Crear comunidad"
+                        }
+                    )
+                }
+            }
+        } else {
+            when (selectedSection) {
+                "voice" -> {
+                    VoiceChannelsSection(
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        horizontal = 15.dp,
-                        vertical = 10.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(15.dp)
-                ) {
-                    items(messages) { item ->
-                        GroupMessageItem(item)
-                    }
-
-                    item {
+                "projects" -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
                         ProjectsCommunityCard(onOpenProjects)
+                    }
+                }
+
+                "github" -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
                         GitHubCollaborationCard {
                             showGroupInfo = true
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .imePadding(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                else -> {
+                    Row(
                         modifier = Modifier
-                            .size(38.dp)
-                            .background(GroupGraphite, CircleShape),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 17.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("+", color = GroupSilver, fontSize = 22.sp)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "# ${
+                                    channels.firstOrNull {
+                                        it.id == selectedChannel
+                                    }?.name ?: "general"
+                                }",
+                                color = GroupWhite,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Text(
+                                channels.firstOrNull {
+                                    it.id == selectedChannel
+                                }?.description ?: "Conversación del grupo",
+                                color = GroupMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        Text(
+                            "👥 ${selectedGroup.members}",
+                            color = GroupSilver,
+                            fontSize = 11.sp
+                        )
                     }
 
-                    Spacer(Modifier.width(9.dp))
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            horizontal = 15.dp,
+                            vertical = 10.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(15.dp)
+                    ) {
+                        items(messages) { item ->
+                            GroupMessageItem(item)
+                        }
+
+                        item {
+                            ProjectsCommunityCard(onOpenProjects)
+                            GitHubCollaborationCard {
+                                showGroupInfo = true
+                            }
+                        }
+                    }
 
                     Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .background(
-                                GroupGraphite,
-                                RoundedCornerShape(24.dp)
-                            )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .imePadding(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        BasicTextField(
-                            value = messageText,
-                            onValueChange = { messageText = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = GroupWhite,
-                                fontSize = 14.sp
-                            ),
-                            decorationBox = { inner ->
-                                Box {
-                                    if (messageText.isEmpty()) {
-                                        Text(
-                                            "Escribe un mensaje...",
-                                            color = GroupMuted,
-                                            fontSize = 12.sp
-                                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(GroupGraphite, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "+",
+                                color = GroupSilver,
+                                fontSize = 22.sp
+                            )
+                        }
+
+                        Spacer(Modifier.width(9.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(
+                                    GroupGraphite,
+                                    RoundedCornerShape(24.dp)
+                                )
+                                .padding(
+                                    horizontal = 14.dp,
+                                    vertical = 12.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicTextField(
+                                value = messageText,
+                                onValueChange = { messageText = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = GroupWhite,
+                                    fontSize = 14.sp
+                                ),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (messageText.isEmpty()) {
+                                            Text(
+                                                "Escribe un mensaje...",
+                                                color = GroupMuted,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                        inner()
                                     }
-                                    inner()
                                 }
-                            }
-                        )
-                    }
+                            )
+                        }
 
-                    Spacer(Modifier.width(9.dp))
+                        Spacer(Modifier.width(9.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(GroupWhite, CircleShape)
-                            .clickable {
-                                if (messageText.isNotBlank()) {
-                                    messages.add(
-                                        GroupMessage(
-                                            "Tú",
-                                            messageText.trim(),
-                                            "Ahora",
-                                            true
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .background(GroupWhite, CircleShape)
+                                .clickable {
+                                    if (messageText.isNotBlank()) {
+                                        messages.add(
+                                            GroupMessage(
+                                                "Tú",
+                                                messageText.trim(),
+                                                "Ahora",
+                                                true
+                                            )
                                         )
-                                    )
-                                    messageText = ""
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "↑",
-                            color = GroupBlack,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                                        messageText = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "↑",
+                                color = GroupBlack,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -550,7 +654,11 @@ fun GroupScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(GroupGraphite)
-                .clickable { showAdminPanel = true }
+                .clickable {
+                    if (selectedGroupId.isNotBlank()) {
+                        showAdminPanel = true
+                    }
+                }
                 .padding(horizontal = 17.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -567,10 +675,11 @@ fun GroupScreen(
                     fontSize = 10.sp
                 )
             }
+
             Text("›", color = GroupSilver, fontSize = 23.sp)
         }
     }
-       if (showGroupSelector) {
+        if (showGroupSelector) {
         AlertDialog(
             onDismissRequest = { showGroupSelector = false },
             containerColor = GroupGraphite,
@@ -613,9 +722,13 @@ fun GroupScreen(
                             Spacer(Modifier.width(11.dp))
 
                             Column {
-                                Text(group.name, color = GroupWhite)
                                 Text(
-                                    "${membersByGroup[group.id]?.size ?: group.members} miembros · ${if (group.isPublic) "Público" else "Privado"}",
+                                    group.name,
+                                    color = GroupWhite
+                                )
+                                Text(
+                                    "${group.members} miembros · " +
+                                        if (group.isPublic) "Público" else "Privado",
                                     color = GroupMuted,
                                     fontSize = 11.sp
                                 )
@@ -625,7 +738,9 @@ fun GroupScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showGroupSelector = false }) {
+                TextButton(
+                    onClick = { showGroupSelector = false }
+                ) {
                     Text("Cerrar", color = GroupSilver)
                 }
             }
@@ -634,7 +749,9 @@ fun GroupScreen(
 
     if (showCreateGroup) {
         AlertDialog(
-            onDismissRequest = { showCreateGroup = false },
+            onDismissRequest = {
+                if (!isCreatingGroup) showCreateGroup = false
+            },
             containerColor = GroupGraphite,
             title = {
                 Text("Crear comunidad", color = GroupWhite)
@@ -653,14 +770,16 @@ fun GroupScreen(
                         value = newGroupName,
                         onValueChange = { newGroupName = it },
                         label = { Text("Nombre del grupo") },
-                        singleLine = true
+                        singleLine = true,
+                        enabled = !isCreatingGroup
                     )
 
                     OutlinedTextField(
                         value = newGroupDescription,
                         onValueChange = { newGroupDescription = it },
                         label = { Text("Descripción") },
-                        singleLine = false
+                        singleLine = false,
+                        enabled = !isCreatingGroup
                     )
 
                     Row(
@@ -679,55 +798,66 @@ fun GroupScreen(
                                 fontSize = 10.sp
                             )
                         }
+
                         Switch(
                             checked = newGroupPublic,
-                            onCheckedChange = { newGroupPublic = it }
+                            onCheckedChange = {
+                                newGroupPublic = it
+                            },
+                            enabled = !isCreatingGroup
+                        )
+                    }
+
+                    if (adminNotice.isNotBlank()) {
+                        Text(
+                            adminNotice,
+                            color = GroupSilver,
+                            fontSize = 11.sp
                         )
                     }
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = newGroupName.isNotBlank() &&
+                        !isCreatingGroup,
                     onClick = {
                         if (newGroupName.isNotBlank()) {
-                            val id = "group-${System.currentTimeMillis()}"
-                            val cleanName = newGroupName.trim()
+                            isCreatingGroup = true
+                            adminNotice = ""
 
-                            groups.add(
-                                LiraGroup(
-                                    id = id,
-                                    name = cleanName,
-                                    description = newGroupDescription.trim()
-                                        .ifBlank { "Nueva comunidad" },
-                                    members = 1,
-                                    initial = cleanName.take(1).uppercase(),
-                                    isPublic = newGroupPublic
-                                )
-                            )
-
-                            membersByGroup[id] = mutableStateListOf(
-                                GroupMember(
-                                    "me-$id",
-                                    "Tú",
-                                    GroupRole.OWNER
-                                )
-                            )
-
-                            selectedGroupId = id
-                            selectedChannel = "general"
-                            selectedSection = "text"
-                            newGroupName = ""
-                            newGroupDescription = ""
-                            newGroupPublic = true
-                            showCreateGroup = false
+                            LiraGroupsApi.createGroup(
+                                name = newGroupName.trim(),
+                                description = newGroupDescription.trim(),
+                                isPublic = newGroupPublic
+                            ) { result ->
+                                result.onSuccess {
+                                    newGroupName = ""
+                                    newGroupDescription = ""
+                                    newGroupPublic = true
+                                    showCreateGroup = false
+                                    isCreatingGroup = false
+                                    loadGroups()
+                                }.onFailure { error ->
+                                    adminNotice = error.message
+                                        ?: "No se pudo crear la comunidad."
+                                    isCreatingGroup = false
+                                }
+                            }
                         }
                     }
                 ) {
-                    Text("Crear", color = GroupWhite)
+                    Text(
+                        if (isCreatingGroup) "Creando..." else "Crear",
+                        color = GroupWhite
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateGroup = false }) {
+                TextButton(
+                    enabled = !isCreatingGroup,
+                    onClick = { showCreateGroup = false }
+                ) {
                     Text("Cancelar", color = GroupSilver)
                 }
             }
@@ -754,12 +884,14 @@ fun GroupScreen(
                     HorizontalDivider(color = GroupCharcoal)
 
                     Text(
-                        "${currentMembers.size} miembros",
+                        "${selectedGroup.members} miembros",
                         color = GroupWhite
                     )
 
                     Text(
-                        "Tipo: ${if (selectedGroup.isPublic) "Público" else "Privado"}",
+                        "Tipo: ${
+                            if (selectedGroup.isPublic) "Público" else "Privado"
+                        }",
                         color = GroupSilver,
                         fontSize = 12.sp
                     )
@@ -784,14 +916,15 @@ fun GroupScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showGroupInfo = false }) {
+                TextButton(
+                    onClick = { showGroupInfo = false }
+                ) {
                     Text("Cerrar", color = GroupWhite)
                 }
             }
         )
     }
-
-    if (showAdminPanel) {
+        if (showAdminPanel) {
         AlertDialog(
             onDismissRequest = {
                 showAdminPanel = false
@@ -822,159 +955,93 @@ fun GroupScreen(
                     HorizontalDivider(color = GroupCharcoal)
 
                     Text(
-                        "TIPO DE COMUNIDAD",
+                        "INFORMACIÓN DE LA COMUNIDAD",
                         color = GroupMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (selectedGroup.isPublic) "Pública" else "Privada",
-                                color = GroupWhite,
-                                fontSize = 13.sp
-                            )
-                            Text(
-                                if (selectedGroup.isPublic) {
-                                    "Visible para todos"
-                                } else {
-                                    "Acceso mediante invitación"
-                                },
-                                color = GroupMuted,
-                                fontSize = 10.sp
-                            )
-                        }
+                    Text(
+                        if (selectedGroup.isPublic) {
+                            "Comunidad pública"
+                        } else {
+                            "Comunidad privada"
+                        },
+                        color = GroupWhite,
+                        fontSize = 13.sp
+                    )
 
-                        Switch(
-                            checked = selectedGroup.isPublic,
-                            onCheckedChange = { value ->
-                                if (canManageGroup) {
-                                    val index = groups.indexOfFirst {
-                                        it.id == selectedGroupId
-                                    }
-                                    if (index >= 0) {
-                                        groups[index] = selectedGroup.copy(
-                                            isPublic = value
-                                        )
-                                        adminNotice = "Visibilidad actualizada."
-                                    }
-                                } else {
-                                    adminNotice = "No tienes permiso para cambiar la visibilidad."
-                                }
-                            },
-                            enabled = canManageGroup
+                    Text(
+                        "${selectedGroup.members} miembros registrados",
+                        color = GroupSilver,
+                        fontSize = 12.sp
+                    )
+
+                    HorizontalDivider(color = GroupCharcoal)
+
+                    Text(
+                        "MIEMBROS",
+                        color = GroupMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (currentMembers.isEmpty()) {
+                        Text(
+                            "No hay miembros disponibles para mostrar.",
+                            color = GroupMuted,
+                            fontSize = 12.sp
                         )
+                    } else {
+                        currentMembers.forEach { member ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background(
+                                            GroupCharcoal,
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        member.name.take(1).uppercase(),
+                                        color = GroupWhite,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                Spacer(Modifier.width(9.dp))
+
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        member.name,
+                                        color = GroupWhite,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        member.role.label,
+                                        color = GroupMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = GroupCharcoal)
 
                     Text(
-                        "MIEMBROS Y ROLES",
+                        "Los cambios de roles, la expulsión de miembros y las invitaciones todavía no están habilitados en el servidor.",
                         color = GroupMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 11.sp
                     )
-
-                    currentMembers.forEach { member ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selectedMemberId = member.id
-                                    showMemberOptions = true
-                                }
-                                .padding(vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .background(
-                                        GroupCharcoal,
-                                        CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    member.name.take(1).uppercase(),
-                                    color = GroupWhite,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Spacer(Modifier.width(9.dp))
-
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    member.name,
-                                    color = GroupWhite,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    member.role.label,
-                                    color = GroupMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-
-                            Text(
-                                if (canModerate && member.role != GroupRole.OWNER) "›" else "",
-                                color = GroupSilver,
-                                fontSize = 20.sp
-                            )
-                        }
-                    }
-
-                    if (canManageGroup) {
-                        HorizontalDivider(color = GroupCharcoal)
-
-                        Text(
-                            "INVITAR MIEMBRO",
-                            color = GroupMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        OutlinedTextField(
-                            value = inviteName,
-                            onValueChange = { inviteName = it },
-                            label = { Text("Nombre del invitado") },
-                            singleLine = true
-                        )
-
-                        Button(
-                            onClick = {
-                                if (inviteName.isNotBlank()) {
-                                    val name = inviteName.trim()
-                                    val alreadyExists = currentMembers.any {
-                                        it.name.equals(name, ignoreCase = true)
-                                    }
-
-                                    if (!alreadyExists) {
-                                        currentMembers.add(
-                                            GroupMember(
-                                                "guest-${System.currentTimeMillis()}",
-                                                name,
-                                                GroupRole.GUEST
-                                            )
-                                        )
-                                        inviteName = ""
-                                        adminNotice = "Invitado agregado localmente."
-                                    } else {
-                                        adminNotice = "Ese miembro ya existe."
-                                    }
-                                }
-                            },
-                            enabled = inviteName.isNotBlank()
-                        ) {
-                            Text("Agregar invitado")
-                        }
-                    }
 
                     if (adminNotice.isNotBlank()) {
                         Text(
@@ -996,120 +1063,15 @@ fun GroupScreen(
                 }
             }
         )
-    
-    
-} 
-        if (showMemberOptions) {
-        val targetMember = currentMembers.firstOrNull {
-            it.id == selectedMemberId
-        }
-
-        AlertDialog(
-            onDismissRequest = { showMemberOptions = false },
-            containerColor = GroupGraphite,
-            title = {
-                Text(
-                    targetMember?.name ?: "Miembro",
-                    color = GroupWhite
-                )
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (targetMember != null) {
-                        Text(
-                            "Rol actual: ${targetMember.role.label}",
-                            color = GroupSilver,
-                            fontSize = 13.sp
-                        )
-
-                        if (
-                            canManageGroup &&
-                            targetMember.role != GroupRole.OWNER
-                        ) {
-                            Text(
-                                "CAMBIAR ROL",
-                                color = GroupMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            GroupRole.values()
-                                .filter { it != GroupRole.OWNER }
-                                .forEach { role ->
-                                    TextButton(
-                                        onClick = {
-                                            val index = currentMembers.indexOfFirst {
-                                                it.id == targetMember.id
-                                            }
-                                            if (index >= 0) {
-                                                currentMembers[index] =
-                                                    targetMember.copy(role = role)
-                                                adminNotice =
-                                                    "Rol actualizado a ${role.label}."
-                                            }
-                                            showMemberOptions = false
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            role.label,
-                                            color = if (targetMember.role == role) {
-                                                GroupWhite
-                                            } else {
-                                                GroupSilver
-                                            }
-                                        )
-                                    }
-                                }
-                        }
-
-                        if (
-                            canModerate &&
-                            targetMember.role != GroupRole.OWNER &&
-                            targetMember.role != GroupRole.ADMIN
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    currentMembers.removeAll {
-                                        it.id == targetMember.id
-                                    }
-                                    adminNotice = "Miembro eliminado localmente."
-                                    showMemberOptions = false
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    "Eliminar del grupo",
-                                    color = Color(0xFFFF7777)
-                                )
-                            }
-                        }
-
-                        if (!canManageGroup && !canModerate) {
-                            Text(
-                                "No tienes permisos para administrar este miembro.",
-                                color = GroupMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showMemberOptions = false }) {
-                    Text("Cerrar", color = GroupWhite)
-                }
-            }
-        )
     }
 }
 
 @Composable
-private fun VoiceChannelsSection() {
+private fun VoiceChannelsSection(
+    modifier: Modifier = Modifier
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(17.dp)
     ) {
@@ -1204,7 +1166,7 @@ private fun ProjectsCommunityCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 12.dp)
+            .padding(17.dp)
     ) {
         Text(
             "PROYECTOS DE LA COMUNIDAD",
@@ -1259,7 +1221,11 @@ private fun ProjectsCommunityCard(
                 )
             }
 
-            Text("›", color = GroupSilver, fontSize = 24.sp)
+            Text(
+                "›",
+                color = GroupSilver,
+                fontSize = 24.sp
+            )
         }
     }
 }
@@ -1271,7 +1237,7 @@ private fun GitHubCollaborationCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp)
+            .padding(17.dp)
     ) {
         Text(
             "COLABORACIÓN",
@@ -1327,13 +1293,19 @@ private fun GitHubCollaborationCard(
                 )
             }
 
-            Text("›", color = GroupSilver, fontSize = 24.sp)
+            Text(
+                "›",
+                color = GroupSilver,
+                fontSize = 24.sp
+            )
         }
     }
 }
 
 @Composable
-private fun GroupMessageItem(item: GroupMessage) {
+private fun GroupMessageItem(
+    item: GroupMessage
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (item.mine) {
