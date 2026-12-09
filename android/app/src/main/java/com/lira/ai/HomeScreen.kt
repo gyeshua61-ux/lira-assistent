@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +40,6 @@ private val HomeBlack = Color(0xFF000000)
 private val HomeSurface = Color(0xFF121212)
 private val HomeWhite = Color(0xFFF5F5F5)
 private val HomeGray = Color(0xFF999999)
-private val HomeAccent = Color(0xFF4D9FFF)
 
 @Composable
 fun HomeScreen(
@@ -52,22 +49,15 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
         color = HomeBlack
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar()
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                item {
-                    StoriesSection()
-                }
-
-                item {
-                    FeedSelector()
-                }
+                item { StoriesSection() }
+                item { FeedSelector() }
 
                 items(
                     listOf(
@@ -107,32 +97,41 @@ private fun HomeTopBar() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(HomeBlack)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "LIRA",
-            color = HomeWhite,
-            fontSize = 27.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 3.sp
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
         ) {
             Text(
                 text = "⌕",
                 color = HomeWhite,
-                fontSize = 29.sp
+                fontSize = 27.sp
             )
+        }
+
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "𝑳𝑰𝑹𝑨",
+                color = HomeWhite,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.sp
+            )
+        }
+
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd
+        ) {
             Text(
                 text = "♡",
                 color = HomeWhite,
-                fontSize = 27.sp
+                fontSize = 26.sp
             )
         }
     }
@@ -304,7 +303,6 @@ private fun PostCard(post: FeedPost) {
             )
         }
 
-        // Área multimedia cuadrada y de ancho completo.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
