@@ -2,20 +2,20 @@
 
 const MAX_TESTS = 500;
 const MAX_RUN_ID = 200;
+const MAX_TEST_CODE_LENGTH = 12000;
 
 function createErrorVerifier({ testRunner } = {}) {
   if (
     !testRunner ||
     typeof testRunner.run !== 'function'
   ) {
-    throw new Error(
-      'testRunner must implement run().'
-    );
+    throw new Error('testRunner must implement run().');
   }
 
   async function verify({
     error,
     solution,
+    testPlan,
     context = {}
   } = {}) {
     if (
@@ -27,6 +27,18 @@ function createErrorVerifier({ testRunner } = {}) {
       return {
         verified: false,
         reason: 'Invalid verification input.'
+      };
+    }
+
+    if (
+      !testPlan ||
+      typeof testPlan.testCode !== 'string' ||
+      !testPlan.testCode.trim() ||
+      testPlan.testCode.length > MAX_TEST_CODE_LENGTH
+    ) {
+      return {
+        verified: false,
+        reason: 'A valid executable test plan is required.'
       };
     }
 
@@ -47,6 +59,7 @@ function createErrorVerifier({ testRunner } = {}) {
       result = await testRunner.run({
         error: error.trim(),
         solution: solution.trim(),
+        testCode: testPlan.testCode.trim(),
         context
       });
     } catch {
