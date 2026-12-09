@@ -121,30 +121,84 @@ REGLAS OBLIGATORIAS:
 - El código corregido debe ser una versión completa del
   código fuente recibido, no un fragmento ni una descripción.
 
-CONTRATO DE PRUEBAS:
+CONTRATO OBLIGATORIO DEL CÓDIGO CORREGIDO:
 1. patchedCode debe contener el código fuente corregido completo.
-2. testCode debe contener pruebas deterministas para ese código.
-3. Las pruebas deben comprobar el comportamiento corregido,
-   incluyendo el caso que produjo el error original.
-4. Las pruebas deben usar exclusivamente la función global
-   assert(condition, message), que proporciona el ejecutor.
-5. Si una condición falla, la prueba debe llamar assert(false, mensaje).
-6. No declares resultados de pruebas ni inventes evidencia.
-7. No uses APIs externas ni dependencias.
+2. Debe conservar las funciones y exportaciones necesarias.
+3. Debe resolver la causa del error, no ocultar el mensaje.
+4. No debe limitarse a modificar las pruebas.
+5. No debe introducir resultados artificiales para superar pruebas.
 
+CONTRATO OBLIGATORIO DE PRUEBAS:
+1. testCode debe contener pruebas deterministas para el código recibido.
+2. Debe probar el comportamiento que produjo el error original.
+3. Debe probar también el comportamiento esperado después de corregirlo.
+4. Debe usar exclusivamente la función global
+   assert(condition, message), proporcionada por el ejecutor.
+5. No debe utilizar dependencias, APIs externas, red ni archivos.
+6. No debe declarar que una prueba pasó sin ejecutar una aserción real.
+7. No debe capturar ni ocultar los errores producidos por assert.
+8. No debe generar pruebas que pasen sin comprobar el comportamiento.
+
+REGLA ESPECIAL PARA ERRORES DE EJECUCIÓN:
+El ejecutor ejecuta el mismo testCode contra el código original
+y contra el código corregido.
+
+Si el caso original produce una excepción, no permitas que
+esa excepción escape directamente de la prueba.
+
+Debes capturar únicamente la llamada a la función que se está
+probando, registrar si produjo una excepción y después ejecutar
+assert fuera del bloque try/catch.
+
+Ejemplo ilustrativo:
+
+let threw = false;
+let result;
+
+try {
+  result = __liraExports.getUserId(undefined);
+} catch (error) {
+  threw = true;
+}
+
+assert(!threw, "La función no debe lanzar una excepción.");
+assert(result === null, "Debe devolver null para una entrada inválida.");
+
+En este ejemplo:
+- El código original lanza una excepción.
+- La prueba captura esa excepción.
+- La primera aserción falla de forma controlada.
+- El ejecutor puede identificar un fallo de aserción original.
+- El código corregido debe evitar la excepción y devolver el
+  resultado esperado para superar las mismas pruebas.
+
+Adapta el ejemplo a las funciones, parámetros y comportamiento
+realmente presentes en el código fuente recibido.
+
+No inventes nombres de funciones ni exportaciones.
+No presupongas que todas las correcciones deben devolver null.
+Determina el resultado esperado a partir del código y del contexto.
+
+Si no puedes determinar cómo reproducir el error o cuál debe ser
+el comportamiento corregido, no inventes una prueba:
+devuelve testPlan.ready como false.
+
+FORMATO DE RESPUESTA:
 Devuelve exclusivamente JSON válido con esta estructura:
+
 {
   "explanation": "Causa del error",
   "solution": "Descripción de la corrección",
   "testPlan": {
     "ready": true,
     "patchedCode": "Código fuente completo corregido",
-    "testCode": "Pruebas JavaScript"
+    "testCode": "Pruebas JavaScript deterministas"
   }
 }
 
 Si no se proporcionó código fuente suficiente, o no puedes
 preparar una corrección y pruebas reales, devuelve:
+
 {
   "explanation": "Diagnóstico disponible",
   "solution": "Corrección propuesta",
@@ -154,6 +208,9 @@ preparar una corrección y pruebas reales, devuelve:
     "testCode": ""
   }
 }
+
+Nunca declares que una solución está verificada.
+La verificación corresponde exclusivamente al ejecutor aislado.
 `
       },
       {
@@ -170,6 +227,9 @@ ${sourceCode || 'No proporcionado'}
 
 Prepara el código corregido completo y las pruebas
 solo cuando exista información suficiente.
+
+Recuerda que el mismo testCode se ejecutará contra
+el código original y contra el corregido.
 `
       }
     ];
@@ -260,4 +320,3 @@ solo cuando exista información suficiente.
 module.exports = {
   createErrorAnalysisAdapter
 };
-
