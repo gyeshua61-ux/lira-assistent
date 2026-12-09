@@ -1,0 +1,290 @@
+
+'use strict';
+
+const express = require('express');
+
+const { requireAuth } = require('./auth');
+
+const groupsStore = require('../memory/groups');
+
+const router = express.Router();
+
+// Todas las operaciones de comunidades requieren una sesión Firebase.
+router.use(requireAuth);
+
+const FORBIDDEN_MESSAGES = [
+  'No perteneces a esta comunidad.',
+  'No tienes permisos para administrar esta comunidad.',
+  'No tienes acceso a esta comunidad.'
+];
+
+const NOT_FOUND_MESSAGES = [
+  'La comunidad no existe.'
+];
+
+const CLIENT_ERROR_MESSAGES = [
+  'Se necesita una cuenta LIRA válida.',
+  'La comunidad solicitada no es válida.',
+  'El nombre no es válido.',
+  'El nombre es obligatorio.',
+  'El nombre es demasiado largo.',
+  'La descripción es demasiado larga.',
+  'La visibilidad seleccionada no es válida.',
+  'Has alcanzado el límite de comunidades creadas.',
+  'El límite de resultados no es válido.',
+  'Esta comunidad es privada y requiere invitación.',
+  'Ya perteneces a esta comunidad.',
+  'Ya tienes una solicitud pendiente.',
+  'La solicitud no es válida.',
+  'La decisión no es válida.',
+  'La solicitud no existe o ya fue atendida.',
+  'No puedes invitarte a ti mismo.',
+  'Esta cuenta ya pertenece a la comunidad.',
+  'Esta cuenta ya tiene una invitación pendiente.',
+  'La invitación no es válida.',
+  'La respuesta no es válida.',
+  'La invitación no existe o ya fue respondida.'
+];
+
+function getErrorStatus(error) {
+  if (FORBIDDEN_MESSAGES.includes(error.message)) {
+    return 403;
+  }
+
+  if (NOT_FOUND_MESSAGES.includes(error.message)) {
+    return 404;
+  }
+
+  if (CLIENT_ERROR_MESSAGES.includes(error.message)) {
+    return 400;
+  }
+
+  return 500;
+}
+
+async function execute(res, operation, successStatus = 200) {
+  try {
+    const result = await operation();
+
+    return res.status(successStatus).json({
+      success: true,
+      result
+    });
+  } catch (error) {
+    const status = getErrorStatus(error);
+
+    if (status === 500) {
+      console.error('[GROUPS_API_ERROR]', {
+        code: error.code || 'GROUPS_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudo completar la operación de comunidades.'
+      });
+    }
+
+    return res.status(status).json({
+      success: false,
+      error: error.message
+    });
+  }
+}
+
+function getBody(req) {
+  if (
+    !req.body ||
+    typeof req.body !== 'object' ||
+    Array.isArray(req.body)
+  ) {
+    return null;
+  }
+
+  return req.body;
+}
+
+function parseLimit(value) {
+  if (value === undefined) {
+    return 50;
+  }
+
+  if (
+    typeof value !== 'string' ||
+    !/^\d+$/.test(value)
+  ) {
+    return null;
+  }
+
+  const limit = Number(value);
+
+  if (
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100
+  ) {
+    return null;
+  }
+
+  return limit;
+}
+
+// Crear una comunidad.
+router.post('/groups', (req, res) => {
+  const body = getBody(req);
+
+  if (!body) {
+    return res.status(400).json({
+      success: false,
+      error: 'Los datos de la comunidad no son válidos.'
+    });
+  }
+
+  return execute(
+    res,
+    () => groupsStore.createGroup(req.user.uid, {
+      name: body.name,
+      description: body.description,
+      visibility: body.visibility
+    }),
+    201
+  );
+});
+
+// Consultar las comunidades del usuario autenticado.
+router.get('/groups/mine', (req, res) =>
+  execute(
+    res,
+    () => groupsStore.listMyGroups(req.user.uid)
+  )
+);
+
+// Explorar comunidades públicas.
+router.get('/groups/public', (req, res) => {
+  const limit = parseLimit(req.query.limit);
+
+  if (limit === null) {
+    return res.status(400).json({
+      success: false,
+      error: 'El límite de resultados no es válido.'
+    });
+  }
+
+  return execute(
+    res,
+    () => groupsStore.listPublicGroups({ limit })
+  );
+});
+
+// Consultar invitaciones recibidas.
+router.get('/groups/invitations/mine', (req, res) =>
+  execute(
+    res,
+    () => groupsStore.listMyInvitations(req.user.uid)
+  )
+);
+
+// Consultar una comunidad.
+router.get('/groups/:groupId', (req, res) =>
+  execute(
+    res,
+    () => groupsStore.getGroup(
+      req.user.uid,
+      req.params.groupId
+    )
+  )
+);
+
+// Solicitar ingreso a una comunidad pública.
+router.post('/groups/:groupId/join-requests', (req, res) =>
+  execute(
+    res,
+    () => groupsStore.requestJoin(
+      req.user.uid,
+      req.params.groupId
+    ),
+    201
+  )
+);
+
+// Consultar solicitudes pendientes.
+// Solo OWNER y ADMIN pueden hacerlo.
+router.get('/groups/:groupId/join-requests', (req, res) =>
+  execute(
+    res,
+    () => groupsStore.listJoinRequests(
+      req.user.uid,
+      req.params.groupId
+    )
+  )
+);
+
+// Aprobar o rechazar una solicitud.
+router.post(
+  '/groups/:groupId/join-requests/:requestId/review',
+  (req, res) => {
+    const body = getBody(req);
+
+    if (
+      !body ||
+      !['approved', 'rejected'].includes(body.decision)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Debes indicar approved o rejected.'
+      });
+    }
+
+    return execute(
+      res,
+      () => groupsStore.reviewJoinRequest(
+        req.user.uid,
+        req.params.groupId,
+        req.params.requestId,
+        body.decision
+      )
+    );
+  }
+);
+
+// Responder a una invitación recibida.
+router.post(
+  '/groups/:groupId/invitations/:invitationId/respond',
+  (req, res) => {
+    const body = getBody(req);
+
+    if (
+      !body ||
+      !['accepted', 'declined'].includes(body.decision)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'Debes indicar accepted o declined.'
+      });
+    }
+
+    return execute(
+      res,
+      () => groupsStore.respondToInvitation(
+        req.user.uid,
+        req.params.groupId,
+        req.params.invitationId,
+        body.decision
+      )
+    );
+  }
+);
+
+// Consultar miembros.
+// Solo los miembros de la comunidad tienen acceso.
+router.get('/groups/:groupId/members', (req, res) =>
+  execute(
+    res,
+    () => groupsStore.listGroupMembers(
+      req.user.uid,
+      req.params.groupId
+    )
+  )
+);
+
+module.exports = router;
