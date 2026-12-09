@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.os.Bundle
@@ -77,15 +76,24 @@ fun LIRAApp() {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             currentUser = firebaseAuth.currentUser
 
-            if (firebaseAuth.currentUser == null) {
-                currentScreen = "welcome"
-            } else if (
-                currentScreen == "splash" ||
-                currentScreen == "welcome" ||
-                currentScreen == "login" ||
-                currentScreen == "register"
-            ) {
-                currentScreen = "home"
+            if (firebaseAuth.currentUser != null) {
+                if (
+                    currentScreen == "splash" ||
+                    currentScreen == "welcome" ||
+                    currentScreen == "login" ||
+                    currentScreen == "register"
+                ) {
+                    currentScreen = "home"
+                }
+            } else {
+                if (
+                    currentScreen != "splash" &&
+                    currentScreen != "welcome" &&
+                    currentScreen != "login" &&
+                    currentScreen != "register"
+                ) {
+                    currentScreen = "welcome"
+                }
             }
         }
 
@@ -215,7 +223,6 @@ fun SplashScreen(onFinished: () -> Unit) {
         )
     }
 }
-
 @Composable
 fun WelcomeScreen(
     onLogin: () -> Unit,
@@ -474,7 +481,6 @@ fun AuthScreen(
         )
     }
 }
-
 @Composable
 fun ProfileScreen(
     email: String,
@@ -583,7 +589,6 @@ fun PlaceholderScreen(
         }
     }
 }
-
 @Composable
 fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = LiraWhite,
