@@ -635,4 +635,54 @@ private fun HomeBottomBar(
             .fillMaxWidth()
             .background(HomeBlack)
             .padding(horizontal = 24.dp, vertical = 14.dp),
-  
+                horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BottomItem("⌂", "Inicio", true) {
+            onNavigate("home")
+        }
+
+        BottomItem("⌕", "Explorar") {
+            onNavigate("explore")
+        }
+
+        BottomItem("+", "Crear") {
+            onNavigate("create")
+        }
+
+        BottomItem("✉", "Mensajes") {
+            onNavigate("messages")
+        }
+
+        BottomItem("○", "Perfil") {
+            onNavigate("profile")
+        }
+    }
+}
+
+@Composable
+private fun BottomItem(
+    symbol: String,
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Text(
+            text = symbol,
+            color = if (selected) HomeWhite else HomeGray,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Medium
+        )
+
+        Text(
+            text = label,
+            color = if (selected) HomeWhite else HomeGray,
+            fontSize = 9.sp
+        )
+    }
+}
+   
