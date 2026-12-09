@@ -2,6 +2,7 @@
 
 const MAX_ERROR_LENGTH = 20000;
 const MAX_SOLUTION_LENGTH = 30000;
+const MAX_PATCHED_CODE_LENGTH = 24000;
 const MAX_TEST_CODE_LENGTH = 12000;
 
 function createErrorAnalyzer({
@@ -74,12 +75,20 @@ function createErrorAnalyzer({
     const validTestPlan = (
       testPlan &&
       typeof testPlan.ready === 'boolean' &&
+      typeof testPlan.patchedCode === 'string' &&
       typeof testPlan.testCode === 'string' &&
+      testPlan.patchedCode.length <= MAX_PATCHED_CODE_LENGTH &&
       testPlan.testCode.length <= MAX_TEST_CODE_LENGTH &&
       (
         testPlan.ready
-          ? Boolean(testPlan.testCode.trim())
-          : !testPlan.testCode.trim()
+          ? Boolean(
+              testPlan.patchedCode.trim() &&
+              testPlan.testCode.trim()
+            )
+          : !(
+              testPlan.patchedCode.trim() ||
+              testPlan.testCode.trim()
+            )
       )
     );
 
@@ -95,7 +104,7 @@ function createErrorAnalyzer({
         solution: analysis.solution.trim(),
         testPlan: {
           ready: false,
-          reason: 'No executable test plan could be prepared.'
+          reason: 'No executable correction and test plan could be prepared.'
         },
         reason: 'More source code or context is required.'
       };
@@ -105,6 +114,7 @@ function createErrorAnalyzer({
       error: error.trim(),
       solution: analysis.solution.trim(),
       testPlan: {
+        patchedCode: testPlan.patchedCode.trim(),
         testCode: testPlan.testCode.trim()
       },
       context
