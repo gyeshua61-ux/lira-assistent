@@ -52,6 +52,8 @@ private val HomeGray = Color(0xFFAEB3BC)
 fun HomeScreen(
     onNavigate: (String) -> Unit = {}
 ) {
+    var selectedFeed by remember { mutableStateOf("Para ti") }
+
     val posts = listOf(
         FeedPost(
             username = "Comunidad LIRA",
@@ -59,7 +61,9 @@ fun HomeScreen(
             description = "Bienvenidos al espacio de LIRA. Comparte tus ideas, proyectos y descubre lo que está creando la comunidad.",
             likes = "128",
             comments = "24",
-            mediaLabel = "Publicación de la comunidad"
+            mediaLabel = "Publicación de la comunidad",
+            category = "general",
+            isFollowing = true
         ),
         FeedPost(
             username = "Proyectos",
@@ -67,9 +71,17 @@ fun HomeScreen(
             description = "Un nuevo proyecto comienza con una idea. Muéstrale al mundo lo que estás construyendo.",
             likes = "86",
             comments = "17",
-            mediaLabel = "Vista previa del proyecto"
+            mediaLabel = "Vista previa del proyecto",
+            category = "project",
+            isFollowing = false
         )
     )
+
+    val visiblePosts = when (selectedFeed) {
+        "Siguiendo" -> posts.filter { it.isFollowing }
+        "Proyectos" -> posts.filter { it.category == "project" }
+        else -> posts
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -83,10 +95,33 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 item { StoriesSection() }
-                item { FeedSelector() }
 
-                items(posts) { post ->
-                    PostCard(post = post)
+                item {
+                    FeedSelector(
+                        selectedFeed = selectedFeed,
+                        onSelect = { selectedFeed = it }
+                    )
+                }
+
+                if (visiblePosts.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 55.dp, horizontal = 25.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Todavía no hay publicaciones en esta sección.",
+                                color = HomeGray,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                } else {
+                    items(visiblePosts) { post ->
+                        PostCard(post = post)
+                    }
                 }
 
                 item {
@@ -196,31 +231,31 @@ private fun StoryItem(
 }
 
 @Composable
-private fun FeedSelector() {
+private fun FeedSelector(
+    selectedFeed: String,
+    onSelect: (String) -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp)
     ) {
-        Text(
-            text = "Para ti",
-            color = HomeWhite,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Text(
-            text = "Siguiendo",
-            color = HomeGray,
-            fontSize = 15.sp
-        )
-
-        Text(
-            text = "Proyectos",
-            color = HomeGray,
-            fontSize = 15.sp
-        )
+        listOf("Para ti", "Siguiendo", "Proyectos").forEach { option ->
+            Text(
+                text = option,
+                color = if (selectedFeed == option) HomeWhite else HomeGray,
+                fontSize = 15.sp,
+                fontWeight = if (selectedFeed == option) {
+                    FontWeight.Bold
+                } else {
+                    FontWeight.Normal
+                },
+                modifier = Modifier.clickable {
+                    onSelect(option)
+                }
+            )
+        }
     }
 }
 
@@ -230,7 +265,9 @@ private data class FeedPost(
     val description: String,
     val likes: String,
     val comments: String,
-    val mediaLabel: String
+    val mediaLabel: String,
+    val category: String = "general",
+    val isFollowing: Boolean = false
 )
 
 @Composable
@@ -598,49 +635,4 @@ private fun HomeBottomBar(
             .fillMaxWidth()
             .background(HomeBlack)
             .padding(horizontal = 24.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BottomItem("⌂", "Inicio", true) {
-            onNavigate("home")
-        }
-        BottomItem("⌕", "Explorar") {
-            onNavigate("explore")
-        }
-        BottomItem("+", "Crear") {
-            onNavigate("create")
-        }
-        BottomItem("✉", "Mensajes") {
-            onNavigate("messages")
-        }
-        BottomItem("○", "Perfil") {
-            onNavigate("profile")
-        }
-    }
-}
-
-@Composable
-private fun BottomItem(
-    symbol: String,
-    label: String,
-    selected: Boolean = false,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Text(
-            text = symbol,
-            color = if (selected) HomeWhite else HomeGray,
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Text(
-            text = label,
-            color = if (selected) HomeWhite else HomeGray,
-            fontSize = 9.sp
-        )
-    }
-}
-
+  
