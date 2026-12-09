@@ -245,8 +245,7 @@ function buildMemoryContext(userId, query = '', history = []) {
     [...relevantTasks, ...recentTasks],
     task => task.id || task.title
   );
-
-  const sections = [];
+    const sections = [];
 
   if (selectedMemories.length) {
     sections.push(
@@ -358,8 +357,13 @@ function sanitizeProviderError(body, apiKey) {
 async function requestAI(provider, config, messages, options = {}) {
   const {
     enableTools = true,
-    forceTool = null
+    forceTool = null,
+    allowedTools = null
   } = options;
+
+  const allowedToolSet = allowedTools === null
+    ? null
+    : new Set(allowedTools);
 
   const providerConfig = config[provider];
 
@@ -394,7 +398,10 @@ async function requestAI(provider, config, messages, options = {}) {
   };
 
   if (enableTools) {
-    const availableTools = getToolDefinitions();
+    const availableTools = getToolDefinitions().filter(item =>
+      !allowedToolSet ||
+      allowedToolSet.has(item.function?.name)
+    );
 
     if (forceTool) {
       const selectedTool = availableTools.filter(
@@ -407,15 +414,14 @@ async function requestAI(provider, config, messages, options = {}) {
         );
       }
 
-      // Solo se ofrece la herramienta requerida al proveedor.
-      // "required" obliga a ejecutar una de las herramientas disponibles.
-      // Como solo existe saveMemory en esta solicitud, no puede elegir otra.
       requestBody.tools = selectedTool;
       requestBody.tool_choice = 'required';
 
     } else {
-      requestBody.tools = availableTools;
-      requestBody.tool_choice = 'auto';
+      if (availableTools.length > 0) {
+        requestBody.tools = availableTools;
+        requestBody.tool_choice = 'auto';
+      }
     }
   }
 
@@ -469,7 +475,6 @@ async function requestAI(provider, config, messages, options = {}) {
     clearTimeout(timeout);
   }
 }
-
 async function runProvider(
   provider,
   config,
@@ -479,6 +484,9 @@ async function runProvider(
 ) {
   const conversation = [...messages];
   const forceMemorySave = options.forceMemorySave === true;
+  const allowedTools = options.allowedTools === undefined
+    ? null
+    : options.allowedTools;
 
   let memorySaveCompleted = false;
 
@@ -491,7 +499,9 @@ async function runProvider(
         forceTool:
           forceMemorySave && round === 0
             ? 'saveMemory'
-            : null
+            : null,
+        enableTools: allowedTools === null || allowedTools.length > 0,
+        allowedTools
       }
     );
 
@@ -533,6 +543,17 @@ async function runProvider(
     ) {
       throw new Error(
         'El proveedor devolvió una cantidad inesperada de llamadas a memoria. No se ejecutó ninguna.'
+      );
+    }
+
+    if (
+      allowedTools !== null &&
+      toolCalls.some(call =>
+        !allowedTools.includes(call.function?.name)
+      )
+    ) {
+      throw new Error(
+        'La IA solicitó una herramienta que no está autorizada para este módulo de LIRA. No se ejecutó ninguna herramienta.'
       );
     }
 
@@ -590,9 +611,6 @@ async function runProvider(
             saved: true
           });
 
-          // El guardado ya fue confirmado por tool-manager.
-          // Respondemos inmediatamente: no hay otra llamada al proveedor
-          // ni posibilidad de repetir esta escritura en otra ronda.
           return 'He guardado ese recuerdo en tu memoria de largo plazo.';
         }
 
@@ -624,8 +642,7 @@ async function runProvider(
 
   throw new Error('No se pudo completar la respuesta de LIRA.');
 }
-
-async function askAI(message, history = [], userId) {
+async function askAI(message, history = [], userId, options = {}) {
   if (typeof userId !== 'string' || !userId.trim()) {
     throw new Error(
       'Se necesita un usuario autenticado para consultar LIRA.'
@@ -652,7 +669,36 @@ async function askAI(message, history = [], userId) {
     }
   ];
 
-  const forceMemorySave = isExplicitMemorySaveRequest(message);
+  let allowedTools = null;
+
+  if (options.allowedTools !== undefined && options.allowedTools !== null) {
+    if (
+      !Array.isArray(options.allowedTools) ||
+      options.allowedTools.some(name => typeof name !== 'string')
+    ) {
+      throw new Error('La lista de herramientas autorizadas no es válida.');
+    }
+
+    const knownTools = new Set(
+      getToolDefinitions().map(item => item.function?.name)
+    );
+
+    const unknownTools = options.allowedTools.filter(
+      name => !knownTools.has(name)
+    );
+
+    if (unknownTools.length > 0) {
+      throw new Error(
+        `Se solicitaron herramientas no registradas: ${unknownTools.join(', ')}.`
+      );
+    }
+
+    allowedTools = [...new Set(options.allowedTools)];
+  }
+
+  const forceMemorySave =
+    isExplicitMemorySaveRequest(message) &&
+    (allowedTools === null || allowedTools.includes('saveMemory'));
 
   if (forceMemorySave) {
     console.info('[MEMORY_SAVE_REQUEST_DETECTED]', {
@@ -673,7 +719,10 @@ async function askAI(message, history = [], userId) {
         config,
         messages,
         userId,
-        { forceMemorySave }
+        {
+          forceMemorySave,
+          allowedTools
+        }
       );
 
     } catch (error) {
