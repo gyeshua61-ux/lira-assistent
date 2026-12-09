@@ -166,6 +166,12 @@ function createAppMonitor({
         throw new Error('Event could not be saved.');
       }
 
+      console.info('[APP_MONITOR_EVENT_SAVED]', {
+        eventId: saved.id || null,
+        anomalyDetected: analysis.anomaly,
+        severity: analysis.severity || 'unknown'
+      });
+
       return {
         success: true,
         eventId: saved.id || null,
