@@ -150,14 +150,8 @@ fun LIRAApp() {
                 )
 
                 "messages" -> PrivateChatsScreen(
-                    onBack = { currentScreen = "home" }
-                )
-
-                "messages" -> PrivateChatsScreen(
-    onBack = { currentScreen = "home" },
-    onOpenGroups = { currentScreen = "group" }
-)
-                    }
+                    onBack = { currentScreen = "home" },
+                    onOpenGroups = { currentScreen = "group" }
                 )
 
                 "explore" -> PlaceholderScreen(
@@ -589,6 +583,7 @@ fun PlaceholderScreen(
         }
     }
 }
+
 @Composable
 fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = LiraWhite,
