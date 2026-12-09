@@ -198,13 +198,12 @@ fun GroupScreen(
                 isLoadingExplore = false
             }.onFailure { error ->
                 exploreError = error.message
-                                    ?: "No se pudieron cargar las comunidades públicas."
+                    ?: "No se pudieron cargar las comunidades públicas."
                 isLoadingExplore = false
             }
         }
     }
-
-    fun requestGroupJoin(group: LiraGroup) {
+        fun requestGroupJoin(group: LiraGroup) {
         if (group.id.isBlank() ||
             joiningGroupIds.contains(group.id) ||
             joinStatuses[group.id] == "pending"
@@ -396,10 +395,8 @@ fun GroupScreen(
                     )
                 }
             }
-                        }
         }
-
-        if (selectedSection == "explore") {
+                if (selectedSection == "explore") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -595,11 +592,11 @@ fun GroupScreen(
                     }
 
                     Spacer(Modifier.width(11.dp))
-                    
-                                Column(Modifier.weight(1f)) {
+
+                    Column(Modifier.weight(1f)) {
                         Text(
                             selectedGroup.name,
-                            color = GroupWhite,
+                                                        color = GroupWhite,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -703,7 +700,7 @@ fun GroupScreen(
                         }
                     }
                 }
-                if (selectedSection == "text") {
+                                if (selectedSection == "text") {
                     Text(
                         "CANALES DE TEXTO",
                         color = GroupMuted,
@@ -796,10 +793,10 @@ fun GroupScreen(
                                     }",
                                     color = GroupWhite,
                                     fontSize = 15.sp,
-                                                                        fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    channels.firstOrNull {
+                                                                        channels.firstOrNull {
                                         it.id == selectedChannel
                                     }?.description ?: "Conversación del grupo",
                                     color = GroupMuted,
@@ -996,10 +993,10 @@ fun GroupScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
-                                            ) {
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "Comunidad pública",
+                                                                "Comunidad pública",
                                 color = GroupWhite,
                                 fontSize = 13.sp
                             )
@@ -1071,8 +1068,7 @@ fun GroupScreen(
             }
         )
     }
-
-    if (showGroupInfo) {
+        if (showGroupInfo) {
         AlertDialog(
             onDismissRequest = { showGroupInfo = false },
             containerColor = GroupGraphite,
@@ -1117,8 +1113,7 @@ fun GroupScreen(
             },
             confirmButton = {
                 Row(
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (canManageGroup) {
                         TextButton(
@@ -1130,9 +1125,8 @@ fun GroupScreen(
                             Text("Administrar", color = GroupWhite)
                         }
                     }
-
                     TextButton(onClick = { showGroupInfo = false }) {
-                        Text("Cerrar", color = GroupSilver)
+                        Text("Cerrar", color = GroupWhite)
                     }
                 }
             }
@@ -1202,7 +1196,7 @@ fun GroupScreen(
                                 }
                                 Spacer(Modifier.width(9.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(
+                                                                        Text(
                                         member.name,
                                         color = GroupWhite,
                                         fontSize = 12.sp
@@ -1213,7 +1207,7 @@ fun GroupScreen(
                                         fontSize = 10.sp
                                     )
                                 }
-                                                            }
+                            }
                         }
                     }
 
@@ -1400,9 +1394,9 @@ private fun VoiceChannelsSection(
         }
 
         Spacer(Modifier.height(10.dp))
-        Text(
-            "Las salas están preparadas visualmente. Las llamadas reales se integrarán después.",
-            color = GroupMuted,
+        Text( 
+        "Las salas están preparadas visualmente. Las llamadas reales se integrarán después .",
+                        color = GroupMuted,
             fontSize = 11.sp
         )
     }
@@ -1413,7 +1407,7 @@ private fun ProjectsCommunityCard(
     onOpenProjects: () -> Unit
 ) {
     Column(
-                modifier = Modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(17.dp)
     ) {
@@ -1580,4 +1574,3 @@ private fun GroupMessageItem(
         }
     }
 }
-        
