@@ -1,3 +1,4 @@
+
 package com.lira.ai
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,12 +19,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
 private val ChatBlack = Color(0xFF08090B)
 private val ChatGraphite = Color(0xFF17191D)
 private val ChatCharcoal = Color(0xFF292C32)
 private val ChatWhite = Color(0xFFF0F1F3)
 private val ChatSilver = Color(0xFFAEB3BC)
 private val ChatMuted = Color(0xFF777D87)
+
 private data class PrivateContact(
     val name: String,
     val preview: String,
@@ -33,18 +36,22 @@ private data class PrivateContact(
     val unread: Int = 0,
     val favorite: Boolean = false
 )
+
 private data class PrivateMessage(
     val message: String,
     val time: String,
     val mine: Boolean
 )
+
 private data class ChatWallpaper(
     val name: String,
     val color: Color
 )
+
 @Composable
 fun PrivateChatsScreen(
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    onOpenGroups: () -> Unit = {}
 ) {
     val contacts = remember {
         listOf(
@@ -83,6 +90,7 @@ fun PrivateChatsScreen(
             )
         )
     }
+
     val messagesByContact = remember {
         mutableStateMapOf(
             "Sofía Martínez" to mutableStateListOf(
@@ -143,11 +151,27 @@ fun PrivateChatsScreen(
     val contactWallpapers = remember {
         mutableStateMapOf<String, Color>()
     }
-    var selectedContact by remember { mutableStateOf<String?>(null) }
-    var searchText by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("Todos") }
-    var showWallpaperPicker by remember { mutableStateOf(false) }
-    var messageText by remember { mutableStateOf("") }
+
+    var selectedContact by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var searchText by remember {
+        mutableStateOf("")
+    }
+
+    var selectedFilter by remember {
+        mutableStateOf("Todos")
+    }
+
+    var showWallpaperPicker by remember {
+        mutableStateOf(false)
+    }
+
+    var messageText by remember {
+        mutableStateOf("")
+    }
+
     val currentContact = contacts.firstOrNull {
         it.name == selectedContact
     }
@@ -208,7 +232,7 @@ fun PrivateChatsScreen(
                     )
 
                     Text(
-                        "Mensajes privados",
+                        "Chat",
                         color = ChatMuted,
                         fontSize = 11.sp
                     )
@@ -224,11 +248,72 @@ fun PrivateChatsScreen(
                 )
             }
 
+            // ACCESO A GRUPOS EN LA PARTE SUPERIOR DEL CHAT
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ChatGraphite)
+                    .clickable {
+                        onOpenGroups()
+                    }
+                    .padding(
+                        horizontal = 15.dp,
+                        vertical = 14.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(ChatCharcoal),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "◎",
+                        color = ChatWhite,
+                        fontSize = 23.sp
+                    )
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        "Grupos",
+                        color = ChatWhite,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Spacer(Modifier.height(3.dp))
+
+                    Text(
+                        "Comunidades y conversaciones grupales",
+                        color = ChatMuted,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Text(
+                    "›",
+                    color = ChatSilver,
+                    fontSize = 25.sp
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp)
             ) {
+                Spacer(Modifier.height(19.dp))
+
                 Text(
                     "Tus conversaciones",
                     color = ChatWhite,
@@ -884,5 +969,3 @@ private fun PrivateMessageItem(
         )
     }
 }
-
-                
