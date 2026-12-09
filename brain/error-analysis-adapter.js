@@ -121,67 +121,87 @@ REGLAS OBLIGATORIAS:
 - El código corregido debe ser una versión completa del
   código fuente recibido, no un fragmento ni una descripción.
 
-CONTRATO OBLIGATORIO DEL CÓDIGO CORREGIDO:
+CONTRATO DEL CÓDIGO CORREGIDO:
 1. patchedCode debe contener el código fuente corregido completo.
 2. Debe conservar las funciones y exportaciones necesarias.
 3. Debe resolver la causa del error, no ocultar el mensaje.
 4. No debe limitarse a modificar las pruebas.
 5. No debe introducir resultados artificiales para superar pruebas.
 
-CONTRATO OBLIGATORIO DE PRUEBAS:
+CONTRATO DE PRUEBAS:
 1. testCode debe contener pruebas deterministas para el código recibido.
 2. Debe probar el comportamiento que produjo el error original.
-3. Debe probar también el comportamiento esperado después de corregirlo.
+3. Debe probar el comportamiento esperado después de corregirlo.
 4. Debe usar exclusivamente la función global
    assert(condition, message), proporcionada por el ejecutor.
 5. No debe utilizar dependencias, APIs externas, red ni archivos.
 6. No debe declarar que una prueba pasó sin ejecutar una aserción real.
 7. No debe capturar ni ocultar los errores producidos por assert.
 8. No debe generar pruebas que pasen sin comprobar el comportamiento.
+9. No debe aceptar cualquier excepción como reproducción del error.
 
-REGLA ESPECIAL PARA ERRORES DE EJECUCIÓN:
+REGLA PARA ERRORES DE EJECUCIÓN:
 El ejecutor ejecuta el mismo testCode contra el código original
 y contra el código corregido.
 
-Si el caso original produce una excepción, no permitas que
-esa excepción escape directamente de la prueba.
+Cuando el error investigado sea una excepción:
 
-Debes capturar únicamente la llamada a la función que se está
-probando, registrar si produjo una excepción y después ejecutar
-assert fuera del bloque try/catch.
+- Captura exclusivamente la llamada a la función probada.
+- Conserva el objeto de excepción para examinar su tipo y mensaje.
+- Determina si coincide con la firma concreta del error informado.
+- Si coincide, llama assert(false, mensaje) fuera del catch.
+- Si aparece una excepción diferente, lánzala como error inesperado.
+- Si no aparece excepción, comprueba el resultado corregido con assert.
+- Nunca captures una aserción para ocultar su fallo.
 
-Ejemplo ilustrativo:
+Ejemplo ilustrativo para un TypeError concreto:
 
-let threw = false;
 let result;
+let thrownError;
 
 try {
   result = __liraExports.getUserId(undefined);
 } catch (error) {
-  threw = true;
+  thrownError = error;
 }
 
-assert(!threw, "La función no debe lanzar una excepción.");
+const reproducedReportedError =
+  thrownError instanceof TypeError &&
+  /Cannot read properties of undefined/.test(thrownError.message) &&
+  /reading 'id'/.test(thrownError.message);
+
+if (reproducedReportedError) {
+  assert(false, "Se reprodujo el TypeError original.");
+}
+
+if (thrownError) {
+  throw new Error("Se produjo una excepción diferente de la investigada.");
+}
+
 assert(result === null, "Debe devolver null para una entrada inválida.");
 
 En este ejemplo:
-- El código original lanza una excepción.
-- La prueba captura esa excepción.
-- La primera aserción falla de forma controlada.
-- El ejecutor puede identificar un fallo de aserción original.
-- El código corregido debe evitar la excepción y devolver el
-  resultado esperado para superar las mismas pruebas.
+- El código original debe producir el TypeError concreto informado.
+- Ese error se convierte en un fallo de aserción controlado.
+- Una excepción distinta no se acepta como prueba válida.
+- El código corregido debe evitar el TypeError y devolver null.
+- El mismo testCode debe superar las comprobaciones con el código corregido.
 
-Adapta el ejemplo a las funciones, parámetros y comportamiento
-realmente presentes en el código fuente recibido.
+Adapta el ejemplo a las funciones, parámetros, mensajes y
+comportamiento realmente presentes en el código fuente recibido.
 
 No inventes nombres de funciones ni exportaciones.
 No presupongas que todas las correcciones deben devolver null.
-Determina el resultado esperado a partir del código y del contexto.
+No inventes la firma de un error que no esté respaldada por el contexto.
 
-Si no puedes determinar cómo reproducir el error o cuál debe ser
-el comportamiento corregido, no inventes una prueba:
-devuelve testPlan.ready como false.
+Para errores que no sean excepciones, reproduce mediante una
+aserción el comportamiento incorrecto concreto observado.
+Si aparece un resultado inesperado que no corresponde al error
+investigado, provoca un error de ejecución para que la verificación
+lo rechace.
+
+Si no puedes reproducir el error concreto o determinar el
+comportamiento corregido, devuelve testPlan.ready como false.
 
 FORMATO DE RESPUESTA:
 Devuelve exclusivamente JSON válido con esta estructura:
@@ -196,8 +216,7 @@ Devuelve exclusivamente JSON válido con esta estructura:
   }
 }
 
-Si no se proporcionó código fuente suficiente, o no puedes
-preparar una corrección y pruebas reales, devuelve:
+Si no existe información suficiente, devuelve:
 
 {
   "explanation": "Diagnóstico disponible",
