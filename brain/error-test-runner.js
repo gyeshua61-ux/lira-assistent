@@ -62,28 +62,114 @@ function createErrorTestRunner() {
       return failed('The proposed source contains no detectable change.');
     }
 
-    const script = `
+    try {
+      const QuickJS = await getQuickJS();
+
+      const originalResult = QuickJS.evalCode(
+        createExecutionScript(context.sourceCode, testCode),
+        {
+          shouldInterrupt: () =>
+            Date.now() >= Date.now() + MAX_EXECUTION_MS,
+          memoryLimitBytes: MEMORY_LIMIT_BYTES,
+          maxStackSizeBytes: STACK_LIMIT_BYTES
+        }
+      );
+
+      if (
+        !originalResult ||
+        originalResult.executionError === true ||
+        originalResult.assertionFailed !== true
+      ) {
+        return failed(
+          'The tests did not demonstrate a failure in the original code.'
+        );
+      }
+
+      const patchedResult = QuickJS.evalCode(
+        createExecutionScript(patchedCode, testCode),
+        {
+          shouldInterrupt: () =>
+            Date.now() >= Date.now() + MAX_EXECUTION_MS,
+          memoryLimitBytes: MEMORY_LIMIT_BYTES,
+          maxStackSizeBytes: STACK_LIMIT_BYTES
+        }
+      );
+
+      if (
+        !patchedResult ||
+        patchedResult.executionError === true ||
+        patchedResult.assertionFailed === true ||
+        !Number.isInteger(patchedResult.passed) ||
+        patchedResult.passed < 1 ||
+        patchedResult.passed > MAX_TESTS
+      ) {
+        return failed(
+          'The corrected code did not pass all differential tests.'
+        );
+      }
+
+      return {
+        isolated: true,
+        success: true,
+        runId: randomUUID(),
+        verificationLevel: 'differential-isolated-tests',
+        originalCodeFailed: true,
+        correctedCodePassed: true,
+        tests: Array.from(
+          { length: patchedResult.passed },
+          () => ({ status: 'passed' })
+        )
+      };
+    } catch {
+      return failed(
+        'The isolated differential execution failed.'
+      );
+    }
+  }
+
+  return { run };
+}
+
+function createExecutionScript(sourceCode, testCode) {
+  return `
 (function () {
   "use strict";
+
+  const sourceText = ${JSON.stringify(sourceCode)};
+  const testText = ${JSON.stringify(testCode)};
 
   const module = { exports: {} };
   const exports = module.exports;
 
-  (function (module, exports) {
-    "use strict";
-    ${patchedCode}
-  })(module, exports);
+  try {
+    const loadSource = new Function(
+      "module",
+      "exports",
+      sourceText
+    );
+
+    loadSource(module, exports);
+  } catch {
+    return {
+      executionError: true,
+      assertionFailed: false,
+      passed: 0
+    };
+  }
 
   const __liraExports = module.exports;
   let passed = 0;
 
   const assert = function (condition, message) {
     if (!condition) {
-      throw new Error(
+      const error = new Error(
         typeof message === "string"
           ? message
           : "A test assertion failed."
       );
+
+      error.__liraAssertionFailure = true;
+      throw error;
     }
 
     passed += 1;
@@ -93,49 +179,40 @@ function createErrorTestRunner() {
     }
   };
 
-  ${testCode}
+  try {
+    const executeTests = new Function(
+      "__liraExports",
+      "assert",
+      testText
+    );
 
-  return { passed: passed };
+    executeTests(__liraExports, assert);
+
+    return {
+      executionError: false,
+      assertionFailed: false,
+      passed: passed
+    };
+  } catch (error) {
+    if (
+      error &&
+      error.__liraAssertionFailure === true
+    ) {
+      return {
+        executionError: false,
+        assertionFailed: true,
+        passed: passed
+      };
+    }
+
+    return {
+      executionError: true,
+      assertionFailed: false,
+      passed: passed
+    };
+  }
 })()
 `;
-
-    try {
-      const QuickJS = await getQuickJS();
-      const deadline = Date.now() + MAX_EXECUTION_MS;
-
-      const result = QuickJS.evalCode(script, {
-        shouldInterrupt: () => Date.now() >= deadline,
-        memoryLimitBytes: MEMORY_LIMIT_BYTES,
-        maxStackSizeBytes: STACK_LIMIT_BYTES
-      });
-
-      if (
-        !result ||
-        typeof result !== 'object' ||
-        !Number.isInteger(result.passed) ||
-        result.passed < 1 ||
-        result.passed > MAX_TESTS
-      ) {
-        return failed('The test script produced no valid evidence.');
-      }
-
-      return {
-        isolated: true,
-        success: true,
-        runId: randomUUID(),
-        tests: Array.from(
-          { length: result.passed },
-          () => ({ status: 'passed' })
-        )
-      };
-    } catch {
-      return failed(
-        'The corrected code or its tests failed in QuickJS.'
-      );
-    }
-  }
-
-  return { run };
 }
 
 function failed(reason) {
