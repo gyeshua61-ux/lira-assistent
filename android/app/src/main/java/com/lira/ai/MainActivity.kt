@@ -153,10 +153,10 @@ fun LIRAApp() {
                     onBack = { currentScreen = "home" }
                 )
 
-                "group" -> GroupScreen(
-                    onBack = { currentScreen = "home" },
-                    onOpenProjects = {
-                        currentScreen = "projects"
+                "messages" -> PrivateChatsScreen(
+    onBack = { currentScreen = "home" },
+    onOpenGroups = { currentScreen = "group" }
+)
                     }
                 )
 
