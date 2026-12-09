@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,10 +38,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val LiraBackground = Color(0xFF101010)
-private val LiraSurface = Color(0xFF1B1B1B)
-private val LiraWhite = Color(0xFFF5F5F5)
-private val LiraMuted = Color(0xFF999999)
+private val LiraBackground = Color(0xFF08090B)
+private val LiraWhite = Color(0xFFF0F1F3)
+private val LiraMuted = Color(0xFFAEB3BC)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,15 +73,60 @@ fun LIRAApp() {
 
                 "login" -> AuthScreen(
                     title = "Iniciar sesión",
-                    buttonText = "Continuar",
-                    onBack = { currentScreen = "welcome" }
+                    buttonText = "Entrar a vista previa",
+                    onBack = { currentScreen = "welcome" },
+                    onContinue = { currentScreen = "home" }
                 )
 
                 "register" -> AuthScreen(
                     title = "Crear cuenta",
-                    buttonText = "Registrarme",
-                    onBack = { currentScreen = "welcome" }
+                    buttonText = "Continuar a vista previa",
+                    onBack = { currentScreen = "welcome" },
+                    onContinue = { currentScreen = "home" }
                 )
+
+                "home" -> HomeScreen(
+                    onNavigate = { destination ->
+                        when (destination) {
+                            "messages" -> currentScreen = "group"
+                            "home" -> currentScreen = "home"
+                            "explore" -> currentScreen = "explore"
+                            "create" -> currentScreen = "create"
+                            "profile" -> currentScreen = "profile"
+                        }
+                    }
+                )
+
+                "group" -> GroupScreen(
+                    onBack = { currentScreen = "home" },
+                    onOpenProjects = {
+                        currentScreen = "projects"
+                    }
+                )
+
+                "explore" -> PlaceholderScreen(
+                    title = "Explorar",
+                    onBack = { currentScreen = "home" }
+                )
+
+                "create" -> PlaceholderScreen(
+                    title = "Crear publicación",
+                    onBack = { currentScreen = "home" }
+                )
+
+                "profile" -> PlaceholderScreen(
+                    title = "Mi perfil",
+                    onBack = { currentScreen = "home" }
+                )
+
+                "projects" -> PlaceholderScreen(
+                    title = "Proyectos",
+                    onBack = { currentScreen = "group" }
+                )
+
+                else -> {
+                    currentScreen = "welcome"
+                }
             }
         }
     }
@@ -200,7 +243,8 @@ fun WelcomeScreen(
 fun AuthScreen(
     title: String,
     buttonText: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onContinue: () -> Unit
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -257,7 +301,7 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Button(
-            onClick = { },
+            onClick = onContinue,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -286,10 +330,46 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = "La conexión de autenticación se integrará posteriormente.",
+            text = "Modo de vista previa. La autenticación real se integrará posteriormente.",
             color = LiraMuted,
             fontSize = 12.sp
         )
+    }
+}
+
+@Composable
+fun PlaceholderScreen(
+    title: String,
+    onBack: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiraBackground)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = title,
+            color = LiraWhite,
+            fontSize = 25.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = "Este apartado se desarrollará en su siguiente etapa.",
+            color = LiraMuted,
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        OutlinedButton(onClick = onBack) {
+            Text("Volver", color = LiraWhite)
+        }
     }
 }
 
