@@ -3,6 +3,7 @@
 const MAX_TESTS = 500;
 const MAX_RUN_ID = 200;
 const MAX_TEST_CODE_LENGTH = 12000;
+const MAX_PATCHED_CODE_LENGTH = 24000;
 
 function createErrorVerifier({ testRunner } = {}) {
   if (
@@ -32,13 +33,16 @@ function createErrorVerifier({ testRunner } = {}) {
 
     if (
       !testPlan ||
+      typeof testPlan.patchedCode !== 'string' ||
+      !testPlan.patchedCode.trim() ||
+      testPlan.patchedCode.length > MAX_PATCHED_CODE_LENGTH ||
       typeof testPlan.testCode !== 'string' ||
       !testPlan.testCode.trim() ||
       testPlan.testCode.length > MAX_TEST_CODE_LENGTH
     ) {
       return {
         verified: false,
-        reason: 'A valid executable test plan is required.'
+        reason: 'A valid corrected source and test plan are required.'
       };
     }
 
@@ -59,6 +63,7 @@ function createErrorVerifier({ testRunner } = {}) {
       result = await testRunner.run({
         error: error.trim(),
         solution: solution.trim(),
+        patchedCode: testPlan.patchedCode.trim(),
         testCode: testPlan.testCode.trim(),
         context
       });
