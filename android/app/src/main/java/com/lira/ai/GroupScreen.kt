@@ -41,25 +41,54 @@ fun GroupScreen(
     var showInfo by remember { mutableStateOf(false) }
     var showChannels by remember { mutableStateOf(false) }
 
-    val messages = remember {
-        mutableStateListOf(
-            GroupMessage(
-                "Alex",
-                "Bienvenidos a la comunidad. Este será nuestro espacio para compartir ideas y proyectos.",
-                "10:32"
+    // Cada canal conserva su propia conversación.
+    val messagesByChannel = remember {
+        mutableStateMapOf(
+            "general" to mutableStateListOf(
+                GroupMessage(
+                    "Alex",
+                    "Bienvenidos a la comunidad. Este será nuestro espacio para compartir ideas y proyectos.",
+                    "10:32"
+                ),
+                GroupMessage(
+                    "María",
+                    "Estoy trabajando en una nueva propuesta. Pronto compartiré los avances.",
+                    "10:35"
+                ),
+                GroupMessage(
+                    "LIRA",
+                    "Puedo ayudarles a organizar ideas, revisar proyectos y colaborar en las conversaciones.",
+                    "10:36"
+                )
             ),
-            GroupMessage(
-                "María",
-                "Estoy trabajando en una nueva propuesta. Pronto compartiré los avances.",
-                "10:35"
+            "proyectos" to mutableStateListOf(
+                GroupMessage(
+                    "Carlos",
+                    "Bienvenidos al canal de proyectos. Aquí podemos compartir nuestros avances.",
+                    "11:02"
+                ),
+                GroupMessage(
+                    "LIRA",
+                    "Puedo ayudar a revisar propuestas y organizar las tareas de cada proyecto.",
+                    "11:04"
+                )
             ),
-            GroupMessage(
-                "LIRA",
-                "Puedo ayudarles a organizar ideas, revisar proyectos y colaborar en las conversaciones.",
-                "10:36"
+            "ideas" to mutableStateListOf(
+                GroupMessage(
+                    "Lucía",
+                    "Este canal es para compartir ideas, propuestas y nuevas posibilidades.",
+                    "11:15"
+                ),
+                GroupMessage(
+                    "LIRA",
+                    "Toda buena propuesta puede comenzar con una conversación.",
+                    "11:17"
+                )
             )
         )
     }
+
+    val messages = messagesByChannel.getValue(selectedChannel)
 
     Column(
         modifier = Modifier
@@ -182,7 +211,9 @@ fun GroupScreen(
                             if (selected) GroupCharcoal else Color.Transparent,
                             RoundedCornerShape(20.dp)
                         )
-                        .clickable { selectedChannel = channel }
+                        .clickable {
+                            selectedChannel = channel
+                        }
                         .padding(horizontal = 15.dp, vertical = 9.dp)
                 ) {
                     Text(
@@ -225,7 +256,9 @@ fun GroupScreen(
                 text = "👥 24",
                 color = GroupSilver,
                 fontSize = 12.sp,
-                modifier = Modifier.clickable { showInfo = true }
+                modifier = Modifier.clickable {
+                    showInfo = true
+                }
             )
         }
 
@@ -281,7 +314,11 @@ fun GroupScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("⌘", color = GroupWhite, fontSize = 21.sp)
+                            Text(
+                                "⌘",
+                                color = GroupWhite,
+                                fontSize = 21.sp
+                            )
                         }
 
                         Spacer(Modifier.width(12.dp))
@@ -300,7 +337,11 @@ fun GroupScreen(
                             )
                         }
 
-                        Text("›", color = GroupSilver, fontSize = 24.sp)
+                        Text(
+                            "›",
+                            color = GroupSilver,
+                            fontSize = 24.sp
+                        )
                     }
                 }
             }
@@ -322,7 +363,11 @@ fun GroupScreen(
                     .clickable { },
                 contentAlignment = Alignment.Center
             ) {
-                Text("+", color = GroupSilver, fontSize = 23.sp)
+                Text(
+                    "+",
+                    color = GroupSilver,
+                    fontSize = 23.sp
+                )
             }
 
             Spacer(Modifier.width(9.dp))
@@ -411,7 +456,9 @@ fun GroupScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
                     Text(
                         "Un espacio para conversar, compartir ideas y colaborar.",
                         color = GroupSilver,
@@ -419,9 +466,18 @@ fun GroupScreen(
                     )
                     HorizontalDivider(color = GroupCharcoal)
                     Text("24 miembros", color = GroupWhite)
-                    Text("Canales: general, proyectos e ideas", color = GroupSilver)
-                    Text("Proyectos destacados", color = GroupSilver)
-                    Text("Asistente LIRA integrado", color = GroupSilver)
+                    Text(
+                        "Canales: general, proyectos e ideas",
+                        color = GroupSilver
+                    )
+                    Text(
+                        "Proyectos destacados",
+                        color = GroupSilver
+                    )
+                    Text(
+                        "Asistente LIRA integrado",
+                        color = GroupSilver
+                    )
                 }
             },
             confirmButton = {
@@ -441,7 +497,9 @@ fun GroupScreen(
                 Text("Canales", color = GroupWhite)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf("general", "proyectos", "ideas").forEach { channel ->
                         Row(
                             modifier = Modifier
@@ -453,7 +511,10 @@ fun GroupScreen(
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("# $channel", color = GroupWhite)
+                            Text(
+                                "# $channel",
+                                color = GroupWhite
+                            )
                         }
                     }
                 }
