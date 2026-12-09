@@ -61,8 +61,7 @@ const {
 } = require('../api/app-monitor-route');
 
 function createLearningSystem({
-  consentStore,
-  isolatedExecutor
+  consentStore
 } = {}) {
   const experienceCollector = createExperienceCollector({
     experienceStore
@@ -87,12 +86,8 @@ function createLearningSystem({
 
   const errorAnalysisAdapter = createErrorAnalysisAdapter();
 
-  // Ejecutor independiente de pruebas.
-  // Si no existe un entorno aislado autorizado,
-  // el componente rechaza la verificación.
-  const errorTestRunner = createErrorTestRunner({
-    isolatedExecutor
-  });
+  // Ejecución aislada mediante QuickJS.
+  const errorTestRunner = createErrorTestRunner();
 
   const errorVerifier = createErrorVerifier({
     testRunner: errorTestRunner
