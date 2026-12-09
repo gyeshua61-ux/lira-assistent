@@ -56,28 +56,21 @@ function createErrorTestRunner() {
       return failed('Invalid corrected source or test code.');
     }
 
-    if (
-      patchedCode.trim() === context.sourceCode.trim()
-    ) {
+    if (patchedCode.trim() === context.sourceCode.trim()) {
       return failed('The proposed source contains no detectable change.');
     }
 
     try {
       const QuickJS = await getQuickJS();
 
-      const originalResult = QuickJS.evalCode(
-        createExecutionScript(context.sourceCode, testCode),
-        {
-          shouldInterrupt: () =>
-            Date.now() >= Date.now() + MAX_EXECUTION_MS,
-          memoryLimitBytes: MEMORY_LIMIT_BYTES,
-          maxStackSizeBytes: STACK_LIMIT_BYTES
-        }
+      const originalResult = evaluate(
+        QuickJS,
+        context.sourceCode,
+        testCode
       );
 
       if (
-        !originalResult ||
-        originalResult.executionError === true ||
+        originalResult.executionError ||
         originalResult.assertionFailed !== true
       ) {
         return failed(
@@ -85,20 +78,15 @@ function createErrorTestRunner() {
         );
       }
 
-      const patchedResult = QuickJS.evalCode(
-        createExecutionScript(patchedCode, testCode),
-        {
-          shouldInterrupt: () =>
-            Date.now() >= Date.now() + MAX_EXECUTION_MS,
-          memoryLimitBytes: MEMORY_LIMIT_BYTES,
-          maxStackSizeBytes: STACK_LIMIT_BYTES
-        }
+      const patchedResult = evaluate(
+        QuickJS,
+        patchedCode,
+        testCode
       );
 
       if (
-        !patchedResult ||
-        patchedResult.executionError === true ||
-        patchedResult.assertionFailed === true ||
+        patchedResult.executionError ||
+        patchedResult.assertionFailed ||
         !Number.isInteger(patchedResult.passed) ||
         patchedResult.passed < 1 ||
         patchedResult.passed > MAX_TESTS
@@ -121,13 +109,24 @@ function createErrorTestRunner() {
         )
       };
     } catch {
-      return failed(
-        'The isolated differential execution failed.'
-      );
+      return failed('The isolated differential execution failed.');
     }
   }
 
   return { run };
+}
+
+function evaluate(QuickJS, sourceCode, testCode) {
+  const deadline = Date.now() + MAX_EXECUTION_MS;
+
+  return QuickJS.evalCode(
+    createExecutionScript(sourceCode, testCode),
+    {
+      shouldInterrupt: () => Date.now() >= deadline,
+      memoryLimitBytes: MEMORY_LIMIT_BYTES,
+      maxStackSizeBytes: STACK_LIMIT_BYTES
+    }
+  );
 }
 
 function createExecutionScript(sourceCode, testCode) {
@@ -194,10 +193,7 @@ function createExecutionScript(sourceCode, testCode) {
       passed: passed
     };
   } catch (error) {
-    if (
-      error &&
-      error.__liraAssertionFailure === true
-    ) {
+    if (error && error.__liraAssertionFailure === true) {
       return {
         executionError: false,
         assertionFailed: true,
