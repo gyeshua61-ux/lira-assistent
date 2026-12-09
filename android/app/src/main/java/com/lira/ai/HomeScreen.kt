@@ -37,9 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val HomeBlack = Color(0xFF000000)
-private val HomeSurface = Color(0xFF121212)
-private val HomeWhite = Color(0xFFF5F5F5)
-private val HomeGray = Color(0xFF999999)
+private val HomeSurface = Color(0xFF17191D)
+private val HomeWhite = Color(0xFFF0F1F3)
+private val HomeGray = Color(0xFFAEB3BC)
 
 @Composable
 fun HomeScreen(
@@ -104,11 +104,7 @@ private fun HomeTopBar() {
             modifier = Modifier.weight(1f),
             contentAlignment = Alignment.CenterStart
         ) {
-            Text(
-                text = "⌕",
-                color = HomeWhite,
-                fontSize = 27.sp
-            )
+            Text("⌕", color = HomeWhite, fontSize = 27.sp)
         }
 
         Box(
@@ -119,8 +115,7 @@ private fun HomeTopBar() {
                 text = "𝑳𝑰𝑹𝑨",
                 color = HomeWhite,
                 fontSize = 21.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = 0.sp
+                fontWeight = FontWeight.Normal
             )
         }
 
@@ -128,35 +123,26 @@ private fun HomeTopBar() {
             modifier = Modifier.weight(1f),
             contentAlignment = Alignment.CenterEnd
         ) {
-            Text(
-                text = "♡",
-                color = HomeWhite,
-                fontSize = 26.sp
-            )
+            Text("♡", color = HomeWhite, fontSize = 26.sp)
         }
     }
 }
 
 @Composable
 private fun StoriesSection() {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 16.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            StoryItem("Tu historia", true)
-            StoryItem("Comunidad")
-            StoryItem("Diseño")
-            StoryItem("Tecnología")
-            StoryItem("Proyectos")
-            StoryItem("Creadores")
-        }
+        StoryItem("Tu historia", true)
+        StoryItem("Comunidad")
+        StoryItem("Diseño")
+        StoryItem("Tecnología")
+        StoryItem("Proyectos")
+        StoryItem("Creadores")
     }
 }
 
@@ -174,18 +160,11 @@ private fun StoryItem(
                 .size(62.dp)
                 .clip(CircleShape)
                 .background(
-                    if (isOwn) HomeSurface else Color(0xFF292929)
-                )
-                .then(
-                    if (isOwn) Modifier
-                    else Modifier.background(
-                        Brush.linearGradient(
-                            listOf(
-                                Color(0xFF414141),
-                                Color(0xFF202020)
-                            )
-                        ),
-                        CircleShape
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFF41444B),
+                            Color(0xFF202329)
+                        )
                     )
                 ),
             contentAlignment = Alignment.Center
@@ -215,7 +194,7 @@ private fun FeedSelector() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         Text(
@@ -251,11 +230,12 @@ private data class FeedPost(
 @Composable
 private fun PostCard(post: FeedPost) {
     var liked by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 22.dp)
+            .padding(bottom = 24.dp)
     ) {
         Row(
             modifier = Modifier
@@ -267,7 +247,7 @@ private fun PostCard(post: FeedPost) {
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF292929)),
+                    .background(HomeSurface),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -306,13 +286,13 @@ private fun PostCard(post: FeedPost) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(4f / 5f)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF252525),
-                            Color(0xFF101010),
-                            Color(0xFF1C1C1C)
+                            Color(0xFF292C32),
+                            Color(0xFF101114),
+                            Color(0xFF202329)
                         )
                     )
                 ),
@@ -320,7 +300,7 @@ private fun PostCard(post: FeedPost) {
         ) {
             Text(
                 text = post.mediaLabel,
-                color = Color(0xFF777777),
+                color = Color(0xFF999FA9),
                 fontSize = 14.sp
             )
         }
@@ -328,14 +308,14 @@ private fun PostCard(post: FeedPost) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 17.dp, vertical = 12.dp),
+                .padding(horizontal = 17.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
+            horizontalArrangement = Arrangement.spacedBy(19.dp)
         ) {
             Text(
                 text = if (liked) "♥" else "♡",
                 color = if (liked) Color(0xFFFF4D67) else HomeWhite,
-                fontSize = 27.sp,
+                fontSize = 28.sp,
                 modifier = Modifier.clickable {
                     liked = !liked
                 }
@@ -350,15 +330,18 @@ private fun PostCard(post: FeedPost) {
             Text(
                 text = "➤",
                 color = HomeWhite,
-                fontSize = 22.sp
+                fontSize = 23.sp
             )
 
             Spacer(modifier = Modifier.weight(1f))
 
             Text(
-                text = "▢",
+                text = if (saved) "▣" else "▢",
                 color = HomeWhite,
-                fontSize = 24.sp
+                fontSize = 25.sp,
+                modifier = Modifier.clickable {
+                    saved = !saved
+                }
             )
         }
 
