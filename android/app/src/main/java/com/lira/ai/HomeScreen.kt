@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,6 +99,12 @@ fun HomeScreen(
                 item { StoriesSection() }
 
                 item {
+                    GroupShortcut(
+                        onClick = { onNavigate("group") }
+                    )
+                }
+
+                item {
                     FeedSelector(
                         selectedFeed = selectedFeed,
                         onSelect = { selectedFeed = it }
@@ -131,6 +139,65 @@ fun HomeScreen(
 
             HomeBottomBar(onNavigate = onNavigate)
         }
+    }
+}
+
+@Composable
+private fun GroupShortcut(
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(HomeSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(43.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0xFF292C32)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "◎",
+                color = HomeWhite,
+                fontSize = 25.sp
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp)
+        ) {
+            Text(
+                text = "Grupos",
+                color = HomeWhite,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(3.dp))
+
+            Text(
+                text = "Comunidades, canales y conversaciones grupales",
+                color = HomeGray,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Text(
+            text = "›",
+            color = HomeGray,
+            fontSize = 27.sp
+        )
     }
 }
 
@@ -482,7 +549,7 @@ private fun PostCard(post: FeedPost) {
                 }
         )
     }
-
+ 
     if (showComments) {
         AlertDialog(
             onDismissRequest = {
@@ -635,7 +702,7 @@ private fun HomeBottomBar(
             .fillMaxWidth()
             .background(HomeBlack)
             .padding(horizontal = 24.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         BottomItem("⌂", "Inicio", true) {
@@ -685,4 +752,3 @@ private fun BottomItem(
         )
     }
 }
-   
