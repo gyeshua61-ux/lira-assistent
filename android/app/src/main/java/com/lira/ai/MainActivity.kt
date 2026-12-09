@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.os.Bundle
@@ -93,13 +94,18 @@ fun LIRAApp() {
                 "home" -> HomeScreen(
                     onNavigate = { destination ->
                         when (destination) {
-                            "messages" -> currentScreen = "group"
+                            "messages" -> currentScreen = "messages"
                             "home" -> currentScreen = "home"
                             "explore" -> currentScreen = "explore"
                             "create" -> currentScreen = "create"
                             "profile" -> currentScreen = "profile"
+                            "group" -> currentScreen = "group"
                         }
                     }
+                )
+
+                "messages" -> PrivateChatsScreen(
+                    onBack = { currentScreen = "home" }
                 )
 
                 "group" -> GroupScreen(
