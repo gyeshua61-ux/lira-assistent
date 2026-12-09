@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "987404066354",
+    "project_id": "lira-e44ae",
+    "storage_bucket": "lira-e44ae.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:987404066354:android:0a823d0c64757e1201e62b",
+        "android_client_info": {
+          "package_name": "com.lira.ai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHq8lGB2nvs_NwVR70MXrFY1AESYuoivA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
