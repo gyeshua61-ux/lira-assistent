@@ -2,6 +2,7 @@
 
 const MAX_ERROR_LENGTH = 20000;
 const MAX_SOLUTION_LENGTH = 30000;
+const MAX_TEST_CODE_LENGTH = 12000;
 
 function createErrorAnalyzer({
   analyzer,
@@ -19,9 +20,7 @@ function createErrorAnalyzer({
       !dependency ||
       typeof dependency[method] !== 'function'
     ) {
-      throw new Error(
-        `${name} must implement ${method}().`
-      );
+      throw new Error(`${name} must implement ${method}().`);
     }
   }
 
@@ -62,22 +61,52 @@ function createErrorAnalyzer({
     if (
       !analysis ||
       typeof analysis.explanation !== 'string' ||
-      !analysis.explanation.trim()
-    ) {
-      throw new Error('The analyzer returned an invalid result.');
-    }
-
-    if (
+      !analysis.explanation.trim() ||
       typeof analysis.solution !== 'string' ||
       !analysis.solution.trim() ||
       analysis.solution.length > MAX_SOLUTION_LENGTH
     ) {
-      throw new Error('The analyzer returned an invalid solution.');
+      throw new Error('The analyzer returned an invalid result.');
+    }
+
+    const testPlan = analysis.testPlan;
+
+    const validTestPlan = (
+      testPlan &&
+      typeof testPlan.ready === 'boolean' &&
+      typeof testPlan.testCode === 'string' &&
+      testPlan.testCode.length <= MAX_TEST_CODE_LENGTH &&
+      (
+        testPlan.ready
+          ? Boolean(testPlan.testCode.trim())
+          : !testPlan.testCode.trim()
+      )
+    );
+
+    if (!validTestPlan) {
+      throw new Error('The analyzer returned an invalid test plan.');
+    }
+
+    if (!testPlan.ready) {
+      return {
+        success: false,
+        verified: false,
+        explanation: analysis.explanation.trim(),
+        solution: analysis.solution.trim(),
+        testPlan: {
+          ready: false,
+          reason: 'No executable test plan could be prepared.'
+        },
+        reason: 'More source code or context is required.'
+      };
     }
 
     const verification = await verifier.verify({
       error: error.trim(),
-      solution: analysis.solution,
+      solution: analysis.solution.trim(),
+      testPlan: {
+        testCode: testPlan.testCode.trim()
+      },
       context
     });
 
@@ -90,7 +119,11 @@ function createErrorAnalyzer({
         verified: false,
         explanation: analysis.explanation.trim(),
         solution: analysis.solution.trim(),
-        reason: 'The proposed solution was not verified.'
+        testPlan: {
+          ready: true
+        },
+        reason: verification?.reason ||
+          'The proposed solution was not verified.'
       };
     }
 
@@ -113,7 +146,8 @@ function createErrorAnalyzer({
       verified: true,
       errorId: saved.id || null,
       explanation: analysis.explanation.trim(),
-      solution: analysis.solution.trim()
+      solution: analysis.solution.trim(),
+      verification
     };
   }
 
