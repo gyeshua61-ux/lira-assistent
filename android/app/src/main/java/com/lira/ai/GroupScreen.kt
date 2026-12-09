@@ -198,7 +198,7 @@ fun GroupScreen(
                 isLoadingExplore = false
             }.onFailure { error ->
                 exploreError = error.message
-                    ?: "No se pudieron cargar las comunidades públicas."
+                                    ?: "No se pudieron cargar las comunidades públicas."
                 isLoadingExplore = false
             }
         }
@@ -384,9 +384,6 @@ fun GroupScreen(
                         )
                         .clickable {
                             selectedSection = id
-                            if (id == "explore" && !hasLoadedExplore) {
-                                loadPublicGroups()
-                            }
                         }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
@@ -399,6 +396,7 @@ fun GroupScreen(
                     )
                 }
             }
+                        }
         }
 
         if (selectedSection == "explore") {
@@ -597,8 +595,8 @@ fun GroupScreen(
                     }
 
                     Spacer(Modifier.width(11.dp))
-
-                    Column(Modifier.weight(1f)) {
+                    
+                                Column(Modifier.weight(1f)) {
                         Text(
                             selectedGroup.name,
                             color = GroupWhite,
@@ -705,7 +703,7 @@ fun GroupScreen(
                         }
                     }
                 }
-                                if (selectedSection == "text") {
+                if (selectedSection == "text") {
                     Text(
                         "CANALES DE TEXTO",
                         color = GroupMuted,
@@ -798,7 +796,7 @@ fun GroupScreen(
                                     }",
                                     color = GroupWhite,
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
+                                                                        fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     channels.firstOrNull {
@@ -998,7 +996,7 @@ fun GroupScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
-                    ) {
+                                            ) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "Comunidad pública",
@@ -1073,7 +1071,8 @@ fun GroupScreen(
             }
         )
     }
-        if (showGroupInfo) {
+
+    if (showGroupInfo) {
         AlertDialog(
             onDismissRequest = { showGroupInfo = false },
             containerColor = GroupGraphite,
@@ -1117,8 +1116,24 @@ fun GroupScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showGroupInfo = false }) {
-                    Text("Cerrar", color = GroupWhite)
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (canManageGroup) {
+                        TextButton(
+                            onClick = {
+                                showGroupInfo = false
+                                showAdminPanel = true
+                            }
+                        ) {
+                            Text("Administrar", color = GroupWhite)
+                        }
+                    }
+
+                    TextButton(onClick = { showGroupInfo = false }) {
+                        Text("Cerrar", color = GroupSilver)
+                    }
                 }
             }
         )
@@ -1198,7 +1213,7 @@ fun GroupScreen(
                                         fontSize = 10.sp
                                     )
                                 }
-                            }
+                                                            }
                         }
                     }
 
@@ -1398,7 +1413,7 @@ private fun ProjectsCommunityCard(
     onOpenProjects: () -> Unit
 ) {
     Column(
-        modifier = Modifier
+                modifier = Modifier
             .fillMaxWidth()
             .padding(17.dp)
     ) {
@@ -1565,3 +1580,4 @@ private fun GroupMessageItem(
         }
     }
 }
+        
