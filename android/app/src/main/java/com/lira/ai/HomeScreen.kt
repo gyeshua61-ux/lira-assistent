@@ -19,10 +19,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,6 +52,25 @@ private val HomeGray = Color(0xFFAEB3BC)
 fun HomeScreen(
     onNavigate: (String) -> Unit = {}
 ) {
+    val posts = listOf(
+        FeedPost(
+            username = "Comunidad LIRA",
+            time = "Hace 12 minutos",
+            description = "Bienvenidos al espacio de LIRA. Comparte tus ideas, proyectos y descubre lo que está creando la comunidad.",
+            likes = "128",
+            comments = "24",
+            mediaLabel = "Publicación de la comunidad"
+        ),
+        FeedPost(
+            username = "Proyectos",
+            time = "Hace 35 minutos",
+            description = "Un nuevo proyecto comienza con una idea. Muéstrale al mundo lo que estás construyendo.",
+            likes = "86",
+            comments = "17",
+            mediaLabel = "Vista previa del proyecto"
+        )
+    )
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = HomeBlack
@@ -59,26 +85,7 @@ fun HomeScreen(
                 item { StoriesSection() }
                 item { FeedSelector() }
 
-                items(
-                    listOf(
-                        FeedPost(
-                            username = "Comunidad LIRA",
-                            time = "Hace 12 minutos",
-                            description = "Bienvenidos al espacio de LIRA. Comparte tus ideas, proyectos y descubre lo que está creando la comunidad.",
-                            likes = "128",
-                            comments = "24",
-                            mediaLabel = "Publicación de la comunidad"
-                        ),
-                        FeedPost(
-                            username = "Proyectos",
-                            time = "Hace 35 minutos",
-                            description = "Un nuevo proyecto comienza con una idea. Muéstrale al mundo lo que estás construyendo.",
-                            likes = "86",
-                            comments = "17",
-                            mediaLabel = "Vista previa del proyecto"
-                        )
-                    )
-                ) { post ->
+                items(posts) { post ->
                     PostCard(post = post)
                 }
 
@@ -114,8 +121,7 @@ private fun HomeTopBar() {
             Text(
                 text = "𝑳𝑰𝑹𝑨",
                 color = HomeWhite,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Normal
+                fontSize = 21.sp
             )
         }
 
@@ -231,6 +237,15 @@ private data class FeedPost(
 private fun PostCard(post: FeedPost) {
     var liked by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
+    var showShare by remember { mutableStateOf(false) }
+    var showReport by remember { mutableStateOf(false) }
+    var commentText by remember { mutableStateOf("") }
+
+    val commentsList = remember {
+        mutableStateListOf<String>()
+    }
 
     Column(
         modifier = Modifier
@@ -276,11 +291,58 @@ private fun PostCard(post: FeedPost) {
                 )
             }
 
-            Text(
-                text = "•••",
-                color = HomeWhite,
-                fontSize = 20.sp
-            )
+            Box {
+                Text(
+                    text = "•••",
+                    color = HomeWhite,
+                    fontSize = 22.sp,
+                    modifier = Modifier.clickable {
+                        menuExpanded = true
+                    }
+                )
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = {
+                        menuExpanded = false
+                    },
+                    containerColor = HomeSurface
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (saved) "Quitar de guardados"
+                                else "Guardar publicación",
+                                color = HomeWhite
+                            )
+                        },
+                        onClick = {
+                            saved = !saved
+                            menuExpanded = false
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text("Compartir", color = HomeWhite)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            showShare = true
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text("Reportar", color = HomeWhite)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            showReport = true
+                        }
+                    )
+                }
+            }
         }
 
         Box(
@@ -324,13 +386,19 @@ private fun PostCard(post: FeedPost) {
             Text(
                 text = "○",
                 color = HomeWhite,
-                fontSize = 25.sp
+                fontSize = 25.sp,
+                modifier = Modifier.clickable {
+                    showComments = true
+                }
             )
 
             Text(
                 text = "➤",
                 color = HomeWhite,
-                fontSize = 23.sp
+                fontSize = 23.sp,
+                modifier = Modifier.clickable {
+                    showShare = true
+                }
             )
 
             Spacer(modifier = Modifier.weight(1f))
@@ -365,10 +433,158 @@ private fun PostCard(post: FeedPost) {
         )
 
         Text(
-            text = "Ver los ${post.comments} comentarios",
+            text = "Ver los ${
+                (post.comments.toIntOrNull() ?: 0) + commentsList.size
+            } comentarios",
             color = HomeGray,
             fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 17.dp)
+            modifier = Modifier
+                .padding(horizontal = 17.dp)
+                .clickable {
+                    showComments = true
+                }
+        )
+    }
+
+    if (showComments) {
+        AlertDialog(
+            onDismissRequest = {
+                showComments = false
+            },
+            containerColor = HomeSurface,
+            titleContentColor = HomeWhite,
+            textContentColor = HomeWhite,
+            title = {
+                Text("Comentarios")
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (commentsList.isEmpty()) {
+                        Text(
+                            text = "Todavía no hay comentarios nuevos. Sé el primero en participar.",
+                            color = HomeGray,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        commentsList.forEach { comment ->
+                            Text(
+                                text = comment,
+                                color = HomeWhite,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    TextField(
+                        value = commentText,
+                        onValueChange = {
+                            commentText = it
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = {
+                            Text("Escribe un comentario...")
+                        },
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = HomeBlack,
+                            unfocusedContainerColor = HomeBlack,
+                            focusedTextColor = HomeWhite,
+                            unfocusedTextColor = HomeWhite,
+                            focusedIndicatorColor = HomeGray,
+                            unfocusedIndicatorColor = HomeGray,
+                            focusedPlaceholderColor = HomeGray,
+                            unfocusedPlaceholderColor = HomeGray
+                        )
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (commentText.isNotBlank()) {
+                            commentsList.add(commentText.trim())
+                            commentText = ""
+                        }
+                    }
+                ) {
+                    Text("Publicar", color = HomeWhite)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showComments = false
+                    }
+                ) {
+                    Text("Cerrar", color = HomeGray)
+                }
+            }
+        )
+    }
+
+    if (showShare) {
+        AlertDialog(
+            onDismissRequest = {
+                showShare = false
+            },
+            containerColor = HomeSurface,
+            titleContentColor = HomeWhite,
+            textContentColor = HomeGray,
+            title = {
+                Text("Compartir publicación")
+            },
+            text = {
+                Text(
+                    "La función de compartir estará disponible cuando conectemos las publicaciones y sus enlaces al sistema de LIRA."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showShare = false
+                    }
+                ) {
+                    Text("Entendido", color = HomeWhite)
+                }
+            }
+        )
+    }
+
+    if (showReport) {
+        AlertDialog(
+            onDismissRequest = {
+                showReport = false
+            },
+            containerColor = HomeSurface,
+            titleContentColor = HomeWhite,
+            textContentColor = HomeGray,
+            title = {
+                Text("Reportar publicación")
+            },
+            text = {
+                Text(
+                    "La opción de reportar se conectará al sistema de moderación de LIRA. Por ahora este reporte no se enviará."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showReport = false
+                    }
+                ) {
+                    Text("Entendido", color = HomeWhite)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showReport = false
+                    }
+                ) {
+                    Text("Cancelar", color = HomeGray)
+                }
+            }
         )
     }
 }
@@ -427,3 +643,4 @@ private fun BottomItem(
         )
     }
 }
+
