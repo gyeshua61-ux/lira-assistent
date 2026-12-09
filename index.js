@@ -10,6 +10,7 @@ const path = require('path');
 const { createChatRouter } = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
 const githubConnectRoute = require('./api/github-connect-route');
+const groupsRoute = require('./api/groups-route');
 
 const {
   createLearningSystem
@@ -76,6 +77,9 @@ app.use('/api', githubConnectRoute);
 
 // API privada del administrador.
 app.use('/api', adminRoute);
+
+// API de comunidades y grupos.
+app.use('/api', groupsRoute);
 
 // Sistema de aprendizaje de LIRA.
 app.use('/api', learningSystem.learningRouter);
