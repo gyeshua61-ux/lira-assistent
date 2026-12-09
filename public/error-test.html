@@ -4,72 +4,37 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#09090f">
-<title>LIRA - Prueba de análisis</title>
+<title>LIRA - Prueba 3/3</title>
 <style>
 *{box-sizing:border-box}
 body{
- margin:0;
- min-height:100vh;
- background:#09090f;
- color:#f7f4fc;
- font-family:Arial,sans-serif;
- display:flex;
- align-items:center;
- justify-content:center;
- padding:20px;
+ margin:0;min-height:100vh;padding:20px;
+ display:flex;align-items:center;justify-content:center;
+ background:#09090f;color:#f7f4fc;font-family:Arial,sans-serif
 }
 .panel{
- width:100%;
- max-width:520px;
- padding:25px;
- background:#14131d;
- border:1px solid #292338;
- border-radius:18px;
+ width:100%;max-width:520px;padding:25px;
+ background:#14131d;border:1px solid #292338;border-radius:18px
 }
-h1{margin-top:0;letter-spacing:3px}
+h1{letter-spacing:3px}
 p{color:#aaa2b6;line-height:1.5;font-size:14px}
-label{display:block;margin:17px 0 8px;font-size:13px}
-input{
- width:100%;
- padding:13px;
- border-radius:9px;
- border:1px solid #373044;
- background:#0c0b12;
- color:white;
-}
 button{
- width:100%;
- padding:14px;
- margin-top:15px;
- border:0;
- border-radius:10px;
+ width:100%;padding:14px;margin-top:15px;
+ border:0;border-radius:10px;
  background:linear-gradient(100deg,#8c4de5,#6332b5);
- color:white;
- font-weight:bold;
- cursor:pointer;
+ color:white;font-weight:bold
 }
 button:disabled{opacity:.5}
-.secondary{background:#282235}
 #status{
- margin-top:18px;
- padding:13px;
- border-radius:9px;
- background:#0c0b12;
- color:#d9c9f4;
- white-space:pre-wrap;
- overflow-wrap:anywhere;
- font-size:13px;
- line-height:1.5;
+ margin-top:18px;padding:13px;border-radius:9px;
+ background:#0c0b12;color:#d9c9f4;
+ white-space:pre-wrap;overflow-wrap:anywhere;
+ font-size:13px;line-height:1.5
 }
-.hidden{display:none!important}
 .notice{
- margin-top:20px;
- padding:12px;
- border-left:3px solid #9860ed;
- background:#1b1725;
- font-size:12px;
- color:#c9bfd7;
- line-height:1.5;
+ margin-top:20px;padding:12px;
+ border-left:3px solid #9860ed;background:#1b1725;
+ font-size:12px;color:#c9bfd7;line-height:1.5
 }
 </style>
 </head>
@@ -77,108 +42,62 @@ button:disabled{opacity:.5}
 <main class="panel">
  <h1>LIRA AI</h1>
  <h2>Prueba del módulo 3/3</h2>
- <p>Herramienta temporal para comprobar el análisis técnico de errores.</p>
+ <p>Esta herramienta utiliza la sesión autenticada de LIRA.</p>
 
- <section id="login">
-  <label for="email">Correo de tu cuenta LIRA</label>
-  <input id="email" type="email" autocomplete="username" required>
+ <button id="checkButton">Comprobar sesión</button>
+ <button id="analyzeButton" disabled>Ejecutar análisis de prueba</button>
 
-  <label for="password">Contraseña</label>
-  <input id="password" type="password" autocomplete="current-password" required>
-
-  <button id="loginButton">Iniciar sesión</button>
- </section>
-
- <section id="test" class="hidden">
-  <p>Sesión autenticada. Ejecuta una prueba controlada.</p>
-  <button id="analyzeButton">Ejecutar análisis de prueba</button>
-  <button id="logoutButton" class="secondary">Cerrar sesión</button>
- </section>
-
- <div id="status" role="status">Esperando autenticación.</div>
+ <div id="status" role="status">
+ Esperando comprobación de sesión.
+ </div>
 
  <div class="notice">
-  Archivo temporal de diagnóstico. No modifica el chat ni guarda
-  credenciales. El resultado se muestra únicamente en esta página.
+ Herramienta temporal. No solicita ni almacena contraseñas.
+ No muestra el token de autenticación.
  </div>
 </main>
 
-<script type="module">
-import {initializeApp}
- from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-
-import {
- getAuth,
- signInWithEmailAndPassword,
- onAuthStateChanged,
- signOut
-} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
-
-const firebaseConfig={
- apiKey:"AIzaSyBEteY7AzOjhptRukjagXPe78KAxqSU-_4",
- authDomain:"lira-e44ae.firebaseapp.com",
- projectId:"lira-e44ae",
- storageBucket:"lira-e44ae.firebasestorage.app",
- messagingSenderId:"987404066354",
- appId:"1:987404066354:web:61c59dfa31f200ea01e62b",
- measurementId:"G-W0XPP6MEPW"
-};
-
-const app=initializeApp(firebaseConfig);
-const auth=getAuth(app);
-
+<script>
 const $=id=>document.getElementById(id);
 
-function showStatus(message){
- $("status").textContent=message;
+function getToken(){
+ return sessionStorage.getItem("lira_token");
 }
 
-$("loginButton").addEventListener("click",async()=>{
- const email=$("email").value.trim();
- const password=$("password").value;
+function checkSession(){
+ const token=getToken();
 
- if(!email||!password){
-  showStatus("Introduce tu correo y contraseña.");
-  return;
+ if(!token){
+  $("analyzeButton").disabled=true;
+  $("status").textContent=
+   "No se encontró una sesión de LIRA.\n\n"+
+   "Abre LIRA principal, inicia sesión y después "+
+   "abre esta página en la misma pestaña del navegador.";
+  return false;
  }
 
- $("loginButton").disabled=true;
- showStatus("Verificando sesión con Firebase...");
+ $("analyzeButton").disabled=false;
+ $("status").textContent=
+  "Token de sesión encontrado.\n"+
+  "No se muestra ni se imprime por seguridad.\n\n"+
+  "Ya puedes ejecutar la prueba.";
+ return true;
+}
 
- try{
-  await signInWithEmailAndPassword(auth,email,password);
- }catch(error){
-  showStatus("No se pudo iniciar sesión: "+error.code);
- }finally{
-  $("loginButton").disabled=false;
- }
-});
-
-onAuthStateChanged(auth,user=>{
- $("login").classList.toggle("hidden",!!user);
- $("test").classList.toggle("hidden",!user);
-
- if(user){
-  showStatus("Autenticación correcta. Preparado para probar.");
- }else{
-  showStatus("Sesión cerrada. Esperando autenticación.");
- }
-});
+$("checkButton").addEventListener("click",checkSession);
 
 $("analyzeButton").addEventListener("click",async()=>{
- const user=auth.currentUser;
+ const token=getToken();
 
- if(!user){
-  showStatus("No hay una sesión autenticada.");
+ if(!token){
+  checkSession();
   return;
  }
 
  $("analyzeButton").disabled=true;
- showStatus("LIRA está analizando el error de prueba...");
+ $("status").textContent="LIRA está analizando el error de prueba...";
 
  try{
-  const token=await user.getIdToken();
-
   const response=await fetch("/api/errors/analyze",{
    method:"POST",
    headers:{
@@ -194,34 +113,22 @@ $("analyzeButton").addEventListener("click",async()=>{
    })
   });
 
-  let data;
+  const data=await response.json();
 
-  try{
-   data=await response.json();
-  }catch{
-   throw new Error("El servidor no devolvió JSON válido. HTTP "+response.status);
-  }
-
-  showStatus(
+  $("status").textContent=
    "HTTP: "+response.status+
    "\n\nRespuesta de LIRA:\n"+
-   JSON.stringify(data,null,2)
-  );
+   JSON.stringify(data,null,2);
 
  }catch(error){
-  showStatus("Error durante la prueba:\n"+error.message);
+  $("status").textContent=
+   "Error durante la prueba:\n"+error.message;
  }finally{
   $("analyzeButton").disabled=false;
  }
 });
 
-$("logoutButton").addEventListener("click",async()=>{
- try{
-  await signOut(auth);
- }catch{
-  showStatus("No se pudo cerrar la sesión.");
- }
-});
+checkSession();
 </script>
 </body>
 </html>
