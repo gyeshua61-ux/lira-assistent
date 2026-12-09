@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { askAI } = require('./brain/ai-client');
-const { createTask, getTasks } = require('./memory/tasks');
+const { createTask, getTasks, completeTask } = require('./memory/tasks');
 const { createProject, getProjects } = require('./memory/projects');
 
 const DATA_DIR = path.resolve(
@@ -190,8 +190,7 @@ async function writeStateFile(file, state) {
     });
     throw new Error('No se pudo guardar la configuración del grupo.');
   }
-}
-
+  }
 function createGroupAssistant(options = {}) {
   const authorize = options.authorize;
 
@@ -238,7 +237,8 @@ function createGroupAssistant(options = {}) {
     actorId = requireText(actorId, 'actorId', MAX_ACTOR_ID_LENGTH);
     groupName = requireText(groupName, 'groupName', MAX_GROUP_NAME_LENGTH);
     await requireAdmin(groupId, actorId);
-        return withGroupLock(groupId, async file => {
+
+    return withGroupLock(groupId, async file => {
       let state = await readStateFile(file, groupId);
 
       if (!state) {
@@ -376,9 +376,8 @@ function createGroupAssistant(options = {}) {
       const state = await readStateFile(file, groupId);
       if (!state) {
         throw new Error('LIRA todavía no está configurada en este grupo.');
-      }
-
-      if (!state.enabled) {
+        }
+            if (!state.enabled) {
         return { enabled: false };
       }
 
@@ -485,6 +484,42 @@ function createGroupAssistant(options = {}) {
     return task;
   }
 
+  async function completeGroupTask({ groupId, actorId, taskId }) {
+    groupId = requireText(groupId, 'groupId', MAX_GROUP_ID_LENGTH);
+    actorId = requireText(actorId, 'actorId', MAX_ACTOR_ID_LENGTH);
+    taskId = requireText(taskId, 'taskId', 128);
+
+    const role = await getRole(groupId, actorId);
+    if (!role.isMember) {
+      throw new Error('Debes pertenecer al grupo para completar sus tareas.');
+    }
+
+    const state = await withGroupLock(
+      groupId,
+      file => readStateFile(file, groupId)
+    );
+
+    if (!state || !state.enabled) {
+      throw new Error('El asistente no está activo en este grupo.');
+    }
+
+    const task = completeTask(getGroupMemoryId(groupId), taskId);
+
+    if (!task) {
+      return {
+        completed: false,
+        task: null,
+        message: 'No se encontró esa tarea en este grupo.'
+      };
+    }
+
+    return {
+      completed: true,
+      task,
+      message: 'La tarea del grupo se marcó como completada.'
+    };
+  }
+
   async function createGroupProject({ groupId, actorId, name, description = '', repository = null }) {
     groupId = requireText(groupId, 'groupId', MAX_GROUP_ID_LENGTH);
     actorId = requireText(actorId, 'actorId', MAX_ACTOR_ID_LENGTH);
@@ -524,6 +559,7 @@ function createGroupAssistant(options = {}) {
     removeGroupAdmin,
     processMessage,
     createGroupTask,
+    completeGroupTask,
     createGroupProject,
     getGroupWorkspace
   });
