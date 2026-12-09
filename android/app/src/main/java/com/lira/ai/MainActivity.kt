@@ -154,6 +154,11 @@ fun LIRAApp() {
                     onOpenGroups = { currentScreen = "group" }
                 )
 
+                "group" -> GroupScreen(
+                    onBack = { currentScreen = "home" },
+                    onOpenProjects = { currentScreen = "projects" }
+                )
+
                 "explore" -> PlaceholderScreen(
                     title = "Explorar",
                     onBack = { currentScreen = "home" }
@@ -217,6 +222,7 @@ fun SplashScreen(onFinished: () -> Unit) {
         )
     }
 }
+
 @Composable
 fun WelcomeScreen(
     onLogin: () -> Unit,
@@ -293,7 +299,6 @@ fun WelcomeScreen(
         )
     }
 }
-
 @Composable
 fun AuthScreen(
     auth: FirebaseAuth,
@@ -475,6 +480,7 @@ fun AuthScreen(
         )
     }
 }
+
 @Composable
 fun ProfileScreen(
     email: String,
@@ -542,7 +548,6 @@ fun ProfileScreen(
         }
     }
 }
-
 @Composable
 fun PlaceholderScreen(
     title: String,
