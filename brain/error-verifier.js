@@ -78,6 +78,9 @@ function createErrorVerifier({ testRunner } = {}) {
       !result ||
       result.isolated !== true ||
       result.success !== true ||
+      result.verificationLevel !== 'differential-isolated-tests' ||
+      result.originalCodeFailed !== true ||
+      result.correctedCodePassed !== true ||
       typeof result.runId !== 'string' ||
       !result.runId.trim() ||
       result.runId.length > MAX_RUN_ID ||
@@ -87,7 +90,7 @@ function createErrorVerifier({ testRunner } = {}) {
     ) {
       return {
         verified: false,
-        reason: 'Missing valid isolated test evidence.'
+        reason: 'Missing valid differential test evidence.'
       };
     }
 
@@ -99,13 +102,15 @@ function createErrorVerifier({ testRunner } = {}) {
     if (!allTestsPassed) {
       return {
         verified: false,
-        reason: 'One or more tests failed.'
+        reason: 'One or more corrected-code tests failed.'
       };
     }
 
     return {
       verified: true,
-      level: 'isolated-tests',
+      level: 'differential-isolated-tests',
+      originalCodeFailed: true,
+      correctedCodePassed: true,
       runId: result.runId,
       testsPassed: result.tests.length,
       testsFailed: 0,
@@ -121,3 +126,4 @@ function createErrorVerifier({ testRunner } = {}) {
 module.exports = {
   createErrorVerifier
 };
+
