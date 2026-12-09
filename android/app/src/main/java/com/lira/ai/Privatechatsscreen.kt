@@ -1,0 +1,664 @@
+
+package com.lira.ai
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val ChatBlack = Color(0xFF08090B)
+private val ChatGraphite = Color(0xFF17191D)
+private val ChatCharcoal = Color(0xFF292C32)
+private val ChatWhite = Color(0xFFF0F1F3)
+private val ChatSilver = Color(0xFFAEB3BC)
+private val ChatMuted = Color(0xFF777D87)
+
+private data class PrivateContact(
+    val name: String,
+    val preview: String,
+    val time: String,
+    val initial: String,
+    val online: Boolean,
+    val unread: Int = 0,
+    val favorite: Boolean = false
+)
+
+private data class PrivateMessage(
+    val message: String,
+    val time: String,
+    val mine: Boolean
+)
+
+private data class ChatWallpaper(
+    val name: String,
+    val color: Color
+)
+
+@Composable
+fun PrivateChatsScreen(
+    onBack: () -> Unit = {}
+) {
+    val contacts = remember {
+        listOf(
+            PrivateContact(
+                "Sofía Martínez",
+                "¿Cómo va el proyecto?",
+                "Ahora",
+                "S",
+                true,
+                2,
+                true
+            ),
+            PrivateContact(
+                "Daniel",
+                "Te envié los archivos.",
+                "12:42",
+                "D",
+                true,
+                1
+            ),
+            PrivateContact(
+                "Laura",
+                "Perfecto, muchas gracias.",
+                "11:30",
+                "L",
+                false
+            ),
+            PrivateContact(
+                "Carlos",
+                "¿Hablamos más tarde?",
+                "Ayer",
+                "C",
+                false,
+                0,
+                true
+            )
+        )
+    }
+
+    val messagesByContact = remember {
+        mutableStateMapOf(
+            "Sofía Martínez" to mutableStateListOf(
+                PrivateMessage(
+                    "Hola, ¿cómo estás? Quería comentarte algo del proyecto.",
+                    "10:30",
+                    false
+                ),
+                PrivateMessage(
+                    "¡Claro! Cuéntame.",
+                    "10:32",
+                    true
+                ),
+                PrivateMessage(
+                    "Tengo algunas ideas nuevas para compartir.",
+                    "10:34",
+                    false
+                )
+            ),
+            "Daniel" to mutableStateListOf(
+                PrivateMessage(
+                    "Te envié los archivos.",
+                    "12:40",
+                    false
+                ),
+                PrivateMessage(
+                    "Perfecto, ya los revisaré.",
+                    "12:42",
+                    true
+                )
+            ),
+            "Laura" to mutableStateListOf(
+                PrivateMessage(
+                    "Perfecto, muchas gracias.",
+                    "11:30",
+                    false
+                )
+            ),
+            "Carlos" to mutableStateListOf(
+                PrivateMessage(
+                    "¿Hablamos más tarde?",
+                    "Ayer",
+                    false
+                )
+            )
+        )
+    }
+
+    val wallpapers = listOf(
+        ChatWallpaper("Original", ChatBlack),
+        ChatWallpaper("Grafito", Color(0xFF17191D)),
+        ChatWallpaper("Azul noche", Color(0xFF101C2C)),
+        ChatWallpaper("Violeta", Color(0xFF21182D))
+    )
+
+    val contactWallpapers = remember {
+        mutableStateMapOf<String, Color>()
+    }
+
+    var selectedContact by remember { mutableStateOf<String?>(null) }
+    var searchText by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf("Todos") }
+    var showWallpaperPicker by remember { mutableStateOf(false) }
+    var messageText by remember { mutableStateOf("") }
+
+    val currentContact = contacts.firstOrNull {
+        it.name == selectedContact
+    }
+
+    val currentMessages = selectedContact?.let {
+        messagesByContact[it]
+    }
+
+    val filteredContacts = contacts.filter { contact ->
+        val matchesSearch = contact.name.contains(
+            searchText,
+            ignoreCase = true
+        )
+
+        val matchesFilter = when (selectedFilter) {
+            "No leídos" -> contact.unread > 0
+            "Favoritos" -> contact.favorite
+            else -> true
+        }
+
+        matchesSearch && matchesFilter
+    }
+
+    if (selectedContact == null) {
+        // BANDEJA DE CONVERSACIONES
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ChatBlack)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 17.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "‹",
+                    color = ChatWhite,
+                    fontSize = 31.sp,
+                    modifier = Modifier.clickable { onBack() }
+                )
+
+                Spacer(Modifier.width(13.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "LIRA",
+                        color = ChatWhite,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                    Text(
+                        "Mensajes privados",
+                        color = ChatMuted,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Text(
+                    "+",
+                    color = ChatWhite,
+                    fontSize = 27.sp,
+                    modifier = Modifier.clickable {
+                        // Próxima etapa: iniciar una conversación.
+                    }
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+            ) {
+                Text(
+                    "Tus conversaciones",
+                    color = ChatWhite,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(5.dp))
+
+                Text(
+                    "Mantente conectado.",
+                    color = ChatSilver,
+                    fontSize = 13.sp
+                )
+
+                Spacer(Modifier.height(17.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            ChatGraphite,
+                            RoundedCornerShape(15.dp)
+                        )
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("⌕", color = ChatSilver, fontSize = 22.sp)
+
+                    Spacer(Modifier.width(10.dp))
+
+                    BasicTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = ChatWhite,
+                            fontSize = 14.sp
+                        ),
+                        decorationBox = { inner ->
+                            Box {
+                                if (searchText.isEmpty()) {
+                                    Text(
+                                        "Buscar conversaciones...",
+                                        color = ChatMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                inner()
+                            }
+                        }
+                    )
+                }
+
+                Spacer(Modifier.height(17.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    listOf(
+                        "Todos",
+                        "No leídos",
+                        "Favoritos"
+                    ).forEach { filter ->
+                        val selected = selectedFilter == filter
+
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (selected) ChatCharcoal
+                                    else ChatGraphite,
+                                    RoundedCornerShape(20.dp)
+                                )
+                                .clickable {
+                                    selectedFilter = filter
+                                }
+                                .padding(
+                                    horizontal = 13.dp,
+                                    vertical = 9.dp
+                                )
+                        ) {
+                            Text(
+                                filter,
+                                color = if (selected) ChatWhite
+                                else ChatMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                HorizontalDivider(
+                    color = ChatCharcoal.copy(alpha = 0.7f)
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(
+                    horizontal = 15.dp,
+                    vertical = 8.dp
+                )
+            ) {
+                items(filteredContacts) { contact ->
+                    PrivateContactItem(
+                        contact = contact,
+                        onClick = {
+                            selectedContact = contact.name
+                        }
+                    )
+                }
+
+                if (filteredContacts.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(35.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "No hay conversaciones disponibles.",
+                                color = ChatMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ChatBlack)
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                Text("Inicio", color = ChatMuted, fontSize = 11.sp)
+                Text(
+                    "Mensajes",
+                    color = ChatWhite,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text("Explorar", color = ChatMuted, fontSize = 11.sp)
+                Text("Perfil", color = ChatMuted, fontSize = 11.sp)
+            }
+        }
+    } else {
+        // CONVERSACIÓN INDIVIDUAL
+
+        val contact = currentContact
+
+        if (contact != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ChatBlack)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "‹",
+                        color = ChatWhite,
+                        fontSize = 31.sp,
+                        modifier = Modifier.clickable {
+                            selectedContact = null
+                        }
+                    )
+
+                    Spacer(Modifier.width(10.dp))
+
+                    ContactAvatar(contact.initial, contact.online)
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            contact.name,
+                            color = ChatWhite,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (contact.online) "En línea"
+                            else "Desconectado",
+                            color = ChatMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    Text(
+                        "⌕",
+                        color = ChatSilver,
+                        fontSize = 23.sp
+                    )
+
+                    Spacer(Modifier.width(14.dp))
+
+                    Text(
+                        "•••",
+                        color = ChatWhite,
+                        fontSize = 19.sp,
+                        modifier = Modifier.clickable {
+                            showWallpaperPicker = true
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = ChatCharcoal)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ChatGraphite)
+                        .clickable {
+                            showWallpaperPicker = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Fondo del chat",
+                        color = ChatSilver,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Text(
+                        "Personalizar ›",
+                        color = ChatWhite,
+                        fontSize = 12.sp
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(
+                            contactWallpapers[contact.name]
+                                ?: ChatBlack
+                        ),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(15.dp)
+                ) {
+                    item {
+                        Text(
+                            "HOY",
+                            color = ChatMuted,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+
+                    items(currentMessages ?: emptyList()) { message ->
+                        PrivateMessageItem(message)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ChatBlack)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .imePadding(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "+",
+                        color = ChatSilver,
+                        fontSize = 25.sp
+                    )
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                ChatGraphite,
+                                RoundedCornerShape(24.dp)
+                            )
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = messageText,
+                            onValueChange = { messageText = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = ChatWhite,
+                                fontSize = 14.sp
+                            ),
+                            decorationBox = { inner ->
+                                Box {
+                                    if (messageText.isEmpty()) {
+                                        Text(
+                                            "Escribe un mensaje...",
+                                            color = ChatMuted,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+
+                        Text("☺", color = ChatSilver, fontSize = 19.sp)
+                    }
+
+                    Spacer(Modifier.width(9.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .background(ChatWhite, CircleShape)
+                            .clickable {
+                                val text = messageText.trim()
+
+                                if (text.isNotEmpty()) {
+                                    messagesByContact[contact.name]?.add(
+                                        PrivateMessage(
+                                            text,
+                                            "Ahora",
+                                            true
+                                        )
+                                    )
+                                    messageText = ""
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "↑",
+                            color = ChatBlack,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // SELECTOR DE FONDOS
+    
+    var showWallpaperDialog by remember { mutableStateOf(false) }
+
+    if (showWallpaperDialog) {
+        AlertDialog(
+            onDismissRequest = { showWallpaperDialog = false },
+            containerColor = ChatGraphite,
+            title = {
+                Text(
+                    "Personalizar fondo",
+                    color = ChatWhite,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val wallpapers = listOf(
+                        ChatWallpaper("Original", ChatBlack),
+                        ChatWallpaper("Grafito", ChatGraphite),
+                        ChatWallpaper("Azul noche", Color(0xFF101B2B)),
+                        ChatWallpaper("Violeta", Color(0xFF21182D))
+                    )
+
+                    wallpapers.forEach { wallpaper ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selectedWallpaper == wallpaper.color)
+                                        ChatCharcoal
+                                    else
+                                        ChatGraphite
+                                )
+                                .clickable {
+                                    contactWallpapers[contact.name] = wallpaper.color
+                                    showWallpaperDialog = false
+                                }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(wallpaper.color)
+                            )
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Text(
+                                wallpaper.name,
+                                color = ChatWhite,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            if (selectedWallpaper == wallpaper.color) {
+                                Text("✓", color = ChatWhite)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWallpaperDialog = false }) {
+                    Text("Cerrar", color = ChatSilver)
+                }
+            }
+        )
+    }
+
+
+    
