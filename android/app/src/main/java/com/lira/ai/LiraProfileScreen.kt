@@ -1,6 +1,11 @@
 
 package com.lira.ai
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -26,10 +32,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.net.URL
 
 private val ProfileBackground = Color(0xFF08090B)
 private val ProfileWhite = Color(0xFFF0F1F3)
@@ -38,22 +50,31 @@ private val ProfileBorder = Color(0xFF55585F)
 private val ProfileError = Color(0xFFFF7777)
 private val ProfileSurface = Color(0xFF191B20)
 
+private val profileImageHandler =
+    Handler(Looper.getMainLooper())
+
 @Composable
 fun LiraProfileScreen(
     email: String,
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+
     var displayName by remember { mutableStateOf("") }
     var liraId by remember { mutableStateOf("") }
+    var photoUrl by remember { mutableStateOf<String?>(null) }
+    var photoBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
     var isLoading by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
+    var isUploadingPhoto by remember { mutableStateOf(false) }
     var isEditing by remember { mutableStateOf(false) }
 
     var errorMessage by remember { mutableStateOf("") }
     var successMessage by remember { mutableStateOf("") }
 
+    // Cargar los datos del perfil.
     LaunchedEffect(Unit) {
         LiraAccountsApi.getProfile { result ->
             result.fold(
@@ -63,8 +84,10 @@ fun LiraProfileScreen(
                     if (lookup.exists && profile != null) {
                         displayName = profile.displayName
                         liraId = profile.liraId
+                        photoUrl = lookup.photoUrl
                     } else {
-                        errorMessage = "No se encontró el perfil de esta cuenta."
+                        errorMessage =
+                            "No se encontró el perfil de esta cuenta."
                     }
 
                     isLoading = false
@@ -76,6 +99,88 @@ fun LiraProfileScreen(
                 }
             )
         }
+    }
+
+    // Descargar y mostrar la fotografía guardada.
+    LaunchedEffect(photoUrl) {
+        val imageUrl = photoUrl
+
+        if (imageUrl.isNullOrBlank()) {
+            photoBitmap = null
+        } else {
+            Thread {
+                try {
+                    val bitmap = URL(imageUrl).openStream().use {
+                        BitmapFactory.decodeStream(it)
+                    }
+
+                    val imageBitmap = bitmap?.asImageBitmap()
+
+                    profileImageHandler.post {
+                        photoBitmap = imageBitmap
+                    }
+                } catch (_: Exception) {
+                    profileImageHandler.post {
+                        photoBitmap = null
+                    }
+                }
+            }.start()
+        }
+    }
+
+    // Seleccionar, leer y subir una fotografía.
+    fun uploadSelectedPhoto(uri: Uri) {
+        if (isUploadingPhoto) return
+
+        isUploadingPhoto = true
+        errorMessage = ""
+        successMessage = ""
+
+        Thread {
+            try {
+                val contentType = context.contentResolver
+                    .getType(uri)
+                    ?.substringBefore(';')
+                    ?.trim()
+                    ?.lowercase()
+                    ?: throw IllegalArgumentException(
+                        "No se pudo identificar el formato de la imagen."
+                    )
+
+                val imageBytes = context.contentResolver
+                    .openInputStream(uri)
+                    ?.use { it.readBytes() }
+                    ?: throw IllegalArgumentException(
+                        "No se pudo leer la imagen seleccionada."
+                    )
+
+                LiraAccountsApi.uploadProfilePhoto(
+                    imageBytes = imageBytes,
+                    contentType = contentType
+                ) { result ->
+                    isUploadingPhoto = false
+
+                    result.fold(
+                        onSuccess = { uploadedUrl ->
+                            photoUrl = uploadedUrl
+                            successMessage =
+                                "Tu fotografía de perfil se actualizó."
+                            errorMessage = ""
+                        },
+                        onFailure = { error ->
+                            errorMessage = error.localizedMessage
+                                ?: "No se pudo subir la fotografía."
+                        }
+                    )
+                }
+            } catch (error: Exception) {
+                profileImageHandler.post {
+                    isUploadingPhoto = false
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo procesar la imagen."
+                }
+            }
+        }.start()
     }
 
     val initial = displayName
@@ -100,15 +205,14 @@ fun LiraProfileScreen(
 
         Spacer(modifier = Modifier.height(30.dp))
 
+        // Fotografía o inicial de respaldo.
         Box(
-            modifier = Modifier
-                .height(104.dp)
-                .fillMaxWidth(),
+            modifier = Modifier.size(104.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .height(94.dp)
+                    .size(100.dp)
                     .background(
                         color = ProfileSurface,
                         shape = CircleShape
@@ -116,23 +220,53 @@ fun LiraProfileScreen(
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            color = Color(0xFF30333A),
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = initial,
-                        color = ProfileWhite,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold
+                if (photoBitmap != null) {
+                    Image(
+                        bitmap = photoBitmap!!,
+                        contentDescription = "Fotografía de perfil",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                color = Color(0xFF30333A),
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initial,
+                            color = ProfileWhite,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        LiraProfileImagePicker(
+            onImageSelected = { uri ->
+                uploadSelectedPhoto(uri)
+            },
+            enabled = !isLoading && !isUploadingPhoto
+        )
+
+        if (isUploadingPhoto) {
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Subiendo fotografía...",
+                color = ProfileMuted,
+                fontSize = 13.sp
+            )
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -154,7 +288,7 @@ fun LiraProfileScreen(
             Spacer(modifier = Modifier.height(5.dp))
 
             Text(
-                text = "@$liraId",
+                text = if (liraId.startsWith("@")) liraId else "@$liraId",
                 color = ProfileMuted,
                 fontSize = 14.sp
             )
