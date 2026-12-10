@@ -12,11 +12,12 @@ const {
 
 const { readConfig } = require('./config');
 
+let firebaseApp = null;
 let firebaseAuth = null;
 
-function getFirebaseAuth() {
-  if (firebaseAuth) {
-    return firebaseAuth;
+function getFirebaseApp() {
+  if (firebaseApp) {
+    return firebaseApp;
   }
 
   const config = readConfig().security.firebase;
@@ -34,7 +35,7 @@ function getFirebaseAuth() {
     throw error;
   }
 
-  const app = getApps().length
+  firebaseApp = getApps().length
     ? getApps()[0]
     : initializeApp({
         credential: cert({
@@ -44,7 +45,15 @@ function getFirebaseAuth() {
         })
       });
 
-  firebaseAuth = getAuth(app);
+  return firebaseApp;
+}
+
+function getFirebaseAuth() {
+  if (firebaseAuth) {
+    return firebaseAuth;
+  }
+
+  firebaseAuth = getAuth(getFirebaseApp());
 
   return firebaseAuth;
 }
@@ -128,5 +137,7 @@ async function requireAuth(req, res, next) {
 }
 
 module.exports = {
+  getFirebaseApp,
+  getFirebaseAuth,
   requireAuth
 };
