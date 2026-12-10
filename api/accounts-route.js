@@ -1,0 +1,282 @@
+'use strict';
+
+const express = require('express');
+
+const {
+  getFirestore,
+  FieldValue
+} = require('firebase-admin/firestore');
+
+const {
+  getFirebaseApp,
+  requireAuth
+} = require('./auth');
+
+const router = express.Router();
+
+router.use(requireAuth);
+
+let database = null;
+
+function getDatabase() {
+  if (!database) {
+    database = getFirestore(getFirebaseApp());
+  }
+
+  return database;
+}
+
+// Normalizar identificadores LIRA.
+function normalizeLiraId(value) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const normalized = value
+    .trim()
+    .replace(/^@/, '')
+    .toLowerCase();
+
+  if (!/^[a-z0-9_]{3,20}$/.test(normalized)) {
+    return null;
+  }
+
+  return normalized;
+}
+
+// Validar el nombre visible.
+function normalizeDisplayName(value) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const name = value.trim();
+
+  if (name.length < 2 || name.length > 40) {
+    return null;
+  }
+
+  return name;
+}
+
+// Registrar el identificador único de una cuenta.
+router.post('/accounts/profile', async (req, res) => {
+  const body = req.body;
+
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'Los datos del perfil no son válidos.'
+    });
+  }
+
+  const normalizedLiraId = normalizeLiraId(body.liraId);
+  const displayName = normalizeDisplayName(body.displayName);
+
+  if (!normalizedLiraId) {
+    return res.status(400).json({
+      success: false,
+      error: 'El identificador LIRA debe tener entre 3 y 20 caracteres y utilizar solo letras, números o guion bajo.'
+    });
+  }
+
+  if (!displayName) {
+    return res.status(400).json({
+      success: false,
+      error: 'El nombre visible debe tener entre 2 y 40 caracteres.'
+    });
+  }
+
+  const uid = req.user.uid;
+  const liraId = `@${normalizedLiraId}`;
+
+  try {
+    const db = getDatabase();
+
+    const profileRef = db
+      .collection('users')
+      .doc(uid);
+
+    const identifierRef = db
+      .collection('liraIds')
+      .doc(normalizedLiraId);
+
+    const result = await db.runTransaction(async transaction => {
+      const profileSnapshot = await transaction.get(profileRef);
+      const identifierSnapshot = await transaction.get(identifierRef);
+
+      const existingProfile = profileSnapshot.exists
+        ? profileSnapshot.data()
+        : {};
+
+      const existingIdentifier = identifierSnapshot.exists
+        ? identifierSnapshot.data()
+        : null;
+
+      // No permitir que otra cuenta utilice el identificador.
+      if (
+        existingIdentifier &&
+        existingIdentifier.uid !== uid
+      ) {
+        const error = new Error(
+          'Ese identificador LIRA ya está ocupado.'
+        );
+
+        error.statusCode = 409;
+        throw error;
+      }
+
+      // Evitar que una cuenta cambie su identificador
+      // mediante una segunda reserva.
+      const previousId = normalizeLiraId(
+        existingProfile.liraId ||
+        existingProfile.normalizedLiraId ||
+        ''
+      );
+
+      if (
+        previousId &&
+        previousId !== normalizedLiraId
+      ) {
+        const error = new Error(
+          'Esta cuenta ya tiene un identificador LIRA asignado.'
+        );
+
+        error.statusCode = 409;
+        throw error;
+      }
+
+      transaction.set(identifierRef, {
+        uid,
+        liraId,
+        normalizedLiraId,
+        createdAt: existingIdentifier
+          ? existingIdentifier.createdAt || FieldValue.serverTimestamp()
+          : FieldValue.serverTimestamp()
+      });
+
+      transaction.set(profileRef, {
+        uid,
+        displayName,
+        email: req.user.email || existingProfile.email || '',
+        liraId,
+        normalizedLiraId,
+        updatedAt: FieldValue.serverTimestamp()
+      }, {
+        merge: true
+      });
+
+      return {
+        liraId,
+        displayName
+      };
+    });
+
+    return res.status(201).json({
+      success: true,
+      result
+    });
+
+  } catch (error) {
+    if (error.statusCode === 409) {
+      return res.status(409).json({
+        success: false,
+        error: error.message
+      });
+    }
+
+    console.error('[ACCOUNT_PROFILE_ERROR]', {
+      code: error.code || 'ACCOUNT_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudo registrar el perfil de LIRA.'
+    });
+  }
+});
+
+// Buscar una cuenta mediante su identificador exacto.
+router.get('/accounts/search', async (req, res) => {
+  const normalizedLiraId = normalizeLiraId(req.query.liraId);
+
+  if (!normalizedLiraId) {
+    return res.status(400).json({
+      success: false,
+      error: 'Debes indicar un identificador LIRA válido.'
+    });
+  }
+
+  try {
+    const db = getDatabase();
+
+    const identifierSnapshot = await db
+      .collection('liraIds')
+      .doc(normalizedLiraId)
+      .get();
+
+    if (!identifierSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró ninguna cuenta con ese identificador LIRA.'
+      });
+    }
+
+    const identifier = identifierSnapshot.data();
+
+    if (
+      !identifier ||
+      typeof identifier.uid !== 'string' ||
+      !identifier.uid
+    ) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró ninguna cuenta con ese identificador LIRA.'
+      });
+    }
+
+    const profileSnapshot = await db
+      .collection('users')
+      .doc(identifier.uid)
+      .get();
+
+    if (!profileSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró ninguna cuenta con ese identificador LIRA.'
+      });
+    }
+
+    const profile = profileSnapshot.data();
+
+    // Solo devolver información necesaria para identificar
+    // la cuenta y permitir posteriormente una invitación.
+    return res.json({
+      success: true,
+      result: {
+        uid: identifier.uid,
+        liraId: profile.liraId || `@${normalizedLiraId}`,
+        displayName: profile.displayName || '',
+        photoUrl: profile.photoUrl || null
+      }
+    });
+
+  } catch (error) {
+    console.error('[ACCOUNT_SEARCH_ERROR]', {
+      code: error.code || 'ACCOUNT_SEARCH_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudo completar la búsqueda de cuentas.'
+    });
+  }
+});
+
+module.exports = router;
