@@ -25,11 +25,18 @@ data class LiraRemoteMember(
     val joinedAt: String
 )
 
+data class LiraRemoteJoinRequestProfile(
+    val displayName: String,
+    val liraId: String,
+    val photoUrl: String?
+)
+
 data class LiraRemoteJoinRequest(
     val id: String,
     val userId: String,
     val status: String,
-    val createdAt: String
+    val createdAt: String,
+    val profile: LiraRemoteJoinRequestProfile
 )
 
 data class LiraRemoteInvitation(
@@ -94,12 +101,32 @@ object LiraGroupsModels {
 
                 if (id.isBlank() || userId.isBlank()) continue
 
+                val profileJson = item.optJSONObject("profile")
+
+                val photoUrl = profileJson
+                    ?.takeIf { it.has("photoUrl") && !it.isNull("photoUrl") }
+                    ?.optString("photoUrl")
+                    ?.takeIf { it.isNotBlank() }
+
+                val profile = LiraRemoteJoinRequestProfile(
+                    displayName = profileJson
+                        ?.optString("displayName")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "",
+                    liraId = profileJson
+                        ?.optString("liraId")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "",
+                    photoUrl = photoUrl
+                )
+
                 add(
                     LiraRemoteJoinRequest(
                         id = id,
                         userId = userId,
                         status = item.optString("status"),
-                        createdAt = item.optString("createdAt")
+                        createdAt = item.optString("createdAt"),
+                        profile = profile
                     )
                 )
             }
