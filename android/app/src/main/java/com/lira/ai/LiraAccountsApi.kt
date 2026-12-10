@@ -16,6 +16,13 @@ data class LiraAccountProfile(
     val displayName: String
 )
 
+data class LiraAccountProfileLookup(
+    val exists: Boolean,
+    val profile: LiraAccountProfile?,
+    val email: String?,
+    val photoUrl: String?
+)
+
 data class LiraAccountSearchResult(
     val uid: String,
     val liraId: String,
@@ -30,6 +37,94 @@ object LiraAccountsApi {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Consultar el perfil de la cuenta autenticada.
+    fun getProfile(
+        callback: (Result<LiraAccountProfileLookup>) -> Unit
+    ) {
+        request(
+            method = "GET",
+            path = "/api/accounts/profile"
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val data = json.getJSONObject("result")
+                        val exists = data.optBoolean("exists", false)
+
+                        if (!exists) {
+                            callback(
+                                Result.success(
+                                    LiraAccountProfileLookup(
+                                        exists = false,
+                                        profile = null,
+                                        email = null,
+                                        photoUrl = null
+                                    )
+                                )
+                            )
+                            return@fold
+                        }
+
+                        val profileData = data.getJSONObject("profile")
+
+                        val profile = LiraAccountProfile(
+                            liraId = profileData.getString("liraId"),
+                            displayName = profileData.optString(
+                                "displayName",
+                                ""
+                            )
+                        )
+
+                        val emailValue = profileData.opt("email")
+                        val photoValue = profileData.opt("photoUrl")
+
+                        val email = if (
+                            emailValue == null ||
+                            emailValue == JSONObject.NULL
+                        ) {
+                            null
+                        } else {
+                            emailValue.toString()
+                        }
+
+                        val photoUrl = if (
+                            photoValue == null ||
+                            photoValue == JSONObject.NULL
+                        ) {
+                            null
+                        } else {
+                            photoValue.toString()
+                        }
+
+                        callback(
+                            Result.success(
+                                LiraAccountProfileLookup(
+                                    exists = true,
+                                    profile = profile,
+                                    email = email,
+                                    photoUrl = photoUrl
+                                )
+                            )
+                        )
+
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "La respuesta del perfil no es válida.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
 
     // Registrar el identificador y el nombre visible.
     fun saveProfile(
