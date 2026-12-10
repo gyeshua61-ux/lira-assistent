@@ -223,7 +223,7 @@ fun LIRAApp() {
                     onBack = { currentScreen = "home" }
                 )
 
-                "profile" -> ProfileScreen(
+                "profile" -> LiraProfileScreen(
                     email = currentUser?.email ?: "Cuenta LIRA",
                     onLogout = {
                         auth.signOut()
@@ -1227,4 +1227,3 @@ fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedPlaceholderColor = LiraMuted,
     unfocusedPlaceholderColor = LiraMuted
 )
-
