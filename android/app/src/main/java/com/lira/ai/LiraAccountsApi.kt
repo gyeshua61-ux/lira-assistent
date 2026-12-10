@@ -1,0 +1,324 @@
+package com.lira.ai
+
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.Executors
+
+data class LiraAccountProfile(
+    val liraId: String,
+    val displayName: String
+)
+
+data class LiraAccountSearchResult(
+    val uid: String,
+    val liraId: String,
+    val displayName: String,
+    val photoUrl: String?
+)
+
+object LiraAccountsApi {
+
+    private const val BASE_URL =
+        "https://lira-assistent-production-c3bb890d.up.railway.app"
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Registrar el identificador y el nombre visible.
+    fun saveProfile(
+        liraId: String,
+        displayName: String,
+        callback: (Result<LiraAccountProfile>) -> Unit
+    ) {
+        val cleanLiraId = liraId.trim()
+        val cleanDisplayName = displayName.trim()
+
+        if (!isValidLiraId(cleanLiraId)) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El identificador debe tener entre 3 y 20 caracteres. Usa letras, números o guion bajo."
+                    )
+                )
+            )
+            return
+        }
+
+        if (cleanDisplayName.length !in 2..40) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El nombre debe tener entre 2 y 40 caracteres."
+                    )
+                )
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("liraId", cleanLiraId)
+            put("displayName", cleanDisplayName)
+        }
+
+        request(
+            method = "POST",
+            path = "/api/accounts/profile",
+            body = body
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val data = json.getJSONObject("result")
+
+                        callback(
+                            Result.success(
+                                LiraAccountProfile(
+                                    liraId = data.getString("liraId"),
+                                    displayName = data.getString("displayName")
+                                )
+                            )
+                        )
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "La respuesta del perfil no es válida.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
+
+    // Buscar una cuenta mediante su identificador exacto.
+    fun searchAccount(
+        liraId: String,
+        callback: (Result<LiraAccountSearchResult>) -> Unit
+    ) {
+        val cleanLiraId = liraId.trim()
+
+        if (!isValidLiraId(cleanLiraId)) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "Escribe un identificador LIRA válido."
+                    )
+                )
+            )
+            return
+        }
+
+        val encodedId = URLEncoder.encode(
+            cleanLiraId.removePrefix("@"),
+            "UTF-8"
+        )
+
+        request(
+            method = "GET",
+            path = "/api/accounts/search?liraId=$encodedId"
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val data = json.getJSONObject("result")
+
+                        val photoValue = data.opt("photoUrl")
+
+                        val photoUrl = if (
+                            photoValue == null ||
+                            photoValue == JSONObject.NULL
+                        ) {
+                            null
+                        } else {
+                            photoValue.toString()
+                        }
+
+                        val account = LiraAccountSearchResult(
+                            uid = data.getString("uid"),
+                            liraId = data.getString("liraId"),
+                            displayName = data.optString(
+                                "displayName",
+                                ""
+                            ),
+                            photoUrl = photoUrl
+                        )
+
+                        callback(Result.success(account))
+
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "Los datos de la cuenta no son válidos.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
+
+    // Validar formato del identificador.
+    private fun isValidLiraId(value: String): Boolean {
+        val normalized = value
+            .trim()
+            .removePrefix("@")
+            .lowercase()
+
+        return Regex("^[a-z0-9_]{3,20}$")
+            .matches(normalized)
+    }
+
+    // Ejecutar una petición autenticada.
+    private fun request(
+        method: String,
+        path: String,
+        body: JSONObject? = null,
+        callback: (Result<JSONObject>) -> Unit
+    ) {
+        FirebaseTokenProvider.getToken { tokenResult ->
+
+            val token = tokenResult.getOrElse { error ->
+                callback(Result.failure(error))
+                return@getToken
+            }
+
+            executor.execute {
+                try {
+                    val response = executeRequest(
+                        method = method,
+                        path = path,
+                        body = body,
+                        token = token
+                    )
+
+                    mainHandler.post {
+                        callback(Result.success(response))
+                    }
+
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        callback(Result.failure(error))
+                    }
+                }
+            }
+        }
+    }
+
+    // Comunicación HTTPS con Railway.
+    private fun executeRequest(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        token: String
+    ): JSONObject {
+
+        val connection = (
+            URL("$BASE_URL$path").openConnection()
+                as HttpURLConnection
+            )
+
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 20000
+            connection.readTimeout = 30000
+
+            connection.setRequestProperty(
+                "Accept",
+                "application/json"
+            )
+
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $token"
+            )
+
+            if (body != null) {
+                connection.doOutput = true
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "application/json; charset=utf-8"
+                )
+
+                OutputStreamWriter(
+                    connection.outputStream,
+                    Charsets.UTF_8
+                ).use { writer ->
+                    writer.write(body.toString())
+                    writer.flush()
+                }
+            }
+
+            val statusCode = connection.responseCode
+
+            val stream = if (statusCode in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+
+            val responseText = stream?.use {
+                BufferedReader(
+                    InputStreamReader(
+                        it,
+                        Charsets.UTF_8
+                    )
+                ).use { reader ->
+                    reader.readText()
+                }
+            } ?: ""
+
+            val responseJson = try {
+                JSONObject(responseText)
+            } catch (error: Exception) {
+                throw Exception(
+                    "El servidor devolvió una respuesta no válida."
+                )
+            }
+
+            if (statusCode !in 200..299) {
+                val message = responseJson.optString(
+                    "error",
+                    "No se pudo completar la operación."
+                )
+
+                throw Exception(
+                    "Error HTTP $statusCode: $message"
+                )
+            }
+
+            if (!responseJson.optBoolean("success", false)) {
+                throw Exception(
+                    responseJson.optString(
+                        "error",
+                        "No se pudo completar la operación."
+                    )
+                )
+            }
+
+            return responseJson
+
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
