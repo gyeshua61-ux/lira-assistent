@@ -12,6 +12,7 @@ const adminRoute = require('./api/admin-route');
 const githubConnectRoute = require('./api/github-connect-route');
 const groupsRoute = require('./api/groups-route');
 const accountsRoute = require('./api/accounts-route');
+const privateChatRoute = require('./api/private-chat-route');
 
 const {
   createLearningSystem
@@ -70,8 +71,11 @@ app.get('/health', (req, res) => {
   });
 });
 
-// API del chat.
+// API del asistente LIRA.
 app.use('/api', chatRoute);
+
+// API de conversaciones privadas.
+app.use('/api', privateChatRoute);
 
 // Conexión individual de GitHub.
 app.use('/api', githubConnectRoute);
