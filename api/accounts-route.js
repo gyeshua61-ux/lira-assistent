@@ -13,6 +13,10 @@ const {
   requireAuth
 } = require('./auth');
 
+const {
+  uploadProfileImage
+} = require('./cloudinary-service');
+
 const router = express.Router();
 
 router.use(requireAuth);
@@ -124,6 +128,96 @@ router.get('/accounts/profile', async (req, res) => {
     });
   }
 });
+
+// Subir y guardar la foto de perfil.
+router.put(
+  '/accounts/profile/photo',
+  express.raw({
+    type: [
+      'image/jpeg',
+      'image/png',
+      'image/webp'
+    ],
+    limit: '5mb'
+  }),
+  async (req, res) => {
+    const contentType = String(
+      req.headers['content-type'] || ''
+    )
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp'
+    ];
+
+    if (!allowedTypes.includes(contentType)) {
+      return res.status(415).json({
+        success: false,
+        error: 'Solo se permiten imágenes JPG, PNG o WEBP.'
+      });
+    }
+
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No se recibió ninguna imagen válida.'
+      });
+    }
+
+    try {
+      const uploaded = await uploadProfileImage({
+        buffer: req.body,
+        contentType,
+        uid: req.user.uid
+      });
+
+      const db = getDatabase();
+
+      await db
+        .collection('users')
+        .doc(req.user.uid)
+        .set({
+          uid: req.user.uid,
+          photoUrl: uploaded.photoUrl,
+          photoPublicId: uploaded.publicId,
+          updatedAt: FieldValue.serverTimestamp()
+        }, {
+          merge: true
+        });
+
+      return res.json({
+        success: true,
+        result: {
+          photoUrl: uploaded.photoUrl
+        }
+      });
+
+    } catch (error) {
+      console.error('[ACCOUNT_PROFILE_PHOTO_ERROR]', {
+        code: error.code || 'ACCOUNT_PROFILE_PHOTO_ERROR',
+        message: error.message
+      });
+
+      const statusCode = [
+        413,
+        415,
+        503
+      ].includes(error.statusCode)
+        ? error.statusCode
+        : 500;
+
+      return res.status(statusCode).json({
+        success: false,
+        error: error.message ||
+          'No se pudo actualizar la foto de perfil.'
+      });
+    }
+  }
+);
 
 // Registrar el identificador único de una cuenta.
 router.post('/accounts/profile', async (req, res) => {
