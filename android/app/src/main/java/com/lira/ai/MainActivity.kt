@@ -42,7 +42,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
 
 private val LiraBackground = Color(0xFF08090B)
 private val LiraWhite = Color(0xFFF0F1F3)
@@ -80,8 +79,7 @@ fun LIRAApp() {
                 if (
                     currentScreen == "splash" ||
                     currentScreen == "welcome" ||
-                    currentScreen == "login" ||
-                    currentScreen == "register"
+                    currentScreen == "login"
                 ) {
                     currentScreen = "home"
                 }
@@ -132,7 +130,12 @@ fun LIRAApp() {
                 "register" -> AuthScreen(
                     auth = auth,
                     isRegister = true,
-                    onBack = { currentScreen = "welcome" },
+                    onBack = {
+                        if (auth.currentUser != null) {
+                            auth.signOut()
+                        }
+                        currentScreen = "welcome"
+                    },
                     onAuthSuccess = { currentScreen = "home" }
                 )
 
@@ -306,13 +309,56 @@ fun AuthScreen(
     onBack: () -> Unit,
     onAuthSuccess: () -> Unit
 ) {
+    var displayName by remember { mutableStateOf("") }
+    var liraId by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+
     var isLoading by remember { mutableStateOf(false) }
+    var accountCreated by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
 
     val title = if (isRegister) "Crear cuenta" else "Iniciar sesión"
-    val buttonText = if (isRegister) "Crear mi cuenta" else "Entrar a LIRA"
+
+    val buttonText = when {
+        isLoading -> "Un momento..."
+        accountCreated -> "Reintentar registro"
+        isRegister -> "Crear mi cuenta"
+        else -> "Entrar a LIRA"
+    }
+
+    fun saveLiraProfile() {
+        val user = auth.currentUser
+
+        if (user == null) {
+            isLoading = false
+            errorMessage = "No se encontró la sesión de Firebase."
+            return
+        }
+
+        isLoading = true
+        errorMessage = ""
+
+        LiraAccountsApi.saveProfile(
+            liraId = liraId.trim(),
+            displayName = displayName.trim()
+        ) { result ->
+
+            isLoading = false
+
+            result.fold(
+                onSuccess = {
+                    accountCreated = false
+                    onAuthSuccess()
+                },
+                onFailure = { error ->
+                    accountCreated = true
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo guardar tu perfil. Puedes intentarlo nuevamente."
+                }
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -340,6 +386,51 @@ fun AuthScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        if (isRegister) {
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = {
+                    displayName = it
+                    errorMessage = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nombre visible") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = authFieldColors(),
+                enabled = !isLoading && !accountCreated
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = liraId,
+                onValueChange = {
+                    liraId = it
+                        .replace(" ", "")
+                        .lowercase()
+                    errorMessage = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Identificador LIRA") },
+                placeholder = { Text("@usuario123") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = authFieldColors(),
+                enabled = !isLoading && !accountCreated
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Usa de 3 a 20 caracteres: letras, números o guion bajo.",
+                color = LiraMuted,
+                fontSize = 11.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
         OutlinedTextField(
             value = email,
             onValueChange = {
@@ -350,7 +441,8 @@ fun AuthScreen(
             label = { Text("Correo electrónico") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            colors = authFieldColors()
+            colors = authFieldColors(),
+            enabled = !isLoading && !accountCreated
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -366,7 +458,8 @@ fun AuthScreen(
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             shape = RoundedCornerShape(12.dp),
-            colors = authFieldColors()
+            colors = authFieldColors(),
+            enabled = !isLoading && !accountCreated
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -383,9 +476,28 @@ fun AuthScreen(
 
         Button(
             onClick = {
+                if (accountCreated) {
+                    saveLiraProfile()
+                    return@Button
+                }
+
                 val cleanEmail = email.trim()
+                val cleanName = displayName.trim()
+                val cleanLiraId = liraId.trim().removePrefix("@")
 
                 when {
+                    isRegister && cleanName.length !in 2..40 -> {
+                        errorMessage =
+                            "El nombre debe tener entre 2 y 40 caracteres."
+                    }
+
+                    isRegister &&
+                        !Regex("^[a-zA-Z0-9_]{3,20}$")
+                            .matches(cleanLiraId) -> {
+                        errorMessage =
+                            "El identificador debe tener entre 3 y 20 caracteres. Usa letras, números o guion bajo."
+                    }
+
                     cleanEmail.isBlank() -> {
                         errorMessage = "Escribe tu correo electrónico."
                     }
@@ -421,14 +533,19 @@ fun AuthScreen(
                         }
 
                         task.addOnCompleteListener { result ->
-                            isLoading = false
-
-                            if (result.isSuccessful) {
-                                onAuthSuccess()
-                            } else {
+                            if (!result.isSuccessful) {
+                                isLoading = false
                                 errorMessage =
                                     result.exception?.localizedMessage
                                         ?: "No se pudo completar la autenticación."
+                                return@addOnCompleteListener
+                            }
+
+                            if (isRegister) {
+                                saveLiraProfile()
+                            } else {
+                                isLoading = false
+                                onAuthSuccess()
                             }
                         }
                     }
@@ -444,13 +561,7 @@ fun AuthScreen(
                 contentColor = Color.Black
             )
         ) {
-            Text(
-                text = if (isLoading) {
-                    "Un momento..."
-                } else {
-                    buttonText
-                }
-            )
+            Text(text = buttonText)
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -471,7 +582,7 @@ fun AuthScreen(
 
         Text(
             text = if (isRegister) {
-                "Tu cuenta se creará de forma segura con Firebase."
+                "Tu cuenta se creará con Firebase y tu identificador se registrará en LIRA."
             } else {
                 "Inicia sesión para entrar a tu espacio LIRA."
             },
@@ -480,7 +591,6 @@ fun AuthScreen(
         )
     }
 }
-
 @Composable
 fun ProfileScreen(
     email: String,
@@ -548,6 +658,7 @@ fun ProfileScreen(
         }
     }
 }
+
 @Composable
 fun PlaceholderScreen(
     title: String,
