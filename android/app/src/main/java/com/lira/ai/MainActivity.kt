@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.os.Bundle
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +50,8 @@ import com.google.firebase.auth.FirebaseAuth
 private val LiraBackground = Color(0xFF08090B)
 private val LiraWhite = Color(0xFFF0F1F3)
 private val LiraMuted = Color(0xFFAEB3BC)
+private val LiraBorder = Color(0xFF55585F)
+private val LiraError = Color(0xFFFF7777)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,23 +73,23 @@ fun LIRAApp() {
 
     var currentScreen by remember {
         mutableStateOf(
-            if (auth.currentUser != null) "home" else "splash"
+            if (auth.currentUser != null) {
+                "checkingProfile"
+            } else {
+                "splash"
+            }
         )
+    }
+
+    var profileCheckAttempt by remember {
+        mutableStateOf(0)
     }
 
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             currentUser = firebaseAuth.currentUser
 
-            if (firebaseAuth.currentUser != null) {
-                if (
-                    currentScreen == "splash" ||
-                    currentScreen == "welcome" ||
-                    currentScreen == "login"
-                ) {
-                    currentScreen = "home"
-                }
-            } else {
+            if (firebaseAuth.currentUser == null) {
                 if (
                     currentScreen != "splash" &&
                     currentScreen != "welcome" &&
@@ -92,6 +98,12 @@ fun LIRAApp() {
                 ) {
                     currentScreen = "welcome"
                 }
+            } else if (
+                currentScreen == "splash" ||
+                currentScreen == "welcome" ||
+                currentScreen == "login"
+            ) {
+                currentScreen = "checkingProfile"
             }
         }
 
@@ -112,7 +124,11 @@ fun LIRAApp() {
             when (currentScreen) {
                 "splash" -> SplashScreen {
                     currentScreen =
-                        if (currentUser != null) "home" else "welcome"
+                        if (currentUser != null) {
+                            "checkingProfile"
+                        } else {
+                            "welcome"
+                        }
                 }
 
                 "welcome" -> WelcomeScreen(
@@ -124,7 +140,9 @@ fun LIRAApp() {
                     auth = auth,
                     isRegister = false,
                     onBack = { currentScreen = "welcome" },
-                    onAuthSuccess = { currentScreen = "home" }
+                    onAuthSuccess = {
+                        currentScreen = "checkingProfile"
+                    }
                 )
 
                 "register" -> AuthScreen(
@@ -136,7 +154,44 @@ fun LIRAApp() {
                         }
                         currentScreen = "welcome"
                     },
-                    onAuthSuccess = { currentScreen = "home" }
+                    onAuthSuccess = {
+                        currentScreen = "checkingProfile"
+                    }
+                )
+
+                "checkingProfile" -> ProfileCheckScreen(
+                    attempt = profileCheckAttempt,
+                    onProfileFound = {
+                        currentScreen = "home"
+                    },
+                    onProfileMissing = {
+                        currentScreen = "completeProfile"
+                    },
+                    onError = {
+                        currentScreen = "profileCheckError"
+                    }
+                )
+
+                "profileCheckError" -> ProfileCheckErrorScreen(
+                    onRetry = {
+                        profileCheckAttempt++
+                        currentScreen = "checkingProfile"
+                    },
+                    onLogout = {
+                        auth.signOut()
+                        currentScreen = "welcome"
+                    }
+                )
+
+                "completeProfile" -> CompleteProfileScreen(
+                    email = currentUser?.email ?: "",
+                    onProfileSaved = {
+                        currentScreen = "home"
+                    },
+                    onLogout = {
+                        auth.signOut()
+                        currentScreen = "welcome"
+                    }
                 )
 
                 "home" -> HomeScreen(
@@ -188,7 +243,11 @@ fun LIRAApp() {
 
                 else -> {
                     currentScreen =
-                        if (currentUser != null) "home" else "welcome"
+                        if (currentUser != null) {
+                            "checkingProfile"
+                        } else {
+                            "welcome"
+                        }
                 }
             }
         }
@@ -239,6 +298,8 @@ fun WelcomeScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        Spacer(modifier = Modifier.height(110.dp))
+
         Text(
             text = "LIRA",
             color = LiraWhite,
@@ -302,6 +363,295 @@ fun WelcomeScreen(
         )
     }
 }
+
+@Composable
+fun ProfileCheckScreen(
+    attempt: Int,
+    onProfileFound: () -> Unit,
+    onProfileMissing: () -> Unit,
+    onError: () -> Unit
+) {
+    LaunchedEffect(attempt) {
+        LiraAccountsApi.getProfile { result ->
+            result.fold(
+                onSuccess = { lookup ->
+                    if (
+                        lookup.exists &&
+                        lookup.profile != null &&
+                        lookup.profile.displayName.isNotBlank()
+                    ) {
+                        onProfileFound()
+                    } else {
+                        onProfileMissing()
+                    }
+                },
+                onFailure = {
+                    onError()
+                }
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiraBackground),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "LIRA",
+                color = LiraWhite,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 5.sp
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = "Comprobando tu cuenta...",
+                color = LiraMuted,
+                fontSize = 14.sp
+            )
+        }
+    }
+}
+
+@Composable
+fun ProfileCheckErrorScreen(
+    onRetry: () -> Unit,
+    onLogout: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiraBackground)
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "No pudimos verificar tu perfil",
+            color = LiraWhite,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "Comprueba tu conexión e inténtalo nuevamente. Tu sesión sigue protegida.",
+            color = LiraMuted,
+            fontSize = 14.sp
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        Button(
+            onClick = onRetry,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LiraWhite,
+                contentColor = Color.Black
+            )
+        ) {
+            Text("Reintentar")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedButton(
+            onClick = onLogout,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = LiraWhite
+            )
+        ) {
+            Text("Cerrar sesión")
+        }
+    }
+}
+
+@Composable
+fun CompleteProfileScreen(
+    email: String,
+    onProfileSaved: () -> Unit,
+    onLogout: () -> Unit
+) {
+    var displayName by remember { mutableStateOf("") }
+    var liraId by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiraBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(modifier = Modifier.height(70.dp))
+
+        Text(
+            text = "Completa tu perfil",
+            color = LiraWhite,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = "Tu cuenta ya existe. Solo falta registrar tus datos de LIRA.",
+            color = LiraMuted,
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        Text(
+            text = email,
+            color = LiraMuted,
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        OutlinedTextField(
+            value = displayName,
+            onValueChange = {
+                displayName = it
+                errorMessage = ""
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Nombre visible") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = authFieldColors(),
+            enabled = !isLoading
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        OutlinedTextField(
+            value = liraId,
+            onValueChange = {
+                liraId = it
+                    .replace(" ", "")
+                    .lowercase()
+                errorMessage = ""
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Identificador LIRA") },
+            placeholder = { Text("@usuario123") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = authFieldColors(),
+            enabled = !isLoading
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Usa de 3 a 20 caracteres: letras, números o guion bajo.",
+            color = LiraMuted,
+            fontSize = 11.sp
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        if (errorMessage.isNotBlank()) {
+            Text(
+                text = errorMessage,
+                color = LiraError,
+                fontSize = 13.sp
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        Button(
+            onClick = {
+                val cleanName = displayName.trim()
+                val cleanId = liraId.trim().removePrefix("@")
+
+                when {
+                    cleanName.length !in 2..40 -> {
+                        errorMessage =
+                            "El nombre debe tener entre 2 y 40 caracteres."
+                    }
+
+                    !Regex("^[a-zA-Z0-9_]{3,20}$").matches(cleanId) -> {
+                        errorMessage =
+                            "El identificador debe tener entre 3 y 20 caracteres. Usa letras, números o guion bajo."
+                    }
+
+                    else -> {
+                        isLoading = true
+                        errorMessage = ""
+
+                        LiraAccountsApi.saveProfile(
+                            liraId = cleanId,
+                            displayName = cleanName
+                        ) { result ->
+                            isLoading = false
+
+                            result.fold(
+                                onSuccess = {
+                                    onProfileSaved()
+                                },
+                                onFailure = { error ->
+                                    errorMessage =
+                                        error.localizedMessage
+                                            ?: "No se pudo guardar tu perfil."
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            enabled = !isLoading,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LiraWhite,
+                contentColor = Color.Black
+            )
+        ) {
+            Text(
+                if (isLoading) "Guardando..." else "Guardar perfil"
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedButton(
+            onClick = onLogout,
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = LiraWhite
+            )
+        ) {
+            Text("Cerrar sesión")
+        }
+
+        Spacer(modifier = Modifier.height(50.dp))
+    }
+}
+
 @Composable
 fun AuthScreen(
     auth: FirebaseAuth,
@@ -317,6 +667,7 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var accountCreated by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
+    var showPasswordRecovery by remember { mutableStateOf(false) }
 
     val title = if (isRegister) "Crear cuenta" else "Iniciar sesión"
 
@@ -324,7 +675,19 @@ fun AuthScreen(
         isLoading -> "Un momento..."
         accountCreated -> "Reintentar registro"
         isRegister -> "Crear mi cuenta"
-        else -> "Entrar a LIRA"
+        else -> "Iniciar sesión"
+    }
+
+    if (showPasswordRecovery) {
+        PasswordRecoveryScreen(
+            auth = auth,
+            initialEmail = email,
+            onBack = {
+                showPasswordRecovery = false
+                errorMessage = ""
+            }
+        )
+        return
     }
 
     fun saveLiraProfile() {
@@ -343,7 +706,6 @@ fun AuthScreen(
             liraId = liraId.trim(),
             displayName = displayName.trim()
         ) { result ->
-
             isLoading = false
 
             result.fold(
@@ -364,23 +726,19 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(LiraBackground)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "LIRA",
-            color = LiraWhite,
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 5.sp
-        )
+        Spacer(modifier = Modifier.height(78.dp))
 
-        Spacer(modifier = Modifier.height(32.dp))
+        // Espacio reservado para el futuro logo oficial de LIRA.
+        Spacer(modifier = Modifier.height(76.dp))
 
         Text(
             text = title,
             color = LiraWhite,
-            fontSize = 25.sp,
+            fontSize = 26.sp,
             fontWeight = FontWeight.SemiBold
         )
 
@@ -462,12 +820,29 @@ fun AuthScreen(
             enabled = !isLoading && !accountCreated
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        if (!isRegister && !accountCreated) {
+            TextButton(
+                onClick = {
+                    showPasswordRecovery = true
+                    errorMessage = ""
+                },
+                enabled = !isLoading,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text(
+                    text = "¿Olvidaste tu contraseña?",
+                    color = LiraMuted,
+                    fontSize = 13.sp
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         if (errorMessage.isNotBlank()) {
             Text(
                 text = errorMessage,
-                color = Color(0xFFFF7777),
+                color = LiraError,
                 fontSize = 13.sp
             )
 
@@ -561,7 +936,10 @@ fun AuthScreen(
                 contentColor = Color.Black
             )
         ) {
-            Text(text = buttonText)
+            Text(
+                text = buttonText,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -578,7 +956,7 @@ fun AuthScreen(
             Text("Volver")
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
         Text(
             text = if (isRegister) {
@@ -589,8 +967,57 @@ fun AuthScreen(
             color = LiraMuted,
             fontSize = 12.sp
         )
+
+        Spacer(modifier = Modifier.height(50.dp))
     }
 }
+
+@Composable
+fun PasswordRecoveryScreen(
+    auth: FirebaseAuth,
+    initialEmail: String,
+    onBack: () -> Unit
+) {
+    var email by remember { mutableStateOf(initialEmail) }
+    var isLoading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf("") }
+    var emailSent by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiraBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(modifier = Modifier.height(60.dp))
+
+        // Espacio reservado para el futuro logo oficial de LIRA.
+        Spacer(modifier = Modifier.height(76.dp))
+
+        Text(
+            text = "Recuperar contraseña",
+            color = LiraWhite,
+            fontSize = 25.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "Escribe el correo electrónico con el que creaste tu cuenta. Te enviaremos un enlace seguro para crear una contraseña nueva.",
+            color = LiraMuted,
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        OutlinedTextField(
+            value = email,
+        
 @Composable
 fun ProfileScreen(
     email: String,
@@ -705,8 +1132,10 @@ fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = LiraWhite,
     unfocusedTextColor = LiraWhite,
     focusedBorderColor = LiraWhite,
-    unfocusedBorderColor = Color(0xFF555555),
+    unfocusedBorderColor = LiraBorder,
     focusedLabelColor = LiraWhite,
     unfocusedLabelColor = LiraMuted,
-    cursorColor = LiraWhite
+    cursorColor = LiraWhite,
+    focusedPlaceholderColor = LiraMuted,
+    unfocusedPlaceholderColor = LiraMuted
 )
