@@ -1,7 +1,6 @@
 package com.lira.ai
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,15 +21,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,6 +81,18 @@ fun ExploreScreen(
         mutableStateOf<List<LiraRemoteGroup>>(emptyList())
     }
 
+    val joiningGroupIds = remember {
+        mutableStateListOf<String>()
+    }
+
+    val joinStatuses = remember {
+        mutableStateMapOf<String, String>()
+    }
+
+    var joinNotice by remember {
+        mutableStateOf("")
+    }
+
     fun loadPublicGroups() {
         isLoadingGroups = true
         groupsError = ""
@@ -124,6 +135,34 @@ fun ExploreScreen(
                 onFailure = { error ->
                     searchError = error.localizedMessage
                         ?: "No se encontró la cuenta."
+                }
+            )
+        }
+    }
+
+    fun requestGroupJoin(group: LiraRemoteGroup) {
+        if (
+            group.id.isBlank() ||
+            joiningGroupIds.contains(group.id) ||
+            joinStatuses[group.id] == "pending"
+        ) {
+            return
+        }
+
+        joiningGroupIds.add(group.id)
+        joinNotice = ""
+
+        LiraGroupsApi.requestJoin(group.id) { result ->
+            joiningGroupIds.remove(group.id)
+
+            result.fold(
+                onSuccess = {
+                    joinStatuses[group.id] = "pending"
+                    joinNotice = "Solicitud enviada a ${group.name}."
+                },
+                onFailure = { error ->
+                    joinNotice = error.localizedMessage
+                        ?: "No se pudo solicitar el ingreso."
                 }
             )
         }
@@ -372,11 +411,35 @@ fun ExploreScreen(
                 }
             }
 
+            if (joinNotice.isNotBlank()) {
+                item {
+                    Text(
+                        text = joinNotice,
+                        color = ExploreMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                ExploreSurface,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .padding(12.dp)
+                    )
+                }
+            }
+
             items(
                 items = publicGroups,
                 key = { it.id }
             ) { group ->
-                PublicGroupCard(group = group)
+                PublicGroupCard(
+                    group = group,
+                    isJoining = joiningGroupIds.contains(group.id),
+                    isPending = joinStatuses[group.id] == "pending",
+                    onJoin = {
+                        requestGroupJoin(group)
+                    }
+                )
             }
 
             item {
@@ -385,7 +448,6 @@ fun ExploreScreen(
         }
     }
 }
-
 @Composable
 private fun ExploreSectionTitle(
     title: String,
@@ -473,7 +535,10 @@ private fun AccountResultCard(
 
 @Composable
 private fun PublicGroupCard(
-    group: LiraRemoteGroup
+    group: LiraRemoteGroup,
+    isJoining: Boolean,
+    isPending: Boolean,
+    onJoin: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -532,6 +597,52 @@ private fun PublicGroupCard(
                 color = ExploreMuted,
                 fontSize = 11.sp
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            when {
+                isPending -> {
+                    Text(
+                        text = "Solicitud enviada",
+                        color = ExploreMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                isJoining -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            color = ExploreWhite,
+                            strokeWidth = 2.dp
+                        )
+
+                        Spacer(modifier = Modifier.width(7.dp))
+
+                        Text(
+                            text = "Enviando solicitud...",
+                            color = ExploreMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                else -> {
+                    TextButton(
+                        onClick = onJoin
+                    ) {
+                        Text(
+                            text = "Solicitar unirse",
+                            color = ExploreWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
     }
 }
