@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.os.Handler
@@ -34,6 +35,15 @@ object LiraAccountsApi {
 
     private const val BASE_URL =
         "https://lira-assistent-production-c3bb890d.up.railway.app"
+
+    private const val MAX_PROFILE_IMAGE_SIZE =
+        5 * 1024 * 1024
+
+    private val allowedImageTypes = setOf(
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    )
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -198,7 +208,79 @@ object LiraAccountsApi {
         }
     }
 
-    // Buscar una cuenta mediante su identificador exacto.
+    // Subir la fotografía de perfil a Railway y Cloudinary.
+    fun uploadProfilePhoto(
+        imageBytes: ByteArray,
+        contentType: String,
+        callback: (Result<String>) -> Unit
+    ) {
+        val cleanContentType = contentType
+            .substringBefore(';')
+            .trim()
+            .lowercase()
+
+        if (imageBytes.isEmpty()) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "La imagen está vacía."
+                    )
+                )
+            )
+            return
+        }
+
+        if (imageBytes.size > MAX_PROFILE_IMAGE_SIZE) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "La imagen no puede superar los 5 MB."
+                    )
+                )
+            )
+            return
+        }
+
+        if (cleanContentType !in allowedImageTypes) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "Solo se permiten imágenes JPG, PNG o WEBP."
+                    )
+                )
+            )
+            return
+        }
+
+        FirebaseTokenProvider.getToken { tokenResult ->
+
+            val token = tokenResult.getOrElse { error ->
+                callback(Result.failure(error))
+                return@getToken
+            }
+
+            executor.execute {
+                try {
+                    val photoUrl = executeUploadProfilePhoto(
+                        imageBytes = imageBytes,
+                        contentType = cleanContentType,
+                        token = token
+                    )
+
+                    mainHandler.post {
+                        callback(Result.success(photoUrl))
+                    }
+
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        callback(Result.failure(error))
+                    }
+                }
+            }
+        }
+    }
+
+// Buscar una cuenta mediante su identificador exacto.
     fun searchAccount(
         liraId: String,
         callback: (Result<LiraAccountSearchResult>) -> Unit
@@ -411,6 +493,112 @@ object LiraAccountsApi {
             }
 
             return responseJson
+
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    // Enviar los bytes de la fotografía como cuerpo de la petición.
+    private fun executeUploadProfilePhoto(
+        imageBytes: ByteArray,
+        contentType: String,
+        token: String
+    ): String {
+
+        val connection = (
+            URL("$BASE_URL/api/accounts/profile/photo")
+                .openConnection() as HttpURLConnection
+            )
+
+        try {
+            connection.requestMethod = "PUT"
+            connection.connectTimeout = 20000
+            connection.readTimeout = 60000
+            connection.doOutput = true
+
+            connection.setRequestProperty(
+                "Accept",
+                "application/json"
+            )
+
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $token"
+            )
+
+            connection.setRequestProperty(
+                "Content-Type",
+                contentType
+            )
+
+            connection.setFixedLengthStreamingMode(
+                imageBytes.size
+            )
+
+            connection.outputStream.use { output ->
+                output.write(imageBytes)
+                output.flush()
+            }
+
+            val statusCode = connection.responseCode
+
+            val stream = if (statusCode in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+
+            val responseText = stream?.use {
+                BufferedReader(
+                    InputStreamReader(
+                        it,
+                        Charsets.UTF_8
+                    )
+                ).use { reader ->
+                    reader.readText()
+                }
+            } ?: ""
+
+            val responseJson = try {
+                JSONObject(responseText)
+            } catch (error: Exception) {
+                throw Exception(
+                    "El servidor devolvió una respuesta no válida."
+                )
+            }
+
+            if (statusCode !in 200..299) {
+                val message = responseJson.optString(
+                    "error",
+                    "No se pudo subir la fotografía."
+                )
+
+                throw Exception(
+                    "Error HTTP $statusCode: $message"
+                )
+            }
+
+            if (!responseJson.optBoolean("success", false)) {
+                throw Exception(
+                    responseJson.optString(
+                        "error",
+                        "No se pudo subir la fotografía."
+                    )
+                )
+            }
+
+            val photoUrl = responseJson
+                .getJSONObject("result")
+                .optString("photoUrl", "")
+
+            if (photoUrl.isBlank()) {
+                throw Exception(
+                    "El servidor no devolvió la dirección de la fotografía."
+                )
+            }
+
+            return photoUrl
 
         } finally {
             connection.disconnect()
