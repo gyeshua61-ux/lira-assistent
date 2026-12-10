@@ -3,7 +3,12 @@
 
 const express = require('express');
 
-const { requireAuth } = require('./auth');
+const {
+  requireAuth,
+  getFirebaseApp
+} = require('./auth');
+
+const { getFirestore } = require('firebase-admin/firestore');
 
 const groupsStore = require('../memory/groups');
 
@@ -207,17 +212,92 @@ router.post('/groups/:groupId/join-requests', (req, res) =>
   )
 );
 
-// Consultar solicitudes pendientes.
+// Consultar solicitudes pendientes con perfiles públicos básicos.
 // Solo OWNER y ADMIN pueden hacerlo.
-router.get('/groups/:groupId/join-requests', (req, res) =>
-  execute(
-    res,
-    () => groupsStore.listJoinRequests(
+router.get('/groups/:groupId/join-requests', async (req, res) => {
+  try {
+    // Esta operación comprueba que el usuario sea administrador.
+    const requests = await groupsStore.listJoinRequests(
       req.user.uid,
       req.params.groupId
-    )
-  )
-);
+    );
+
+    if (!requests.length) {
+      return res.status(200).json({
+        success: true,
+        result: []
+      });
+    }
+
+    const db = getFirestore(getFirebaseApp());
+
+    // Obtener los perfiles en una sola operación de Firestore.
+    const profileRefs = requests.map((request) =>
+      db.collection('users').doc(request.userId)
+    );
+
+    const profileSnapshots = await db.getAll(...profileRefs);
+
+    const profilesById = new Map();
+
+    for (const snapshot of profileSnapshots) {
+      const data = snapshot.exists
+        ? snapshot.data()
+        : {};
+
+      profilesById.set(snapshot.id, {
+        displayName:
+          typeof data.displayName === 'string'
+            ? data.displayName
+            : '',
+        liraId:
+          typeof data.liraId === 'string'
+            ? data.liraId
+            : '',
+        photoUrl:
+          typeof data.photoUrl === 'string'
+            ? data.photoUrl
+            : null
+      });
+    }
+
+    const result = requests.map((request) => ({
+      id: request.id,
+      userId: request.userId,
+      status: request.status,
+      createdAt: request.createdAt,
+      profile: profilesById.get(request.userId) || {
+        displayName: '',
+        liraId: '',
+        photoUrl: null
+      }
+    }));
+
+    return res.status(200).json({
+      success: true,
+      result
+    });
+  } catch (error) {
+    const status = getErrorStatus(error);
+
+    if (status === 500) {
+      console.error('[GROUPS_JOIN_REQUESTS_ERROR]', {
+        code: error.code || 'GROUPS_JOIN_REQUESTS_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudieron consultar las solicitudes de ingreso.'
+      });
+    }
+
+    return res.status(status).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
 
 // Aprobar o rechazar una solicitud.
 router.post(
