@@ -1,6 +1,10 @@
 package com.lira.ai
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -229,6 +233,41 @@ private fun StoryItem(
         )
     }
 }
+        modifier = Modifier.width(66.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(62.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFF41444B),
+                            Color(0xFF202329)
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (isOwn) "+" else name.take(1),
+                color = HomeWhite,
+                fontSize = if (isOwn) 30.sp else 21.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = name,
+            color = HomeGray,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
 @Composable
 private fun FeedSelector(
@@ -403,7 +442,7 @@ private fun PostCard(post: FeedPost) {
                 fontSize = 14.sp
             )
         }
-                Row(
+                        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp, vertical = 13.dp),
@@ -558,7 +597,8 @@ private fun PostCard(post: FeedPost) {
             }
         )
     }
-        if (showShare) {
+
+    if (showShare) {
         AlertDialog(
             onDismissRequest = {
                 showShare = false
@@ -594,7 +634,7 @@ private fun PostCard(post: FeedPost) {
             containerColor = HomeSurface,
             titleContentColor = HomeWhite,
             textContentColor = HomeGray,
-            title = {
+                        title = {
                 Text("Reportar publicación")
             },
             text = {
@@ -632,54 +672,181 @@ private fun HomeBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(HomeBlack)
-            .padding(horizontal = 24.dp, vertical = 14.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(34.dp))
+            .background(Color(0xFF15171B))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BottomItem("⌂", "Inicio", true) {
-            onNavigate("home")
-        }
-
-        BottomItem("⌕", "Explorar") {
-            onNavigate("explore")
-        }
-
-        BottomItem("+", "Crear") {
-            onNavigate("create")
-        }
-
-        BottomItem("✉", "Mensajes") {
-            onNavigate("messages")
-        }
-
-        BottomItem("○", "Perfil") {
-            onNavigate("profile")
-        }
+        BottomItem("home", "Inicio", selected = true) { onNavigate("home") }
+        BottomItem("explore", "Explorar") { onNavigate("explore") }
+        BottomItem("create", "Crear", isCreate = true) { onNavigate("create") }
+        BottomItem("messages", "Mensajes") { onNavigate("messages") }
+        BottomItem("profile", "Perfil") { onNavigate("profile") }
     }
 }
 
 @Composable
 private fun BottomItem(
-    symbol: String,
+    icon: String,
     label: String,
     selected: Boolean = false,
+    isCreate: Boolean = false,
     onClick: () -> Unit
 ) {
     Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(28.dp))
+            .background(if (selected) Color(0xFF24272D) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick)
+        verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = symbol,
-            color = if (selected) HomeWhite else HomeGray,
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Medium
+        BottomBarIcon(
+            icon = icon,
+            color = if (selected || isCreate) HomeWhite else Color(0xFFD0D3D9),
+            modifier = Modifier.size(if (isCreate) 29.dp else 27.dp)
+        )
+    }
+}
+
+@Composable
+private fun BottomBarIcon(
+    icon: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = w * 0.085f
+        val style = Stroke(
+            width = stroke,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
         )
 
-        Text(
-            text = label,
-            color = if (selected) HomeWhite else HomeGray,
-            fontSize = 9.sp
-        )
+        when (icon) {
+            "home" -> {
+                val house = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.10f, h * 0.47f)
+                    lineTo(w * 0.50f, h * 0.12f)
+                    lineTo(w * 0.90f, h * 0.47f)
+                    lineTo(w * 0.82f, h * 0.55f)
+                    lineTo(w * 0.76f, h * 0.49f)
+                    lineTo(w * 0.76f, h * 0.88f)
+                    quadraticTo(w * 0.76f, h * 0.94f, w * 0.70f, h * 0.94f)
+                    lineTo(w * 0.30f, h * 0.94f)
+                    quadraticTo(w * 0.24f, h * 0.94f, w * 0.24f, h * 0.88f)
+                    lineTo(w * 0.24f, h * 0.49f)
+                    lineTo(w * 0.18f, h * 0.55f)
+                    close()
+                }
+                drawPath(house, color)
+                drawRoundRect(
+                    color = Color(0xFF24272D),
+                    topLeft = Offset(w * 0.42f, h * 0.60f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.16f, h * 0.34f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f)
+                )
+            }
+
+            "explore" -> {
+                drawCircle(
+                    color = color,
+                    radius = w * 0.31f,
+                    center = Offset(w * 0.43f, h * 0.43f),
+                    style = style
+                )
+                drawLine(
+                    color,
+                    Offset(w * 0.66f, h * 0.66f),
+                    Offset(w * 0.91f, h * 0.91f),
+                    stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+
+            "create" -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.12f, h * 0.12f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.76f, h * 0.76f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.23f),
+                    style = style
+                )
+                drawLine(
+                    color,
+                    Offset(w * 0.50f, h * 0.29f),
+                    Offset(w * 0.50f, h * 0.71f),
+                    stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    Offset(w * 0.29f, h * 0.50f),
+                    Offset(w * 0.71f, h * 0.50f),
+                    stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+
+            "messages" -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.10f, h * 0.16f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.80f, h * 0.62f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f),
+                    style = style
+                )
+                val tail = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.29f, h * 0.77f)
+                    lineTo(w * 0.22f, h * 0.91f)
+                    lineTo(w * 0.48f, h * 0.78f)
+                }
+                drawPath(tail, color, style = style)
+                drawLine(
+                    color,
+                    Offset(w * 0.29f, h * 0.38f),
+                    Offset(w * 0.70f, h * 0.38f),
+                    stroke * 0.75f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    Offset(w * 0.29f, h * 0.55f),
+                    Offset(w * 0.59f, h * 0.55f),
+                    stroke * 0.75f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+
+            "profile" -> {
+                drawCircle(
+                    color = color,
+                    radius = w * 0.19f,
+                    center = Offset(w * 0.50f, h * 0.31f),
+                    style = style
+                )
+                val shoulders = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.15f, h * 0.88f)
+                                        cubicTo(
+                        w * 0.17f, h * 0.64f,
+                        w * 0.34f, h * 0.57f,
+                        w * 0.50f, h * 0.57f
+                    )
+                    cubicTo(
+                        w * 0.66f, h * 0.57f,
+                        w * 0.83f, h * 0.64f,
+                        w * 0.85f, h * 0.88f
+                    )
+                }
+                drawPath(shoulders, color, style = style)
+            }
+        }
     }
 }
