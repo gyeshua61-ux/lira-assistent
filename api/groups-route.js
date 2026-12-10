@@ -247,6 +247,33 @@ router.post(
   }
 );
 
+// Crear una invitación para un usuario.
+// Solo OWNER y ADMIN pueden invitar.
+router.post('/groups/:groupId/invitations', (req, res) => {
+  const body = getBody(req);
+
+  if (
+    !body ||
+    typeof body.targetUserId !== 'string' ||
+    !body.targetUserId.trim()
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'Debes indicar el identificador del usuario invitado.'
+    });
+  }
+
+  return execute(
+    res,
+    () => groupsStore.inviteUser(
+      req.user.uid,
+      req.params.groupId,
+      body.targetUserId
+    ),
+    201
+  );
+});
+
 // Responder a una invitación recibida.
 router.post(
   '/groups/:groupId/invitations/:invitationId/respond',
