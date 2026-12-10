@@ -2,6 +2,8 @@ package com.lira.ai
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,6 +76,13 @@ fun GroupScreen(
     val membersByGroup = remember {
         mutableStateMapOf<String, SnapshotStateList<GroupMember>>()
     }
+    val membersLoadedGroupIds = remember { mutableStateListOf<String>() }
+    val joinRequestsByGroup = remember {
+        mutableStateMapOf<String, SnapshotStateList<LiraRemoteJoinRequest>>()
+    }
+    val loadingJoinRequestsGroupIds = remember { mutableStateListOf<String>() }
+    val processingJoinRequestIds = remember { mutableStateListOf<String>() }
+    val joinRequestsErrors = remember { mutableStateMapOf<String, String>() }
 
     val messagesByChannel = remember {
         mutableStateMapOf<String, SnapshotStateList<GroupMessage>>().apply {
@@ -135,6 +144,62 @@ fun GroupScreen(
 
     val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
 
+    fun loadJoinRequests(groupId: String) {
+        if (groupId.isBlank() || loadingJoinRequestsGroupIds.contains(groupId)) return
+        loadingJoinRequestsGroupIds.add(groupId)
+        joinRequestsErrors.remove(groupId)
+        LiraGroupsApi.getJoinRequests(groupId) { result ->
+            loadingJoinRequestsGroupIds.remove(groupId)
+            result.onSuccess { response ->
+                joinRequestsByGroup[groupId] =
+                    mutableStateListOf<LiraRemoteJoinRequest>().apply {
+                        addAll(LiraGroupsModels.joinRequests(response))
+                    }
+            }.onFailure { error ->
+                joinRequestsErrors[groupId] = error.message
+                    ?: "No se pudieron cargar las solicitudes."
+            }
+        }
+    }
+
+    fun refreshGroupMembers(groupId: String) {
+        LiraGroupsApi.getMembers(groupId) { result ->
+            result.onSuccess { response ->
+                val remoteMembers = LiraGroupsModels.members(response)
+                membersByGroup[groupId] =
+                    mutableStateListOf<GroupMember>().apply {
+                        remoteMembers.forEachIndexed { index, member ->
+                            val role = runCatching {
+                                GroupRole.valueOf(member.role.uppercase())
+                            }.getOrDefault(GroupRole.MEMBER)
+                            val displayName = if (member.userId == currentUid) "Tú"
+                                else "Miembro ${index + 1}"
+                            add(GroupMember(member.userId, displayName, role))
+                        }
+                    }
+                membersLoadedGroupIds.add(groupId)
+            }.onFailure { error ->
+                membersLoadedGroupIds.remove(groupId)
+                adminNotice = error.message ?: "No se pudieron actualizar los miembros."
+            }
+        }
+    }
+
+    fun reviewJoinRequest(groupId: String, request: LiraRemoteJoinRequest, approved: Boolean) {
+        if (processingJoinRequestIds.contains(request.id)) return
+        processingJoinRequestIds.add(request.id)
+        LiraGroupsApi.reviewJoinRequest(groupId, request.id, approved) { result ->
+            processingJoinRequestIds.remove(request.id)
+            result.onSuccess {
+                joinRequestsByGroup[groupId]?.removeAll { it.id == request.id }
+                adminNotice = if (approved) "Solicitud aprobada." else "Solicitud rechazada."
+                if (approved) refreshGroupMembers(groupId)
+            }.onFailure { error ->
+                adminNotice = error.message ?: "No se pudo procesar la solicitud."
+            }
+        }
+    }
+
     fun loadGroups() {
         isLoadingGroups = true
         loadError = ""
@@ -177,7 +242,7 @@ fun GroupScreen(
         LiraGroupsApi.getPublicGroups(limit = 50) { result ->
             result.onSuccess { response ->
                 val ownIds = groups.map { it.id }.toSet()
-
+                
                 publicGroups.clear()
                 publicGroups.addAll(
                     LiraGroupsModels.groups(response)
@@ -246,25 +311,15 @@ fun GroupScreen(
                             val role = runCatching {
                                 GroupRole.valueOf(member.role.uppercase())
                             }.getOrDefault(GroupRole.MEMBER)
-
-                            val displayName = if (member.userId == currentUid) {
-                                "Tú"
-                            } else {
-                                "Miembro ${index + 1}"
-                            }
-
-                            add(
-                                GroupMember(
-                                    id = member.userId,
-                                    name = displayName,
-                                    role = role
-                                )
-                            )
+                            val displayName = if (member.userId == currentUid) "Tú"
+                                else "Miembro ${index + 1}"
+                            add(GroupMember(member.userId, displayName, role))
                         }
                     }
+                if (!membersLoadedGroupIds.contains(groupId)) membersLoadedGroupIds.add(groupId)
             }.onFailure { error ->
-                adminNotice = error.message
-                    ?: "No se pudieron cargar los miembros."
+                membersLoadedGroupIds.remove(groupId)
+                adminNotice = error.message ?: "No se pudieron cargar los miembros."
             }
         }
     }
@@ -293,8 +348,9 @@ fun GroupScreen(
     }
 
     val currentRole = currentUser?.role ?: GroupRole.MEMBER
-    val canManageGroup = currentRole == GroupRole.OWNER ||
-        currentRole == GroupRole.ADMIN
+    val canManageGroup = membersLoadedGroupIds.contains(selectedGroupId) &&
+        currentUser != null &&
+        (currentRole == GroupRole.OWNER || currentRole == GroupRole.ADMIN)
 
     val messageKey = "$selectedGroupId:$selectedChannel"
     val messages = messagesByChannel.getOrPut(messageKey) {
@@ -410,7 +466,7 @@ fun GroupScreen(
             ) {
                 Text("⌕", color = GroupSilver, fontSize = 21.sp)
                 Spacer(Modifier.width(9.dp))
-                BasicTextField(
+                                BasicTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     modifier = Modifier.weight(1f),
@@ -636,7 +692,7 @@ fun GroupScreen(
                         "Todavía no tienes comunidades",
                         color = GroupWhite,
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -861,7 +917,7 @@ fun GroupScreen(
                                 decorationBox = { inner ->
                                     if (messageText.isEmpty()) {
                                         Text(
-                                            "Escribe un mensaje...",
+                                                                                        "Escribe un mensaje...",
                                             color = GroupMuted,
                                             fontSize = 13.sp
                                         )
@@ -1086,7 +1142,7 @@ fun GroupScreen(
                     )
                     HorizontalDivider(color = GroupCharcoal)
                     Text(
-                        "${selectedGroup.members} miembros",
+                                                "${selectedGroup.members} miembros",
                         color = GroupWhite
                     )
                     Text(
@@ -1120,6 +1176,7 @@ fun GroupScreen(
                             onClick = {
                                 showGroupInfo = false
                                 showAdminPanel = true
+                                loadJoinRequests(selectedGroupId)
                             }
                         ) {
                             Text("Administrar", color = GroupWhite)
@@ -1145,7 +1202,9 @@ fun GroupScreen(
             },
             text = {
                 Column(
-                    modifier = Modifier.heightIn(max = 440.dp),
+                    modifier = Modifier
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
                     Text(
@@ -1212,11 +1271,62 @@ fun GroupScreen(
                     }
 
                     HorizontalDivider(color = GroupCharcoal)
-                    Text(
-                        "La gestión de roles, expulsiones e invitaciones se habilitará en una siguiente integración.",
-                        color = GroupMuted,
-                        fontSize = 11.sp
-                    )
+                    Text("SOLICITUDES PARA UNIRSE", color = GroupMuted,
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold)
+
+                    when {
+                        loadingJoinRequestsGroupIds.contains(selectedGroupId) -> {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                CircularProgressIndicator(Modifier.size(22.dp), color = GroupSilver, strokeWidth = 2.dp)
+                            }
+                        }
+                        joinRequestsErrors[selectedGroupId].orEmpty().isNotBlank() -> {
+                            Text(joinRequestsErrors[selectedGroupId].orEmpty(), color = GroupSilver, fontSize = 11.sp)
+                            TextButton(onClick = { loadJoinRequests(selectedGroupId) }) {
+                                Text("Reintentar", color = GroupWhite)
+                            }
+                        }
+                        joinRequestsByGroup[selectedGroupId].orEmpty().isEmpty() -> {
+                            Text("No hay solicitudes pendientes.", color = GroupMuted, fontSize = 12.sp)
+                        }
+                        else -> {
+                            joinRequestsByGroup[selectedGroupId].orEmpty().forEach { request ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(34.dp).background(GroupCharcoal, CircleShape),
+                                        contentAlignment = Alignment.Center) {
+                                        Text(request.profile.displayName.ifBlank { "U" }.take(1).uppercase(),
+                                            color = GroupWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Spacer(Modifier.width(9.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(request.profile.displayName.ifBlank { "Usuario de LIRA" },
+                                            color = GroupWhite, fontSize = 12.sp)
+                                        Text(request.profile.liraId.ifBlank { "@usuario" },
+                                            color = GroupMuted, fontSize = 10.sp)
+                                    }
+                                    if (processingJoinRequestIds.contains(request.id)) {
+                                        CircularProgressIndicator(Modifier.size(19.dp),
+                                            color = GroupSilver, strokeWidth = 2.dp)
+                                    } else {
+                                        Column {
+                                            TextButton(onClick = {
+                                                reviewJoinRequest(selectedGroupId, request, true)
+                                            }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                                                Text("Aprobar", color = GroupWhite, fontSize = 10.sp)
+                                            }
+                                            TextButton(onClick = {
+                                                reviewJoinRequest(selectedGroupId, request, false)
+                                            }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                                                Text("Rechazar", color = GroupSilver, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (adminNotice.isNotBlank()) {
                         Text(
                             adminNotice,
@@ -1257,7 +1367,7 @@ private fun PublicGroupCard(
         Box(
             modifier = Modifier
                 .size(45.dp)
-                .background(GroupCharcoal, RoundedCornerShape(13.dp)),
+                                .background(GroupCharcoal, RoundedCornerShape(13.dp)),
             contentAlignment = Alignment.Center
         ) {
             Text(
