@@ -213,8 +213,7 @@ fun LIRAApp() {
                     onOpenProjects = { currentScreen = "projects" }
                 )
 
-                "explore" -> PlaceholderScreen(
-                    title = "Explorar",
+                "explore" -> ExploreScreen(
                     onBack = { currentScreen = "home" }
                 )
 
@@ -228,7 +227,7 @@ fun LIRAApp() {
                     onLogout = {
                         auth.signOut()
                         currentScreen = "welcome"
-                    },
+                                            },
                     onBack = { currentScreen = "home" }
                 )
 
@@ -457,8 +456,7 @@ fun ProfileCheckErrorScreen(
         ) {
             Text("Reintentar")
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
         OutlinedButton(
             onClick = onLogout,
@@ -688,7 +686,7 @@ fun AuthScreen(
 
             result.fold(
                 onSuccess = {
-                    accountCreated = false
+                                        accountCreated = false
                     onAuthSuccess()
                 },
                 onFailure = { error ->
@@ -918,8 +916,7 @@ fun AuthScreen(
                 isRegister -> "Crear mi cuenta"
                 else -> "Iniciar sesión"
             }
-
-            Text(
+                        Text(
                 text = buttonText,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1148,7 +1145,7 @@ fun ProfileScreen(
         OutlinedButton(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+                         shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = LiraWhite
             )
@@ -1226,4 +1223,4 @@ fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = LiraWhite,
     focusedPlaceholderColor = LiraMuted,
     unfocusedPlaceholderColor = LiraMuted
-)
+)       
