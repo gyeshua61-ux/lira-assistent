@@ -1,3 +1,4 @@
+
 'use strict';
 
 const express = require('express');
@@ -58,6 +59,71 @@ function normalizeDisplayName(value) {
 
   return name;
 }
+
+// Consultar el perfil de la cuenta autenticada.
+router.get('/accounts/profile', async (req, res) => {
+  try {
+    const db = getDatabase();
+
+    const profileSnapshot = await db
+      .collection('users')
+      .doc(req.user.uid)
+      .get();
+
+    if (!profileSnapshot.exists) {
+      return res.json({
+        success: true,
+        result: {
+          exists: false,
+          profile: null
+        }
+      });
+    }
+
+    const profile = profileSnapshot.data() || {};
+
+    const normalizedLiraId = normalizeLiraId(
+      profile.liraId ||
+      profile.normalizedLiraId ||
+      ''
+    );
+
+    if (!normalizedLiraId) {
+      return res.json({
+        success: true,
+        result: {
+          exists: false,
+          profile: null
+        }
+      });
+    }
+
+    return res.json({
+      success: true,
+      result: {
+        exists: true,
+        profile: {
+          uid: req.user.uid,
+          liraId: `@${normalizedLiraId}`,
+          displayName: profile.displayName || '',
+          email: profile.email || req.user.email || '',
+          photoUrl: profile.photoUrl || null
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error('[ACCOUNT_PROFILE_GET_ERROR]', {
+      code: error.code || 'ACCOUNT_PROFILE_GET_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudo consultar el perfil de LIRA.'
+    });
+  }
+});
 
 // Registrar el identificador único de una cuenta.
 router.post('/accounts/profile', async (req, res) => {
