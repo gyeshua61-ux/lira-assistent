@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.os.Handler
@@ -182,6 +181,38 @@ object LiraGroupsApi {
         )
     }
 
+    // Enviar una invitación a un usuario.
+    // targetUserId debe ser el UID de Firebase.
+    fun inviteUser(
+        groupId: String,
+        targetUserId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val cleanTargetUserId = targetUserId.trim()
+
+        if (cleanTargetUserId.isBlank()) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "Debes indicar el usuario que quieres invitar."
+                    )
+                )
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("targetUserId", cleanTargetUserId)
+        }
+
+        request(
+            "POST",
+            "/api/groups/${encode(groupId)}/invitations",
+            body,
+            callback
+        )
+    }
+
     // Consultar miembros de una comunidad.
     fun getMembers(
         groupId: String,
@@ -193,8 +224,7 @@ object LiraGroupsApi {
             callback = callback
         )
     }
-
-    // Ejecutar solicitudes autenticadas.
+        // Ejecutar solicitudes autenticadas.
     private fun request(
         method: String,
         path: String,
