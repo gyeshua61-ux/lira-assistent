@@ -3,6 +3,7 @@ package com.lira.ai
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -11,19 +12,12 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 
-data class LiraAccountProfile(
-    val liraId: String,
-    val displayName: String
+data class LiraGroupsResponse(
+    val success: Boolean,
+    val result: Any?
 )
 
-data class LiraAccountSearchResult(
-    val uid: String,
-    val liraId: String,
-    val displayName: String,
-    val photoUrl: String?
-)
-
-object LiraAccountsApi {
+object LiraGroupsApi {
 
     private const val BASE_URL =
         "https://lira-assistent-production-c3bb890d.up.railway.app"
@@ -31,31 +25,21 @@ object LiraAccountsApi {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Registrar el identificador y el nombre visible.
-    fun saveProfile(
-        liraId: String,
-        displayName: String,
-        callback: (Result<LiraAccountProfile>) -> Unit
+    // Crear una comunidad.
+    fun createGroup(
+        name: String,
+        description: String,
+        isPublic: Boolean,
+        callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
-        val cleanLiraId = liraId.trim()
-        val cleanDisplayName = displayName.trim()
+        val cleanName = name.trim()
+        val cleanDescription = description.trim()
 
-        if (!isValidLiraId(cleanLiraId)) {
+        if (cleanName.isBlank()) {
             callback(
                 Result.failure(
                     IllegalArgumentException(
-                        "El identificador debe tener entre 3 y 20 caracteres. Usa letras, números o guion bajo."
-                    )
-                )
-            )
-            return
-        }
-
-        if (cleanDisplayName.length !in 2..40) {
-            callback(
-                Result.failure(
-                    IllegalArgumentException(
-                        "El nombre debe tener entre 2 y 40 caracteres."
+                        "El nombre de la comunidad es obligatorio."
                     )
                 )
             )
@@ -63,136 +47,190 @@ object LiraAccountsApi {
         }
 
         val body = JSONObject().apply {
-            put("liraId", cleanLiraId)
-            put("displayName", cleanDisplayName)
-        }
-
-        request(
-            method = "POST",
-            path = "/api/accounts/profile",
-            body = body
-        ) { result ->
-            result.fold(
-                onSuccess = { json ->
-                    try {
-                        val data = json.getJSONObject("result")
-
-                        callback(
-                            Result.success(
-                                LiraAccountProfile(
-                                    liraId = data.getString("liraId"),
-                                    displayName = data.getString("displayName")
-                                )
-                            )
-                        )
-                    } catch (error: Exception) {
-                        callback(
-                            Result.failure(
-                                Exception(
-                                    "La respuesta del perfil no es válida.",
-                                    error
-                                )
-                            )
-                        )
-                    }
-                },
-                onFailure = { error ->
-                    callback(Result.failure(error))
-                }
+            put("name", cleanName)
+            put("description", cleanDescription)
+            put(
+                "visibility",
+                if (isPublic) "public" else "private"
             )
         }
+
+        request("POST", "/api/groups", body, callback)
     }
 
-    // Buscar una cuenta mediante su identificador exacto.
-    fun searchAccount(
-        liraId: String,
-        callback: (Result<LiraAccountSearchResult>) -> Unit
+    // Consultar mis comunidades.
+    fun getMyGroups(
+        callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
-        val cleanLiraId = liraId.trim()
+        request("GET", "/api/groups/mine", callback = callback)
+    }
 
-        if (!isValidLiraId(cleanLiraId)) {
+    // Explorar comunidades públicas.
+    fun getPublicGroups(
+        limit: Int = 50,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        if (limit !in 1..100) {
             callback(
                 Result.failure(
                     IllegalArgumentException(
-                        "Escribe un identificador LIRA válido."
+                        "El límite debe estar entre 1 y 100."
                     )
                 )
             )
             return
         }
 
-        val encodedId = URLEncoder.encode(
-            cleanLiraId.removePrefix("@"),
-            "UTF-8"
-        )
-
         request(
-            method = "GET",
-            path = "/api/accounts/search?liraId=$encodedId"
-        ) { result ->
-            result.fold(
-                onSuccess = { json ->
-                    try {
-                        val data = json.getJSONObject("result")
+            "GET",
+            "/api/groups/public?limit=$limit",
+            callback = callback
+        )
+    }
 
-                        val photoValue = data.opt("photoUrl")
+    // Consultar una comunidad.
+    fun getGroup(
+        groupId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        request(
+            "GET",
+            "/api/groups/${encode(groupId)}",
+            callback = callback
+        )
+    }
 
-                        val photoUrl = if (
-                            photoValue == null ||
-                            photoValue == JSONObject.NULL
-                        ) {
-                            null
-                        } else {
-                            photoValue.toString()
-                        }
+    // Solicitar ingreso a una comunidad.
+    fun requestJoin(
+        groupId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        request(
+            "POST",
+            "/api/groups/${encode(groupId)}/join-requests",
+            callback = callback
+        )
+    }
 
-                        val account = LiraAccountSearchResult(
-                            uid = data.getString("uid"),
-                            liraId = data.getString("liraId"),
-                            displayName = data.optString(
-                                "displayName",
-                                ""
-                            ),
-                            photoUrl = photoUrl
-                        )
+    // Consultar solicitudes pendientes.
+    fun getJoinRequests(
+        groupId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        request(
+            "GET",
+            "/api/groups/${encode(groupId)}/join-requests",
+            callback = callback
+        )
+    }
 
-                        callback(Result.success(account))
-
-                    } catch (error: Exception) {
-                        callback(
-                            Result.failure(
-                                Exception(
-                                    "Los datos de la cuenta no son válidos.",
-                                    error
-                                )
-                            )
-                        )
-                    }
-                },
-                onFailure = { error ->
-                    callback(Result.failure(error))
-                }
+    // Aprobar o rechazar una solicitud.
+    fun reviewJoinRequest(
+        groupId: String,
+        requestId: String,
+        approved: Boolean,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val body = JSONObject().apply {
+            put(
+                "decision",
+                if (approved) "approved" else "rejected"
             )
         }
+
+        request(
+            "POST",
+            "/api/groups/${encode(groupId)}/join-requests/" +
+                "${encode(requestId)}/review",
+            body,
+            callback
+        )
     }
 
-    // Validar formato del identificador.
-    private fun isValidLiraId(value: String): Boolean {
-        val normalized = value
-            .trim()
-            .removePrefix("@")
-            .lowercase()
-
-        return Regex("^[a-z0-9_]{3,20}$")
-            .matches(normalized)
+    // Consultar invitaciones recibidas.
+    fun getMyInvitations(
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        request(
+            "GET",
+            "/api/groups/invitations/mine",
+            callback = callback
+        )
     }
 
-    // Ejecutar una petición autenticada.
+    // Aceptar o rechazar una invitación.
+    fun respondToInvitation(
+        groupId: String,
+        invitationId: String,
+        accepted: Boolean,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val body = JSONObject().apply {
+            put(
+                "decision",
+                if (accepted) "accepted" else "declined"
+            )
+        }
+
+        request(
+            "POST",
+            "/api/groups/${encode(groupId)}/invitations/" +
+                "${encode(invitationId)}/respond",
+            body,
+            callback
+        )
+    }
+
+    // Enviar una invitación a un usuario.
+    // targetUserId debe ser el UID de Firebase.
+    fun inviteUser(
+        groupId: String,
+        targetUserId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val cleanTargetUserId = targetUserId.trim()
+
+        if (cleanTargetUserId.isBlank()) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "Debes indicar el usuario que quieres invitar."
+                    )
+                )
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("targetUserId", cleanTargetUserId)
+        }
+
+        request(
+            "POST",
+            "/api/groups/${encode(groupId)}/invitations",
+            body,
+            callback
+        )
+    }
+
+    // Consultar miembros de una comunidad.
+    fun getMembers(
+        groupId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        request(
+            "GET",
+            "/api/groups/${encode(groupId)}/members",
+            callback = callback
+        )
+    }
+
+    // Ejecutar solicitudes autenticadas.
     private fun request(
         method: String,
         path: String,
         body: JSONObject? = null,
-        callback: (Result<JSONObject>) -> Unit
+        callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
         FirebaseTokenProvider.getToken { tokenResult ->
 
@@ -229,7 +267,7 @@ object LiraAccountsApi {
         path: String,
         body: JSONObject?,
         token: String
-    ): JSONObject {
+    ): LiraGroupsResponse {
 
         val connection = (
             URL("$BASE_URL$path").openConnection()
@@ -278,10 +316,7 @@ object LiraAccountsApi {
 
             val responseText = stream?.use {
                 BufferedReader(
-                    InputStreamReader(
-                        it,
-                        Charsets.UTF_8
-                    )
+                    InputStreamReader(it, Charsets.UTF_8)
                 ).use { reader ->
                     reader.readText()
                 }
@@ -298,7 +333,7 @@ object LiraAccountsApi {
             if (statusCode !in 200..299) {
                 val message = responseJson.optString(
                     "error",
-                    "No se pudo completar la operación."
+                    "Error de conexión con LIRA."
                 )
 
                 throw Exception(
@@ -315,10 +350,24 @@ object LiraAccountsApi {
                 )
             }
 
-            return responseJson
+            return LiraGroupsResponse(
+                success = true,
+                result = responseJson.opt("result")
+            )
 
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun encode(value: String): String {
+        require(value.isNotBlank()) {
+            "El identificador no es válido."
+        }
+
+        return URLEncoder.encode(
+            value,
+            "UTF-8"
+        )
     }
 }
