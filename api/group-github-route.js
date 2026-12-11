@@ -394,7 +394,7 @@ router.post(
       for (const item of body.repositories) {
         if (
           typeof item !== 'string' ||
-          !/^[a-zA-Z0-9_.-]{1,100}\\/[a-zA-Z0-9_.-]{1,100}$/.test(
+          !/^[a-zA-Z0-9_.-]{1,100}\/[a-zA-Z0-9_.-]{1,100}$/.test(
             item.trim()
           )
         ) {
@@ -490,7 +490,6 @@ router.get(
     }
   }
 );
-
 // Consultar archivos de una rama de un repositorio autorizado.
 // La rama es opcional: GitHub utilizará la predeterminada.
 router.get(
