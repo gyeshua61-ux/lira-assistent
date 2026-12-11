@@ -218,7 +218,7 @@ fun GroupScreen(
             }.onFailure { error ->
                 adminNotice = error.message ?: "No se pudo enviar la invitación."
             }
-        }
+                    }
     }
 
     fun refreshGroupMembers(groupId: String) {
@@ -228,7 +228,7 @@ fun GroupScreen(
                 membersByGroup[groupId] =
                     mutableStateListOf<GroupMember>().apply {
                         remoteMembers.forEachIndexed { index, member ->
-                                                        val role = runCatching {
+                            val role = runCatching {
                                 GroupRole.valueOf(member.role.uppercase())
                             }.getOrDefault(GroupRole.MEMBER)
                             val displayName = if (member.userId == currentUid) "Tú"
@@ -438,7 +438,7 @@ fun GroupScreen(
     val filteredPublicGroups = publicGroups.filter { group ->
         group.name.contains(searchQuery, ignoreCase = true) ||
             group.description.contains(searchQuery, ignoreCase = true)
-    }
+                }
 
     Row(
         modifier = Modifier
@@ -457,7 +457,7 @@ fun GroupScreen(
             onOpenInvitations = { selectedSection = "invitations" },
             onExplore = { selectedSection = "explore" }
         )
-                Column(
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
@@ -514,7 +514,7 @@ fun GroupScreen(
             HorizontalDivider(color = GroupCharcoal)
 
             if (selectedSection == "explore") {
-                                Row(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 15.dp, vertical = 8.dp)
@@ -658,7 +658,7 @@ fun GroupScreen(
                         ) {
                             items(
                                 items = filteredPublicGroups,
-                                key = { it.id }
+                                                                key = { it.id }
                             ) { group ->
                                 PublicGroupCard(
                                     group = group,
@@ -683,7 +683,7 @@ fun GroupScreen(
                     )
                 }
             } else if (selectedSection == "invitations") {
-                                Column(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -826,7 +826,7 @@ fun GroupScreen(
                     }
                 }
             } else {
-                                if (groups.isNotEmpty()) {
+                if (groups.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -878,7 +878,7 @@ fun GroupScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                                                        .fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(color = GroupSilver)
@@ -917,7 +917,7 @@ fun GroupScreen(
                                 contentColor = GroupWhite
                             )
                         ) {
-                                                       Text(
+                            Text(
                                 if (loadError.isNotBlank()) "Reintentar"
                                 else "Crear comunidad"
                             )
@@ -1032,9 +1032,7 @@ fun GroupScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                             ) {
-                                GitHubCollaborationCard {
-                                    showGroupInfo = true
-                                }
+                                GitHubConnectionPanel()
                             }
                         }
 
@@ -1098,7 +1096,7 @@ fun GroupScreen(
                                     value = messageText,
                                     onValueChange = { messageText = it },
                                     modifier = Modifier
-                                        .weight(1f)
+                                                                            .weight(1f)
                                         .background(
                                             GroupGraphite,
                                             RoundedCornerShape(22.dp)
@@ -1140,7 +1138,7 @@ fun GroupScreen(
                                                     time = "Ahora",
                                                     mine = true
                                                 )
-                                                                                            )
+                                            )
                                             messageText = ""
                                         }
                                     }
@@ -1318,7 +1316,7 @@ fun GroupScreen(
                     enabled = !isCreatingGroup,
                     onClick = { showCreateGroup = false }
                 ) {
-                    Text("Cancelar", color = GroupSilver)
+                                        Text("Cancelar", color = GroupSilver)
                 }
             }
         )
@@ -1370,7 +1368,7 @@ fun GroupScreen(
             confirmButton = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                ) {
                     if (canManageGroup) {
                         TextButton(
                             onClick = {
@@ -1538,7 +1536,7 @@ fun GroupScreen(
                     when {
                         loadingJoinRequestsGroupIds.contains(selectedGroupId) -> {
                             Row(
-                                Modifier.fillMaxWidth(),
+                                                                Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 CircularProgressIndicator(
@@ -1600,7 +1598,7 @@ fun GroupScreen(
                                             color = GroupWhite,
                                             fontSize = 12.sp
                                         )
-                                                                                Text(
+                                        Text(
                                             request.profile.liraId.ifBlank { "@usuario" },
                                             color = GroupMuted,
                                             fontSize = 10.sp
@@ -1830,7 +1828,7 @@ private fun VoiceChannelsSection(
                         description,
                         color = GroupMuted,
                         fontSize = 11.sp
-                                            )
+                    )
                 }
                 Text("›", color = GroupSilver, fontSize = 23.sp)
             }
@@ -1897,62 +1895,6 @@ private fun ProjectsCommunityCard(
     }
 }
 
-@Composable
-private fun GitHubCollaborationCard(
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(17.dp)
-    ) {
-        Text(
-            "COLABORACIÓN",
-            color = GroupMuted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        )
-        Spacer(Modifier.height(9.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(GroupGraphite, RoundedCornerShape(15.dp))
-                .clickable { onClick() }
-                .padding(15.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(GroupCharcoal, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "GH",
-                    color = GroupWhite,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "GitHub + LIRA",
-                    color = GroupWhite,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "Repositorios, tareas y colaboradores",
-                    color = GroupMuted,
-                    fontSize = 11.sp
-                )
-            }
-            Text("›", color = GroupSilver, fontSize = 24.sp)
-        }
-    }
-}
 @Composable
 private fun GroupMessageItem(
     item: GroupMessage
@@ -2139,4 +2081,3 @@ private fun GroupCommunityRail(
         }
     }
 }
-    
