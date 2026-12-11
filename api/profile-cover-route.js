@@ -14,7 +14,6 @@ const {
 const router = express.Router();
 router.use(requireAuth);
 
-const MAX_VIDEO_SECONDS = 6;
 const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
 
 function getDatabase() {
@@ -53,36 +52,6 @@ function getCloudinaryConfig() {
 
   return config;
 }
-async function deleteCloudinaryVideo(
-  publicId,
-  config
-) {
-  const timestamp = String(
-    Math.floor(Date.now() / 1000)
-  );
-
-  const parameters = {
-    public_id: publicId,
-    timestamp
-  };
-
-  const form = new FormData();
-  form.append('public_id', publicId);
-  form.append('timestamp', timestamp);
-  form.append('api_key', config.apiKey);
-  form.append(
-    'signature',
-    createSignature(parameters, config.apiSecret)
-  );
-
-  await fetch(
-    `https://api.cloudinary.com/v1_1/${config.cloudName}/video/destroy`,
-    {
-      method: 'POST',
-      body: form
-    }
-  );
-}
 
 router.get('/accounts/profile/cover', async (req, res) => {
   try {
@@ -115,6 +84,7 @@ router.get('/accounts/profile/cover', async (req, res) => {
     });
   }
 });
+
 router.put(
   '/accounts/profile/cover',
   express.raw({
@@ -187,7 +157,7 @@ router.put(
         public_id: `cover_${req.user.uid}`,
         timestamp
       };
-            const form = new FormData();
+      const form = new FormData();
       form.append(
         'file',
         new Blob([req.body], { type: contentType }),
@@ -225,18 +195,12 @@ router.put(
         isVideo &&
         (
           !Number.isFinite(duration) ||
-          duration <= 0 ||
-          duration > MAX_VIDEO_SECONDS
+          duration <= 0
         )
       ) {
-        await deleteCloudinaryVideo(
-          uploaded.public_id,
-          config
-        );
-
         return res.status(400).json({
           success: false,
-          error: 'El video debe durar como máximo 6 segundos.'
+                    error: 'No se pudo obtener la duración del video.'
         });
       }
 
