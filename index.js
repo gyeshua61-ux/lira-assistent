@@ -11,6 +11,7 @@ const { createChatRouter } = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
 const githubConnectRoute = require('./api/github-connect-route');
 const groupsRoute = require('./api/groups-route');
+const groupGitHubRoute = require('./api/group-github-route');
 const accountsRoute = require('./api/accounts-route');
 const privateChatRoute = require('./api/private-chat-route');
 
@@ -85,6 +86,9 @@ app.use('/api', adminRoute);
 
 // API de comunidades y grupos.
 app.use('/api', groupsRoute);
+
+// Integración GitHub+LIRA para comunidades.
+app.use('/api', groupGitHubRoute);
 
 // API de cuentas e identificadores LIRA.
 app.use('/api', accountsRoute);
