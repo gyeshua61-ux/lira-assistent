@@ -201,7 +201,7 @@ fun GroupScreen(
             result.onSuccess { account ->
                 if (account.uid == currentUid) adminNotice = "No puedes invitarte a ti mismo."
                 else foundInviteAccount = account
-                            }.onFailure { error ->
+            }.onFailure { error ->
                 adminNotice = error.message ?: "No se encontró esa cuenta LIRA."
             }
         }
@@ -801,7 +801,7 @@ fun GroupScreen(
                                                     "Rechazar",
                                                     color = GroupSilver,
                                                     fontSize = 11.sp
-                                                                              )
+                                                                                                   )
                                             }
                                             TextButton(
                                                 onClick = {
@@ -1101,7 +1101,7 @@ fun GroupScreen(
                                     modifier = Modifier
                                                                             .weight(1f)
                                         .background(
-                                                                                     GroupGraphite,
+                                                                                        GroupGraphite,
                                             RoundedCornerShape(22.dp)
                                         )
                                         .padding(
