@@ -37,12 +37,10 @@ private val profileImageHandler =
 
 @Composable
 fun LiraProfileScreen
-
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-
     var displayName by remember { mutableStateOf("") }
     var liraId by remember { mutableStateOf("") }
     var photoUrl by remember { mutableStateOf<String?>(null) }
