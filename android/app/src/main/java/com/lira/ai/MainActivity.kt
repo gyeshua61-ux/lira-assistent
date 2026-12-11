@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.os.Bundle
@@ -74,6 +73,10 @@ fun LIRAApp() {
                 "splash"
             }
         )
+    }
+
+    var selectedPublicLiraId by remember {
+        mutableStateOf("")
     }
 
     var profileCheckAttempt by remember {
@@ -202,7 +205,7 @@ fun LIRAApp() {
                         }
                     }
                 )
-
+                
                 "messages" -> PrivateChatsScreen(
                     onBack = { currentScreen = "home" },
                     onOpenGroups = { currentScreen = "group" }
@@ -214,7 +217,16 @@ fun LIRAApp() {
                 )
 
                 "explore" -> ExploreScreen(
-                    onBack = { currentScreen = "home" }
+                    onBack = { currentScreen = "home" },
+                    onOpenProfile = { liraId ->
+                        selectedPublicLiraId = liraId
+                        currentScreen = "publicProfile"
+                    }
+                )
+
+                "publicProfile" -> LiraPublicProfileScreen(
+                    liraId = selectedPublicLiraId,
+                    onBack = { currentScreen = "explore" }
                 )
 
                 "create" -> PlaceholderScreen(
@@ -388,7 +400,7 @@ fun ProfileCheckScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(LiraBackground),
-        contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
@@ -588,7 +600,7 @@ fun CompleteProfileScreen(
                         errorMessage = ""
 
                         LiraAccountsApi.saveProfile(
-                            liraId = cleanId,
+                                                     liraId = cleanId,
                             displayName = cleanName
                         ) { result ->
                             isLoading = false
@@ -788,7 +800,7 @@ fun AuthScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Contraseña") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = PasswordVisualTransformation(),
             shape = RoundedCornerShape(12.dp),
             colors = authFieldColors(),
             enabled = !isLoading && !accountCreated
@@ -988,7 +1000,7 @@ fun PasswordRecoveryScreen(
 
         Text(
             text = "Escribe el correo electrónico con el que creaste tu cuenta. Te enviaremos un enlace seguro para crear una contraseña nueva.",
-            color = LiraMuted,
+                        color = LiraMuted,
             fontSize = 13.sp
         )
 
@@ -1188,7 +1200,7 @@ fun PlaceholderScreen(
             color = LiraWhite,
             fontSize = 25.sp,
             fontWeight = FontWeight.Bold
-        )
+                    )
 
         Spacer(modifier = Modifier.height(12.dp))
 
