@@ -97,8 +97,11 @@ fun GroupScreen(
         mutableStateMapOf<String, SnapshotStateList<GroupMessage>>().apply {
             put(
                 "community:general",
-                mutableStateListOf(
-                    GroupMessage(
+                mutableStateListOf()
+            )
+        }
+    }
+                        GroupMessage(
                         "LIRA",
                         "Este espacio está preparado para compartir ideas y colaborar.",
                         "Ahora"
@@ -198,7 +201,7 @@ fun GroupScreen(
             result.onSuccess { account ->
                 if (account.uid == currentUid) adminNotice = "No puedes invitarte a ti mismo."
                 else foundInviteAccount = account
-            }.onFailure { error ->
+                            }.onFailure { error ->
                 adminNotice = error.message ?: "No se encontró esa cuenta LIRA."
             }
         }
@@ -298,7 +301,7 @@ fun GroupScreen(
         if (processingInvitationIds.contains(invitation.id)) return
         processingInvitationIds.add(invitation.id)
         LiraGroupsApi.respondToInvitation(invitation.groupId, invitation.id, accepted) { result ->
-            processingInvitationIds.remove(invitation.id)
+                        processingInvitationIds.remove(invitation.id)
             result.onSuccess {
                 receivedInvitations.removeAll { it.id == invitation.id }
                 if (accepted) {
@@ -398,7 +401,7 @@ fun GroupScreen(
                 if (!membersLoadedGroupIds.contains(groupId)) membersLoadedGroupIds.add(groupId)
             }.onFailure { error ->
                 membersLoadedGroupIds.remove(groupId)
-                adminNotice = error.message ?: "No se pudieron cargar los miembros."
+                                adminNotice = error.message ?: "No se pudieron cargar los miembros."
             }
         }
     }
@@ -498,7 +501,7 @@ fun GroupScreen(
                     fontSize = 27.sp,
                     modifier = Modifier
                         .clickable { showCreateGroup = true }
-                        .padding(horizontal = 10.dp)
+                                                .padding(horizontal = 10.dp)
                 )
 
                 Text(
@@ -598,7 +601,7 @@ fun GroupScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            contentAlignment = Alignment.Center
+                                                        contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(color = GroupSilver)
                         }
@@ -698,7 +701,7 @@ fun GroupScreen(
                             Text(
                                 "INVITACIONES RECIBIDAS",
                                 color = GroupWhite,
-                                fontSize = 12.sp,
+                                                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
@@ -798,7 +801,7 @@ fun GroupScreen(
                                                     "Rechazar",
                                                     color = GroupSilver,
                                                     fontSize = 11.sp
-                                                )
+                                                                              )
                                             }
                                             TextButton(
                                                 onClick = {
@@ -898,7 +901,7 @@ fun GroupScreen(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Spacer(Modifier.height(8.dp))
+                                                Spacer(Modifier.height(8.dp))
                         Text(
                             loadError.ifBlank {
                                 "Puedes crear una comunidad o explorar las públicas."
@@ -998,7 +1001,7 @@ fun GroupScreen(
                                         "# ${channel.name}",
                                         color = if (active) GroupWhite else GroupMuted,
                                         fontSize = 10.sp
-                                    )
+                                                                            )
                                 }
                             }
                         }
@@ -1098,7 +1101,7 @@ fun GroupScreen(
                                     modifier = Modifier
                                                                             .weight(1f)
                                         .background(
-                                            GroupGraphite,
+                                                                                     GroupGraphite,
                                             RoundedCornerShape(22.dp)
                                         )
                                         .padding(
@@ -1198,7 +1201,7 @@ fun GroupScreen(
                                     fontSize = 13.sp
                                 )
                                 Text(
-                                    "${group.members} miembros",
+                                                                        "${group.members} miembros",
                                     color = GroupMuted,
                                     fontSize = 10.sp
                                 )
@@ -1298,7 +1301,7 @@ fun GroupScreen(
                                     loadGroups()
                                 }.onFailure { error ->
                                     adminNotice = error.message
-                                        ?: "No se pudo crear la comunidad."
+                                                                            ?: "No se pudo crear la comunidad."
                                     isCreatingGroup = false
                                 }
                             }
@@ -1398,7 +1401,7 @@ fun GroupScreen(
             title = {
                 Text("Administración", color = GroupWhite)
             },
-            text = {
+                        text = {
                 Column(
                     modifier = Modifier
                         .heightIn(max = 440.dp)
@@ -1498,7 +1501,7 @@ fun GroupScreen(
                         ) {
                             Text(
                                 if (isSearchingInviteAccount) "Buscando..." else "Buscar cuenta",
-                                color = GroupWhite
+                                                                color = GroupWhite
                             )
                         }
                     }
@@ -1598,7 +1601,7 @@ fun GroupScreen(
                                             color = GroupWhite,
                                             fontSize = 12.sp
                                         )
-                                        Text(
+                                                                                Text(
                                             request.profile.liraId.ifBlank { "@usuario" },
                                             color = GroupMuted,
                                             fontSize = 10.sp
@@ -1698,7 +1701,7 @@ private fun PublicGroupCard(
             modifier = Modifier
                 .size(45.dp)
                 .background(GroupCharcoal, RoundedCornerShape(13.dp)),
-            contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.Center
         ) {
             Text(
                 group.initial,
@@ -1798,7 +1801,7 @@ private fun VoiceChannelsSection(
         listOf(
             "Sala general" to "Conversaciones de la comunidad",
             "Reunión de proyectos" to "Organización y colaboración",
-            "Zona de trabajo" to "Trabajo en equipo"
+                        "Zona de trabajo" to "Trabajo en equipo"
         ).forEach { (name, description) ->
             Row(
                 modifier = Modifier
@@ -1898,7 +1901,7 @@ private fun ProjectsCommunityCard(
 @Composable
 private fun GroupMessageItem(
     item: GroupMessage
-) {
+    ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (item.mine) {
@@ -1998,7 +2001,7 @@ private fun GroupCommunityRail(
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                                .fillMaxWidth(),
             contentPadding = PaddingValues(vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(9.dp)
