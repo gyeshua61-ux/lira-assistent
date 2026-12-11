@@ -33,11 +33,10 @@ private val ProfileError = Color(0xFFFF7777)
 private val ProfileSurface = Color(0xFF191B20)
 
 private val profileImageHandler =
-    Handler(Looper.getMainLooper())
-
+    Handler(Looper.getMainLooper()
 @Composable
 fun LiraProfileScreen(
-    email: String,
+
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -429,10 +428,7 @@ fun LiraProfileScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = email,
-                color = ProfileMuted,
-                fontSize = 13.sp
+
             )
         }
 
