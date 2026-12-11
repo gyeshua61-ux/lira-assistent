@@ -56,8 +56,9 @@ const CLIENT_ERROR_MESSAGES = [
   'El repositorio no tiene una rama predeterminada.',
   'La ruta indicada no corresponde a un archivo.',
   'El archivo supera el límite de lectura de 1 MB.',
-  'GitHub no devolvió el contenido del archivo en un formato compatible.'
-];'El límite de commits debe estar entre 1 y 100.',
+  'GitHub no devolvió el contenido del archivo en un formato compatible.',
+  'El límite de commits debe estar entre 1 y 100.'
+];
 
 function getErrorStatus(error) {
   if (FORBIDDEN_MESSAGES.includes(error.message)) {
@@ -270,7 +271,6 @@ async function getAuthorizedRepository(
     repo
   );
 }
-
 // Conectar GitHub con una comunidad.
 // Solo OWNER y ADMIN pueden hacerlo.
 router.post(
@@ -338,6 +338,7 @@ router.get(
     }
   }
 );
+
 // Consultar repositorios disponibles para la instalación
 // GitHub vinculada a la comunidad.
 // Solo OWNER y ADMIN pueden ver esta lista.
@@ -393,7 +394,7 @@ router.post(
       for (const item of body.repositories) {
         if (
           typeof item !== 'string' ||
-          !/^[a-zA-Z0-9_.-]{1,100}\/[a-zA-Z0-9_.-]{1,100}$/.test(
+          !/^[a-zA-Z0-9_.-]{1,100}\\/[a-zA-Z0-9_.-]{1,100}$/.test(
             item.trim()
           )
         ) {
@@ -527,7 +528,6 @@ router.get(
     }
   }
 );
-
 // Leer el contenido de un archivo de un repositorio autorizado.
 // Límite de lectura: 1 MB, aplicado también en api/github.js.
 router.get(
@@ -579,6 +579,7 @@ router.get(
     }
   }
 );
+
 // Consultar commits recientes de un repositorio autorizado.
 router.get(
   '/groups/:groupId/github/repositories/:owner/:repo/commits',
