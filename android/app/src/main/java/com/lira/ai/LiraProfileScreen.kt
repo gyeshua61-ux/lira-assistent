@@ -1,35 +1,17 @@
-
 package com.lira.ai
 
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,30 +48,31 @@ fun LiraProfileScreen(
     var photoUrl by remember { mutableStateOf<String?>(null) }
     var photoBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
+    var coverUrl by remember { mutableStateOf<String?>(null) }
+    var coverType by remember { mutableStateOf<String?>(null) }
+    var coverBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+
     var isLoading by remember { mutableStateOf(true) }
     var isSaving by remember { mutableStateOf(false) }
     var isUploadingPhoto by remember { mutableStateOf(false) }
+    var isUploadingCover by remember { mutableStateOf(false) }
     var isEditing by remember { mutableStateOf(false) }
 
     var errorMessage by remember { mutableStateOf("") }
     var successMessage by remember { mutableStateOf("") }
 
-    // Cargar los datos del perfil.
     LaunchedEffect(Unit) {
         LiraAccountsApi.getProfile { result ->
             result.fold(
                 onSuccess = { lookup ->
                     val profile = lookup.profile
-
                     if (lookup.exists && profile != null) {
                         displayName = profile.displayName
                         liraId = profile.liraId
                         photoUrl = lookup.photoUrl
                     } else {
-                        errorMessage =
-                            "No se encontró el perfil de esta cuenta."
+                        errorMessage = "No se encontró el perfil de esta cuenta."
                     }
-
                     isLoading = false
                 },
                 onFailure = { error ->
@@ -99,12 +82,23 @@ fun LiraProfileScreen(
                 }
             )
         }
+
+        LiraProfileCoverApi.getCover { result ->
+            result.fold(
+                onSuccess = { cover ->
+                    coverUrl = cover.coverUrl
+                    coverType = cover.coverType
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo cargar la portada."
+                }
+            )
+        }
     }
 
-    // Descargar y mostrar la fotografía guardada.
     LaunchedEffect(photoUrl) {
         val imageUrl = photoUrl
-
         if (imageUrl.isNullOrBlank()) {
             photoBitmap = null
         } else {
@@ -113,23 +107,36 @@ fun LiraProfileScreen(
                     val bitmap = URL(imageUrl).openStream().use {
                         BitmapFactory.decodeStream(it)
                     }
-
-                    val imageBitmap = bitmap?.asImageBitmap()
-
                     profileImageHandler.post {
-                        photoBitmap = imageBitmap
+                        photoBitmap = bitmap?.asImageBitmap()
                     }
                 } catch (_: Exception) {
-                    profileImageHandler.post {
-                        photoBitmap = null
-                    }
+                    profileImageHandler.post { photoBitmap = null }
                 }
             }.start()
         }
     }
 
-    // Seleccionar, leer y subir una fotografía.
-    fun uploadSelectedPhoto(uri: Uri) {
+    LaunchedEffect(coverUrl, coverType) {
+        val imageUrl = coverUrl
+        if (imageUrl.isNullOrBlank() || coverType != "image") {
+            coverBitmap = null
+        } else {
+            Thread {
+                try {
+                    val bitmap = URL(imageUrl).openStream().use {
+                        BitmapFactory.decodeStream(it)
+                    }
+                    profileImageHandler.post {
+                        coverBitmap = bitmap?.asImageBitmap()
+                    }
+                } catch (_: Exception) {
+                    profileImageHandler.post { coverBitmap = null }
+                }
+            }.start()
+        }
+    }
+        fun uploadSelectedPhoto(uri: Uri) {
         if (isUploadingPhoto) return
 
         isUploadingPhoto = true
@@ -138,18 +145,14 @@ fun LiraProfileScreen(
 
         Thread {
             try {
-                val contentType = context.contentResolver
-                    .getType(uri)
-                    ?.substringBefore(';')
-                    ?.trim()
-                    ?.lowercase()
+                val contentType = context.contentResolver.getType(uri)
+                    ?.substringBefore(';')?.trim()?.lowercase()
                     ?: throw IllegalArgumentException(
                         "No se pudo identificar el formato de la imagen."
                     )
 
                 val imageBytes = context.contentResolver
-                    .openInputStream(uri)
-                    ?.use { it.readBytes() }
+                    .openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalArgumentException(
                         "No se pudo leer la imagen seleccionada."
                     )
@@ -159,12 +162,10 @@ fun LiraProfileScreen(
                     contentType = contentType
                 ) { result ->
                     isUploadingPhoto = false
-
                     result.fold(
                         onSuccess = { uploadedUrl ->
                             photoUrl = uploadedUrl
-                            successMessage =
-                                "Tu fotografía de perfil se actualizó."
+                            successMessage = "Tu fotografía de perfil se actualizó."
                             errorMessage = ""
                         },
                         onFailure = { error ->
@@ -183,13 +184,96 @@ fun LiraProfileScreen(
         }.start()
     }
 
-    val initial = displayName
-        .trim()
-        .firstOrNull()
-        ?.uppercaseChar()
-        ?.toString() ?: "L"
+    fun uploadSelectedCover(uri: Uri) {
+        if (isUploadingCover) return
 
-    Column(
+        isUploadingCover = true
+        errorMessage = ""
+        successMessage = ""
+
+        Thread {
+            try {
+                val contentType = context.contentResolver.getType(uri)
+                    ?.substringBefore(';')?.trim()?.lowercase()
+                    ?: throw IllegalArgumentException(
+                        "No se pudo identificar el formato de la portada."
+                    )
+
+                val allowedTypes = setOf(
+                    "image/jpeg", "image/png", "image/webp",
+                    "video/mp4", "video/quicktime", "video/webm"
+                )
+
+                if (contentType !in allowedTypes) {
+                    throw IllegalArgumentException(
+                        "Formato no permitido. Usa JPG, PNG, WEBP, MP4, MOV o WEBM."
+                    )
+                }
+
+                val bytes = context.contentResolver
+                    .openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalArgumentException(
+                        "No se pudo leer el archivo seleccionado."
+                    )
+
+                if (bytes.isEmpty() || bytes.size > 30 * 1024 * 1024) {
+                    throw IllegalArgumentException(
+                        "El archivo debe tener un tamaño máximo de 30 MB."
+                    )
+                }
+
+                if (contentType.startsWith("video/")) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, uri)
+                        val duration = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_DURATION
+                        )?.toLongOrNull()
+                            ?: throw IllegalArgumentException(
+                                "No se pudo comprobar la duración del video."
+                            )
+
+                        if (duration <= 0 || duration > 6000) {
+                            throw IllegalArgumentException(
+                                "El video de portada no puede superar los 6 segundos."
+                            )
+                        }
+                    } finally {
+                        retriever.release()
+                    }
+                }
+
+                LiraProfileCoverApi.uploadCover(
+                    fileBytes = bytes,
+                    contentType = contentType
+                ) { result ->
+                    isUploadingCover = false
+                    result.fold(
+                        onSuccess = { cover ->
+                            coverUrl = cover.coverUrl
+                            coverType = cover.coverType
+                            successMessage = "La portada se actualizó correctamente."
+                            errorMessage = ""
+                        },
+                        onFailure = { error ->
+                            errorMessage = error.localizedMessage
+                                ?: "No se pudo subir la portada."
+                        }
+                    )
+                }
+            } catch (error: Exception) {
+                profileImageHandler.post {
+                    isUploadingCover = false
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo procesar la portada."
+                }
+            }
+        }.start()
+    }
+
+    val initial = displayName.trim()
+        .firstOrNull()?.uppercaseChar()?.toString() ?: "L"
+        Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ProfileBackground)
@@ -203,9 +287,73 @@ fun LiraProfileScreen(
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        // Fotografía o inicial de respaldo.
+        // Portada horizontal del perfil.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(ProfileSurface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (coverType == "image" && coverBitmap != null) {
+                Image(
+                    bitmap = coverBitmap!!,
+                    contentDescription = "Portada del perfil",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else if (coverType == "video") {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "▶",
+                        color = ProfileWhite,
+                        fontSize = 27.sp
+                    )
+                    Text(
+                        text = "Video de portada guardado",
+                        color = ProfileMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                Text(
+                    text = "Tu portada",
+                    color = ProfileMuted,
+                    fontSize = 14.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LiraProfileCoverPicker(
+            onMediaSelected = { uri ->
+                uploadSelectedCover(uri)
+            },
+            enabled = !isLoading && !isUploadingCover
+        )
+
+        if (isUploadingCover) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Subiendo portada...",
+                color = ProfileMuted,
+                fontSize = 12.sp
+            )
+        }
+
+        Text(
+            text = "Imagen o video de hasta 6 segundos. Máximo 30 MB.",
+            color = ProfileMuted,
+            fontSize = 11.sp
+        )
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        // Fotografía de perfil.
         Box(
             modifier = Modifier.size(104.dp),
             contentAlignment = Alignment.Center
@@ -213,10 +361,7 @@ fun LiraProfileScreen(
             Box(
                 modifier = Modifier
                     .size(100.dp)
-                    .background(
-                        color = ProfileSurface,
-                        shape = CircleShape
-                    )
+                    .background(ProfileSurface, CircleShape)
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -234,8 +379,8 @@ fun LiraProfileScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                color = Color(0xFF30333A),
-                                shape = CircleShape
+                                Color(0xFF30333A),
+                                CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -261,7 +406,6 @@ fun LiraProfileScreen(
 
         if (isUploadingPhoto) {
             Spacer(modifier = Modifier.height(8.dp))
-
             Text(
                 text = "Subiendo fotografía...",
                 color = ProfileMuted,
@@ -270,8 +414,7 @@ fun LiraProfileScreen(
         }
 
         Spacer(modifier = Modifier.height(18.dp))
-
-        if (isLoading) {
+                if (isLoading) {
             Text(
                 text = "Cargando perfil...",
                 color = ProfileMuted,
@@ -325,11 +468,8 @@ fun LiraProfileScreen(
             OutlinedTextField(
                 value = liraId,
                 onValueChange = {
-                    liraId = it
-                        .replace(" ", "")
-                        .removePrefix("@")
-                        .lowercase()
-
+                    liraId = it.replace(" ", "")
+                        .removePrefix("@").lowercase()
                     errorMessage = ""
                     successMessage = ""
                 },
@@ -363,8 +503,7 @@ fun LiraProfileScreen(
                                 "El nombre debe tener entre 2 y 40 caracteres."
                         }
 
-                        !Regex("^[a-zA-Z0-9_]{3,20}$")
-                            .matches(cleanId) -> {
+                        !Regex("^[a-zA-Z0-9_]{3,20}$").matches(cleanId) -> {
                             errorMessage =
                                 "El identificador debe tener entre 3 y 20 caracteres."
                         }
@@ -379,7 +518,6 @@ fun LiraProfileScreen(
                                 displayName = cleanName
                             ) { result ->
                                 isSaving = false
-
                                 result.fold(
                                     onSuccess = { profile ->
                                         displayName = profile.displayName
@@ -389,9 +527,8 @@ fun LiraProfileScreen(
                                             "Tu perfil se actualizó correctamente."
                                     },
                                     onFailure = { error ->
-                                        errorMessage =
-                                            error.localizedMessage
-                                                ?: "No se pudieron guardar los cambios."
+                                        errorMessage = error.localizedMessage
+                                            ?: "No se pudieron guardar los cambios."
                                     }
                                 )
                             }
@@ -408,12 +545,9 @@ fun LiraProfileScreen(
                     contentColor = Color.Black
                 )
             ) {
-                Text(
-                    if (isSaving) "Guardando..." else "Guardar cambios"
-                )
+                Text(if (isSaving) "Guardando..." else "Guardar cambios")
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
             OutlinedButton(
                 onClick = {
@@ -451,7 +585,6 @@ fun LiraProfileScreen(
 
         if (errorMessage.isNotBlank()) {
             Spacer(modifier = Modifier.height(16.dp))
-
             Text(
                 text = errorMessage,
                 color = ProfileError,
@@ -461,7 +594,6 @@ fun LiraProfileScreen(
 
         if (successMessage.isNotBlank()) {
             Spacer(modifier = Modifier.height(16.dp))
-
             Text(
                 text = successMessage,
                 color = ProfileMuted,
