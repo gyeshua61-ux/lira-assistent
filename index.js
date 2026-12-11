@@ -13,6 +13,7 @@ const githubConnectRoute = require('./api/github-connect-route');
 const groupsRoute = require('./api/groups-route');
 const groupGitHubRoute = require('./api/group-github-route');
 const accountsRoute = require('./api/accounts-route');
+const profileCoverRoute = require('./api/profile-cover-route');
 const privateChatRoute = require('./api/private-chat-route');
 
 const {
@@ -60,7 +61,6 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.use('/api', apiLimiter);
-
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -93,6 +93,9 @@ app.use('/api', groupGitHubRoute);
 
 // API de cuentas e identificadores LIRA.
 app.use('/api', accountsRoute);
+
+// API de portadas de perfil: imagen o video.
+app.use('/api', profileCoverRoute);
 
 // Sistema de aprendizaje de LIRA.
 app.use('/api', learningSystem.learningRouter);
