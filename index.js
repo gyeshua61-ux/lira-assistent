@@ -75,11 +75,12 @@ app.get('/health', (req, res) => {
 // API del asistente LIRA.
 app.use('/api', chatRoute);
 
+// Conexión individual de GitHub.
+// Debe estar antes de las rutas que exigen autenticación.
+app.use('/api', githubConnectRoute);
+
 // API de conversaciones privadas.
 app.use('/api', privateChatRoute);
-
-// Conexión individual de GitHub.
-app.use('/api', githubConnectRoute);
 
 // API privada del administrador.
 app.use('/api', adminRoute);
