@@ -457,8 +457,7 @@ fun GroupScreen(
             onOpenInvitations = { selectedSection = "invitations" },
             onExplore = { selectedSection = "explore" }
         )
-
-        Column(
+                Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
@@ -684,7 +683,7 @@ fun GroupScreen(
                     )
                 }
             } else if (selectedSection == "invitations") {
-                Column(
+                                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -873,7 +872,7 @@ fun GroupScreen(
                     }
                 }
 
-                HorizontalDivider(color = GroupCharcoal.copy(alpha = 0.6f))
+                HorizontalDivider(color = GroupCharcoal)
 
                 if (groups.isEmpty() && isLoadingGroups) {
                     Box(
@@ -918,7 +917,7 @@ fun GroupScreen(
                                 contentColor = GroupWhite
                             )
                         ) {
-                            Text(
+                                                       Text(
                                 if (loadError.isNotBlank()) "Reintentar"
                                 else "Crear comunidad"
                             )
@@ -964,7 +963,7 @@ fun GroupScreen(
 
                     if (selectedSection == "text") {
                         Text(
-                            "CANALES DE TEXTO",
+                            "GENERAL",
                             color = GroupMuted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -1040,7 +1039,7 @@ fun GroupScreen(
                         }
 
                         else -> {
-                                                        Row(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 17.dp, vertical = 12.dp),
@@ -1085,13 +1084,6 @@ fun GroupScreen(
                             ) {
                                 items(messages) { item ->
                                     GroupMessageItem(item)
-                                }
-
-                                item {
-                                    ProjectsCommunityCard(onOpenProjects)
-                                    GitHubCollaborationCard {
-                                        showGroupInfo = true
-                                    }
                                 }
                             }
 
@@ -1148,7 +1140,7 @@ fun GroupScreen(
                                                     time = "Ahora",
                                                     mine = true
                                                 )
-                                            )
+                                                                                            )
                                             messageText = ""
                                         }
                                     }
@@ -1286,7 +1278,7 @@ fun GroupScreen(
                     }
                 }
             },
-                        confirmButton = {
+            confirmButton = {
                 TextButton(
                     enabled = newGroupName.isNotBlank() && !isCreatingGroup,
                     onClick = {
@@ -1378,7 +1370,7 @@ fun GroupScreen(
             confirmButton = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                                    ) {
                     if (canManageGroup) {
                         TextButton(
                             onClick = {
@@ -1544,7 +1536,7 @@ fun GroupScreen(
                     )
 
                     when {
-                                                loadingJoinRequestsGroupIds.contains(selectedGroupId) -> {
+                        loadingJoinRequestsGroupIds.contains(selectedGroupId) -> {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.Center
@@ -1608,7 +1600,7 @@ fun GroupScreen(
                                             color = GroupWhite,
                                             fontSize = 12.sp
                                         )
-                                        Text(
+                                                                                Text(
                                             request.profile.liraId.ifBlank { "@usuario" },
                                             color = GroupMuted,
                                             fontSize = 10.sp
@@ -1838,7 +1830,7 @@ private fun VoiceChannelsSection(
                         description,
                         color = GroupMuted,
                         fontSize = 11.sp
-                    )
+                                            )
                 }
                 Text("›", color = GroupSilver, fontSize = 23.sp)
             }
@@ -2024,7 +2016,6 @@ private fun GroupMessageItem(
         }
     }
 }
-
 @Composable
 private fun GroupCommunityRail(
     groups: List<LiraGroup>,
@@ -2148,3 +2139,4 @@ private fun GroupCommunityRail(
         }
     }
 }
+    
