@@ -177,8 +177,7 @@ fun LiraPublicProfileScreen(
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
-
-                    Button(
+                                        Button(
                         onClick = { retryKey++ }
                     ) {
                         Text("Reintentar")
@@ -205,6 +204,7 @@ fun LiraPublicProfileScreen(
                                 !currentProfile.coverUrl.isNullOrBlank() -> {
                                 LiraProfileCoverVideo(
                                     url = currentProfile.coverUrl,
+                                    playWithAudio = true,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
