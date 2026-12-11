@@ -1,0 +1,425 @@
+'use strict';
+
+const fs = require('fs').promises;
+const path = require('path');
+const crypto = require('crypto');
+
+const groupsStore = require('../memory/groups');
+
+const STORAGE_DIR = path.resolve(
+  process.env.LIRA_GROUP_GITHUB_DIR ||
+  '/data/group-github'
+);
+
+const STORAGE_FILE = path.join(
+  STORAGE_DIR,
+  'integrations.json'
+);
+
+let writeQueue = Promise.resolve();
+
+function validateUserId(userId) {
+  if (
+    typeof userId !== 'string' ||
+    !userId.trim() ||
+    userId.trim().length > 128
+  ) {
+    throw new Error('Se necesita una cuenta LIRA válida.');
+  }
+
+  return userId.trim();
+}
+
+function validateGroupId(groupId) {
+  if (
+    typeof groupId !== 'string' ||
+    !/^[a-f0-9-]{36}$/i.test(groupId)
+  ) {
+    throw new Error('La comunidad solicitada no es válida.');
+  }
+
+  return groupId;
+}
+
+async function ensureStorage() {
+  await fs.mkdir(STORAGE_DIR, {
+    recursive: true,
+    mode: 0o700
+  });
+
+  const stats = await fs.lstat(STORAGE_DIR);
+
+  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+    throw new Error(
+      'El almacenamiento GitHub de comunidades no es válido.'
+    );
+  }
+
+  await fs.chmod(STORAGE_DIR, 0o700);
+}
+
+async function readStore() {
+  await ensureStorage();
+
+  try {
+    const stats = await fs.lstat(STORAGE_FILE);
+
+    if (stats.isSymbolicLink() || !stats.isFile()) {
+      throw new Error(
+        'El registro GitHub de comunidades no es válido.'
+      );
+    }
+
+    const content = await fs.readFile(
+      STORAGE_FILE,
+      'utf8'
+    );
+
+    const store = JSON.parse(content);
+
+    if (
+      !store ||
+      store.version !== 1 ||
+      !Array.isArray(store.integrations)
+    ) {
+      throw new Error(
+        'El almacenamiento GitHub de comunidades está dañado.'
+      );
+    }
+
+    return store;
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return {
+        version: 1,
+        integrations: []
+      };
+    }
+
+    throw error;
+  }
+}
+
+async function writeStore(store) {
+  const temporaryFile = path.join(
+    STORAGE_DIR,
+    `${crypto.randomUUID()}.tmp`
+  );
+
+  try {
+    await fs.writeFile(
+      temporaryFile,
+      JSON.stringify(store, null, 2),
+      {
+        encoding: 'utf8',
+        flag: 'wx',
+        mode: 0o600
+      }
+    );
+
+    await fs.rename(
+      temporaryFile,
+      STORAGE_FILE
+    );
+
+    await fs.chmod(STORAGE_FILE, 0o600);
+  } catch (error) {
+    await fs.rm(
+      temporaryFile,
+      { force: true }
+    ).catch(() => {});
+
+    throw error;
+  }
+}
+
+async function updateStore(operation) {
+  const currentOperation = writeQueue
+    .catch(() => {})
+    .then(async () => {
+      const store = await readStore();
+      const result = await operation(store);
+
+      await writeStore(store);
+
+      return result;
+    });
+
+  writeQueue = currentOperation;
+
+  return currentOperation;
+}
+
+async function readOperation(operation) {
+  const currentOperation = writeQueue
+    .catch(() => {})
+    .then(async () => {
+      const store = await readStore();
+
+      return operation(store);
+    });
+
+  writeQueue = currentOperation;
+
+  return currentOperation;
+}
+
+async function requireMember(userId, groupId) {
+  const members = await groupsStore.listGroupMembers(
+    userId,
+    groupId
+  );
+
+  const member = members.find(
+    item => item.userId === userId
+  );
+
+  if (!member) {
+    throw new Error(
+      'No perteneces a esta comunidad.'
+    );
+  }
+
+  return member;
+}
+
+async function requireManager(userId, groupId) {
+  const member = await requireMember(
+    userId,
+    groupId
+  );
+
+  if (!['OWNER', 'ADMIN'].includes(member.role)) {
+    throw new Error(
+      'No tienes permisos para administrar esta comunidad.'
+    );
+  }
+
+  return member;
+}
+
+function findIntegration(store, groupId) {
+  return store.integrations.find(
+    item => item.groupId === groupId
+  ) || null;
+}
+
+function cloneIntegration(integration) {
+  if (!integration) {
+    return null;
+  }
+
+  return JSON.parse(
+    JSON.stringify(integration)
+  );
+}
+
+function normalizeRepositories(repositories) {
+  if (!Array.isArray(repositories)) {
+    throw new Error(
+      'La lista de repositorios no es válida.'
+    );
+  }
+
+  if (repositories.length > 100) {
+    throw new Error(
+      'No puedes autorizar más de 100 repositorios.'
+    );
+  }
+
+  const normalized = [];
+  const seen = new Set();
+
+  for (const repository of repositories) {
+    if (
+      !repository ||
+      typeof repository !== 'object' ||
+      typeof repository.fullName !== 'string'
+    ) {
+      throw new Error(
+        'Uno de los repositorios seleccionados no es válido.'
+      );
+    }
+
+    const fullName = repository.fullName.trim();
+
+    if (
+      !/^[a-zA-Z0-9_.-]{1,100}\/[a-zA-Z0-9_.-]{1,100}$/.test(
+        fullName
+      )
+    ) {
+      throw new Error(
+        'El identificador de un repositorio no es válido.'
+      );
+    }
+
+    if (seen.has(fullName.toLowerCase())) {
+      continue;
+    }
+
+    seen.add(fullName.toLowerCase());
+
+    normalized.push({
+      name: String(repository.name || '').slice(0, 100),
+      fullName,
+      private: repository.private === true,
+      defaultBranch: String(
+        repository.defaultBranch || ''
+      ).slice(0, 200),
+      url: String(repository.url || '').slice(0, 500)
+    });
+  }
+
+  return normalized;
+}
+
+async function getGroupGitHubIntegration(
+  userId,
+  groupId
+) {
+  const cleanUserId = validateUserId(userId);
+  const cleanGroupId = validateGroupId(groupId);
+
+  await requireMember(
+    cleanUserId,
+    cleanGroupId
+  );
+
+  return readOperation(store => {
+    const integration = findIntegration(
+      store,
+      cleanGroupId
+    );
+
+    return cloneIntegration(integration);
+  });
+}
+
+async function connectGroupGitHub(
+  userId,
+  groupId,
+  accountLogin
+) {
+  const cleanUserId = validateUserId(userId);
+  const cleanGroupId = validateGroupId(groupId);
+
+  await requireManager(
+    cleanUserId,
+    cleanGroupId
+  );
+
+  if (
+    typeof accountLogin !== 'string' ||
+    !/^[a-zA-Z0-9-]{1,100}$/.test(accountLogin.trim())
+  ) {
+    throw new Error(
+      'La cuenta GitHub no es válida.'
+    );
+  }
+
+  const cleanAccountLogin = accountLogin.trim();
+  const now = new Date().toISOString();
+
+  return updateStore(store => {
+    const existing = findIntegration(
+      store,
+      cleanGroupId
+    );
+
+    const integration = {
+      groupId: cleanGroupId,
+      connectedBy: cleanUserId,
+      accountLogin: cleanAccountLogin,
+      selectedRepositories: existing
+        ? existing.selectedRepositories
+        : [],
+      connectedAt: now,
+      updatedAt: now
+    };
+
+    if (existing) {
+      Object.assign(existing, integration);
+    } else {
+      store.integrations.push(integration);
+    }
+
+    return cloneIntegration(integration);
+  });
+}
+
+async function saveGroupGitHubRepositories(
+  userId,
+  groupId,
+  repositories
+) {
+  const cleanUserId = validateUserId(userId);
+  const cleanGroupId = validateGroupId(groupId);
+
+  await requireManager(
+    cleanUserId,
+    cleanGroupId
+  );
+
+  const normalized = normalizeRepositories(
+    repositories
+  );
+
+  return updateStore(store => {
+    const integration = findIntegration(
+      store,
+      cleanGroupId
+    );
+
+    if (!integration) {
+      throw new Error(
+        'Primero debes conectar GitHub con esta comunidad.'
+      );
+    }
+
+    if (integration.connectedBy !== cleanUserId) {
+      throw new Error(
+        'Debes conectar tu propia cuenta GitHub antes de administrar los repositorios.'
+      );
+    }
+
+    integration.selectedRepositories = normalized;
+    integration.updatedAt = new Date().toISOString();
+
+    return cloneIntegration(integration);
+  });
+}
+
+async function disconnectGroupGitHub(
+  userId,
+  groupId
+) {
+  const cleanUserId = validateUserId(userId);
+  const cleanGroupId = validateGroupId(groupId);
+
+  await requireManager(
+    cleanUserId,
+    cleanGroupId
+  );
+
+  return updateStore(store => {
+    const index = store.integrations.findIndex(
+      item => item.groupId === cleanGroupId
+    );
+
+    if (index !== -1) {
+      store.integrations.splice(index, 1);
+    }
+
+    return {
+      disconnected: true,
+      groupId: cleanGroupId
+    };
+  });
+}
+
+module.exports = {
+  getGroupGitHubIntegration,
+  connectGroupGitHub,
+  saveGroupGitHubRepositories,
+  disconnectGroupGitHub
+};
