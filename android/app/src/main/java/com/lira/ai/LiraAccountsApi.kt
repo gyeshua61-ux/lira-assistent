@@ -23,6 +23,13 @@ data class LiraAccountProfileLookup(
     val photoUrl: String?
 )
 
+data class LiraAccountSearchResult(
+    val uid: String,
+    val liraId: String,
+    val displayName: String,
+    val photoUrl: String?
+)
+
 data class LiraPublicProfile(
     val liraId: String,
     val displayName: String,
@@ -192,6 +199,16 @@ object LiraAccountsApi {
                         )
                     } catch (error: Exception) {
                         callback(
+                            Result.failure(
+                                Exception(
+                                    "La respuesta del perfil no es válida.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                                        callback(
                             Result.failure(
                                 Exception(
                                     "La respuesta del perfil no es válida.",
@@ -390,8 +407,7 @@ fun getPublicProfile(
                             value.toString().takeIf { it.isNotBlank() }
                         }
                     }
-
-                    callback(
+                                        callback(
                         Result.success(
                             LiraPublicProfile(
                                 liraId = data.getString("liraId"),
@@ -590,8 +606,7 @@ fun getPublicProfile(
                 "Accept",
                 "application/json"
             )
-
-            connection.setRequestProperty(
+                        connection.setRequestProperty(
                 "Authorization",
                 "Bearer $token"
             )
