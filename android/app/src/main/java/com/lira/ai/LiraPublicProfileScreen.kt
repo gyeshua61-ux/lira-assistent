@@ -5,9 +5,12 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,51 +20,57 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.net.URL
 
 private val PublicProfileBackground = Color(0xFF08090B)
+private val PublicProfileSurface = Color(0xFF191B20)
 private val PublicProfileWhite = Color(0xFFF0F1F3)
 private val PublicProfileMuted = Color(0xFFAEB3BC)
-private val PublicProfileSurface = Color(0xFF191B20)
+private val PublicProfileBorder = Color(0xFF55585F)
+
+private val publicProfileImageHandler =
+    Handler(Looper.getMainLooper())
 
 @Composable
 fun LiraPublicProfileScreen(
     liraId: String,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    val handler = remember {
-        Handler(Looper.getMainLooper())
-    }
-
     var profile by remember(liraId) {
         mutableStateOf<LiraPublicProfile?>(null)
     }
-    var photoBitmap by remember {
+    var photoBitmap by remember(liraId) {
         mutableStateOf<ImageBitmap?>(null)
     }
-    var coverBitmap by remember {
+    var coverBitmap by remember(liraId) {
         mutableStateOf<ImageBitmap?>(null)
     }
-    var isLoading by remember {
+    var isLoading by remember(liraId) {
         mutableStateOf(true)
     }
-    var errorMessage by remember {
+    var errorMessage by remember(liraId) {
         mutableStateOf("")
     }
+    var retryKey by remember(liraId) {
+        mutableIntStateOf(0)
+    }
 
-    LaunchedEffect(liraId) {
+    LaunchedEffect(liraId, retryKey) {
+        isLoading = true
+        errorMessage = ""
+        profile = null
+
         LiraAccountsApi.getPublicProfile(liraId) { result ->
             result.fold(
-                onSuccess = {
-                    profile = it
+                onSuccess = { publicProfile ->
+                    profile = publicProfile
                     isLoading = false
                 },
-                onFailure = {
-                    errorMessage = it.localizedMessage
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
                         ?: "No se pudo cargar este perfil."
                     isLoading = false
                 }
@@ -70,21 +79,20 @@ fun LiraPublicProfileScreen(
     }
 
     LaunchedEffect(profile?.photoUrl) {
-        val url = profile?.photoUrl
+        val imageUrl = profile?.photoUrl
+        photoBitmap = null
 
-        if (url.isNullOrBlank()) {
-            photoBitmap = null
-        } else {
+        if (!imageUrl.isNullOrBlank()) {
             Thread {
                 try {
-                    val bitmap = URL(url).openStream().use {
+                    val bitmap = URL(imageUrl).openStream().use {
                         BitmapFactory.decodeStream(it)
                     }
-                    handler.post {
+                    publicProfileImageHandler.post {
                         photoBitmap = bitmap?.asImageBitmap()
                     }
                 } catch (_: Exception) {
-                    handler.post {
+                    publicProfileImageHandler.post {
                         photoBitmap = null
                     }
                 }
@@ -93,21 +101,23 @@ fun LiraPublicProfileScreen(
     }
 
     LaunchedEffect(profile?.coverUrl, profile?.coverType) {
-        val url = profile?.coverUrl
+        val imageUrl = profile?.coverUrl
+        coverBitmap = null
 
-        if (url.isNullOrBlank() || profile?.coverType != "image") {
-            coverBitmap = null
-        } else {
+        if (
+            !imageUrl.isNullOrBlank() &&
+            profile?.coverType == "image"
+        ) {
             Thread {
                 try {
-                    val bitmap = URL(url).openStream().use {
+                    val bitmap = URL(imageUrl).openStream().use {
                         BitmapFactory.decodeStream(it)
                     }
-                    handler.post {
+                    publicProfileImageHandler.post {
                         coverBitmap = bitmap?.asImageBitmap()
                     }
                 } catch (_: Exception) {
-                    handler.post {
+                    publicProfileImageHandler.post {
                         coverBitmap = null
                     }
                 }
@@ -123,138 +133,194 @@ fun LiraPublicProfileScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = onBack) {
                 Text(
-                    "‹ Volver",
-                    color = PublicProfileWhite,
-                    fontSize = 17.sp
-                )
-            }
-
-            Text(
-                "Perfil",
-                color = PublicProfileWhite,
-                fontSize = 20.sp
-            )
-        }
-
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
+                    text = "Volver",
                     color = PublicProfileWhite
                 )
             }
-        } else if (errorMessage.isNotBlank()) {
+
             Text(
-                text = errorMessage,
-                color = Color(0xFFFF7777),
-                modifier = Modifier.padding(24.dp)
+                text = "Perfil",
+                color = PublicProfileWhite,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold
             )
-        } else {
-            profile?.let { account ->
-                              Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(160.dp)
-                        .background(PublicProfileSurface)
+        }
+
+        when {
+            isLoading -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    when {
-                        account.coverType == "video" &&
-                            !account.coverUrl.isNullOrBlank() -> {
-                            LiraProfileCoverVideo(
-                                url = account.coverUrl,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                    CircularProgressIndicator(
+                        color = PublicProfileWhite
+                    )
+                }
+            }
 
-                        account.coverType == "image" &&
-                            coverBitmap != null -> {
-                            Image(
-                                bitmap = coverBitmap!!,
-                                contentDescription = "Portada del perfil",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
+            errorMessage.isNotBlank() -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(28.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = errorMessage,
+                        color = PublicProfileMuted
+                    )
 
-                        else -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "Perfil de LIRA",
-                                    color = PublicProfileMuted
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Button(
+                        onClick = { retryKey++ }
+                    ) {
+                        Text("Reintentar")
+                    }
+                }
+            }
+
+            profile != null -> {
+                val currentProfile = profile!!
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .background(PublicProfileSurface)
+                    ) {
+                        when {
+                            currentProfile.coverType == "video" &&
+                                !currentProfile.coverUrl.isNullOrBlank() -> {
+                                LiraProfileCoverVideo(
+                                    url = currentProfile.coverUrl,
+                                    modifier = Modifier.fillMaxSize()
                                 )
+                            }
+
+                            currentProfile.coverType == "image" &&
+                                coverBitmap != null -> {
+                                Image(
+                                    bitmap = coverBitmap!!,
+                                    contentDescription = "Portada del perfil",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+
+                            else -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(PublicProfileSurface),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "LIRA",
+                                        color = PublicProfileMuted,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        letterSpacing = 4.sp
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .offset(y = 52.dp)
-                            .size(104.dp)
-                            .clip(CircleShape)
-                            .background(PublicProfileSurface)
-                            .padding(4.dp),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp)
                     ) {
-                        if (photoBitmap != null) {
-                            Image(
-                                bitmap = photoBitmap!!,
-                                contentDescription = "Foto de perfil",
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF30333A)),
-                                contentAlignment = Alignment.Center
-                            ) {
+                        Box(
+                            modifier = Modifier
+                                .offset(y = (-42).dp)
+                                .size(104.dp)
+                                .clip(CircleShape)
+                                .background(PublicProfileSurface)
+                                .border(
+                                    width = 3.dp,
+                                    color = PublicProfileBackground,
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (photoBitmap != null) {
+                                Image(
+                                    bitmap = photoBitmap!!,
+                                    contentDescription = "Foto de perfil",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
                                 Text(
-                                    account.displayName
+                                    text = currentProfile.displayName
                                         .firstOrNull()
                                         ?.uppercase() ?: "L",
                                     color = PublicProfileWhite,
-                                    fontSize = 34.sp
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
+
+                        Column(
+                            modifier = Modifier.offset(y = (-28).dp)
+                        ) {
+                            Text(
+                                text = currentProfile.displayName
+                                    .ifBlank { "Usuario LIRA" },
+                                color = PublicProfileWhite,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(modifier = Modifier.height(5.dp))
+
+                            Text(
+                                text = currentProfile.liraId,
+                                color = PublicProfileMuted,
+                                fontSize = 14.sp
+                            )
+
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            HorizontalDivider(
+                                color = PublicProfileBorder.copy(alpha = 0.45f)
+                            )
+
+                            Spacer(modifier = Modifier.height(22.dp))
+
+                            Text(
+                                text = "Publicaciones",
+                                color = PublicProfileWhite,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Text(
+                                text = "Todavía no hay publicaciones para mostrar.",
+                                color = PublicProfileMuted,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(62.dp))
-
-                Text(
-                    text = account.displayName.ifBlank {
-                        "Usuario de LIRA"
-                    },
-                    color = PublicProfileWhite,
-                    fontSize = 23.sp,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = account.liraId,
-                    color = PublicProfileMuted,
-                    fontSize = 14.sp,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                )
             }
         }
     }
