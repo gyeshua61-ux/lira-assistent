@@ -198,8 +198,7 @@ object LiraGroupGitHubApi {
             ?: throw Exception(
                 "La lista de repositorios no es válida."
             )
-
-        val repositories = mutableListOf<LiraGroupGitHubRepository>()
+                    val repositories = mutableListOf<LiraGroupGitHubRepository>()
 
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
@@ -398,7 +397,7 @@ private fun GroupGitHubRepositoriesPanel(
     }
 
     var selectedNames by remember(groupId) {
-        mutableStateOf<Set<String>>(emptySet())
+                mutableStateOf<Set<String>>(emptySet())
     }
 
     var isLoading by remember(groupId) {
@@ -597,8 +596,7 @@ private fun GroupGitHubRepositoriesPanel(
                 }
             }
         }
-
-        if (errorMessage.isNotBlank()) {
+                if (errorMessage.isNotBlank()) {
             Text(
                 errorMessage,
                 color = GroupGitHubError,
@@ -798,7 +796,7 @@ private fun GroupGitHubRepositoriesPanel(
                     },
                     enabled = !isConnecting && !isLoading,
                     modifier = Modifier
-                        .fillMaxWidth()
+                                            .fillMaxWidth()
                         .height(49.dp),
                     shape = RoundedCornerShape(11.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -887,7 +885,9 @@ private fun GroupGitHubRepositoriesPanel(
     if (showDisconnectConfirmation) {
         AlertDialog(
             onDismissRequest = {
-                showDisconnectConfirmation = false
+                if (!isDisconnecting) {
+                    showDisconnectConfirmation = false
+                }
             },
             containerColor = GroupGitHubGraphite,
             title = {
@@ -899,4 +899,66 @@ private fun GroupGitHubRepositoriesPanel(
             text = {
                 Text(
                     "Se quitará la integración GitHub de esta comunidad y dejarán de compartirse sus repositorios.",
-                    color = Gro
+                    color = GroupGitHubSilver
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDisconnecting,
+                    onClick = {
+                        if (isDisconnecting) return@TextButton
+
+                        isDisconnecting = true
+                        errorMessage = ""
+                        noticeMessage = ""
+
+                        LiraGroupGitHubApi.disconnectGroup(
+                            groupId
+                        ) { result ->
+                            isDisconnecting = false
+                            showDisconnectConfirmation = false
+
+                            result.onSuccess {
+                                status = LiraGroupGitHubStatus(
+                                    connected = false,
+                                    accountLogin = null,
+                                    selectedRepositoryCount = 0
+                                )
+                                selectedRepositories = emptyList()
+                                availableRepositories = emptyList()
+                                selectedNames = emptySet()
+                                noticeMessage =
+                                    "GitHub se desconectó de esta comunidad."
+                            }.onFailure { error ->
+                                errorMessage = error.localizedMessage
+                                    ?: "No se pudo desconectar GitHub."
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        if (isDisconnecting) {
+                            "Desconectando..."
+                        } else {
+                            "Desconectar"
+                        },
+                        color = GroupGitHubError
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDisconnecting,
+                    onClick = {
+                        showDisconnectConfirmation = false
+                    }
+                ) {
+                    Text(
+                        "Cancelar",
+                        color = GroupGitHubSilver
+                    )
+                }
+            }
+        )
+    }
+}
