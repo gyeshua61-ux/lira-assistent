@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('fs').promises;
@@ -44,6 +43,27 @@ function validateGroupId(groupId) {
   }
 
   return groupId;
+}
+
+function validateRepositoryName(owner, repo) {
+  if (
+    typeof owner !== 'string' ||
+    typeof repo !== 'string'
+  ) {
+    throw new Error('El repositorio solicitado no es válido.');
+  }
+
+  const fullName = `${owner.trim()}/${repo.trim()}`;
+
+  if (
+    !/^[a-zA-Z0-9_.-]{1,100}\/[a-zA-Z0-9_.-]{1,100}$/.test(
+      fullName
+    )
+  ) {
+    throw new Error('El identificador del repositorio no es válido.');
+  }
+
+  return fullName;
 }
 
 async function ensureStorage() {
@@ -277,7 +297,6 @@ function normalizeRepositories(repositories) {
 
   return normalized;
 }
-
 async function getGroupGitHubIntegration(
   userId,
   groupId
@@ -297,6 +316,71 @@ async function getGroupGitHubIntegration(
     );
 
     return cloneIntegration(integration);
+  });
+}
+
+/**
+ * Devuelve un repositorio únicamente cuando:
+ * 1. El usuario pertenece a la comunidad.
+ * 2. Existe una integración GitHub para esa comunidad.
+ * 3. El repositorio está seleccionado expresamente.
+ *
+ * Esta comprobación debe ejecutarse antes de cualquier
+ * lectura de ramas, archivos o commits.
+ */
+async function getSelectedGroupGitHubRepository(
+  userId,
+  groupId,
+  owner,
+  repo
+) {
+  const cleanUserId = validateUserId(userId);
+  const cleanGroupId = validateGroupId(groupId);
+
+  const requestedFullName = validateRepositoryName(
+    owner,
+    repo
+  );
+
+  await requireMember(
+    cleanUserId,
+    cleanGroupId
+  );
+
+  return readOperation(store => {
+    const integration = findIntegration(
+      store,
+      cleanGroupId
+    );
+
+    if (!integration) {
+      throw new Error(
+        'GitHub no está conectado a esta comunidad.'
+      );
+    }
+
+    const selectedRepositories =
+      integration.selectedRepositories || [];
+
+    const selectedRepository = selectedRepositories.find(
+      item =>
+        typeof item.fullName === 'string' &&
+        item.fullName.toLowerCase() ===
+          requestedFullName.toLowerCase()
+    );
+
+    if (!selectedRepository) {
+      throw new Error(
+        'Este repositorio no está autorizado para la comunidad.'
+      );
+    }
+
+    return {
+      repository: JSON.parse(
+        JSON.stringify(selectedRepository)
+      ),
+      installationId: integration.installationId
+    };
   });
 }
 
@@ -363,12 +447,22 @@ async function connectGroupGitHub(
       cleanGroupId
     );
 
-    const sameInstallation = existing &&
-      existing.installationId === installationId;
+    if (
+      existing &&
+      existing.installationId !== installationId
+    ) {
+      throw new Error(
+        'Esta comunidad ya tiene otra instalación GitHub vinculada. Desconéctala antes de cambiarla.'
+      );
+    }
+
+    const sameInstallation = Boolean(existing);
 
     const integration = {
       groupId: cleanGroupId,
-      connectedBy: cleanUserId,
+      connectedBy: sameInstallation
+        ? existing.connectedBy
+        : cleanUserId,
       installationId,
       accountId,
       accountLogin,
@@ -399,6 +493,8 @@ async function saveGroupGitHubRepositories(
   const cleanUserId = validateUserId(userId);
   const cleanGroupId = validateGroupId(groupId);
 
+  // Cualquier OWNER o ADMIN puede administrar
+  // los repositorios de la integración comunitaria.
   await requireManager(
     cleanUserId,
     cleanGroupId
@@ -420,25 +516,9 @@ async function saveGroupGitHubRepositories(
       );
     }
 
-    if (integration.connectedBy !== cleanUserId) {
-      throw new Error(
-        'Debes conectar tu propia cuenta GitHub antes de administrar los repositorios.'
-      );
-    }
-
-    // Comprobar que la conexión personal continúa activa.
-    const connection = getGitHubConnection(cleanUserId);
-
-    if (
-      !connection ||
-      String(connection.installationId) !==
-        integration.installationId
-    ) {
-      throw new Error(
-        'La conexión GitHub ha cambiado o ya no está disponible.'
-      );
-    }
-
+    // La ruta debe comprobar previamente que cada
+    // repositorio pertenece realmente a la instalación.
+    // Este módulo conserva únicamente la selección autorizada.
     integration.selectedRepositories = normalized;
     integration.updatedAt = new Date().toISOString();
 
@@ -476,6 +556,7 @@ async function disconnectGroupGitHub(
 
 module.exports = {
   getGroupGitHubIntegration,
+  getSelectedGroupGitHubRepository,
   connectGroupGitHub,
   saveGroupGitHubRepositories,
   disconnectGroupGitHub
