@@ -1,0 +1,6 @@
+data class LiraAccountSearchResult(
+    val uid: String,
+    val liraId: String,
+    val displayName: String,
+    val photoUrl: String?
+)
