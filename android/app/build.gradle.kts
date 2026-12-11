@@ -39,6 +39,7 @@ android {
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
+    val media3Version = "1.11.1"
 
     implementation(composeBom)
     androidTestImplementation(composeBom)
@@ -49,6 +50,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
+
+    // Media3 - reproducción de video
+    implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-ui:$media3Version")
 
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
