@@ -24,11 +24,13 @@ data class LiraAccountProfileLookup(
     val photoUrl: String?
 )
 
-data class LiraAccountSearchResult(
-    val uid: String,
+data class LiraPublicProfile(
     val liraId: String,
     val displayName: String,
-    val photoUrl: String?
+    val photoUrl: String?,
+    val coverUrl: String?,
+    val coverType: String?
+)
 )
 
 object LiraAccountsApi {
