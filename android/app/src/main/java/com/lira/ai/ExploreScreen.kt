@@ -1,7 +1,7 @@
 package com.lira.ai
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,7 +54,6 @@ private val ExploreError = Color(0xFFFF7777)
 fun ExploreScreen(
     onBack: () -> Unit = {},
     onOpenProfile: (String) -> Unit = {}
-) {
 ) {
     var searchText by remember {
         mutableStateOf("")
@@ -197,8 +197,7 @@ fun ExploreScreen(
                     fontSize = 32.sp
                 )
             }
-
-            Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
 
             Column {
                 Text(
@@ -321,7 +320,10 @@ fun ExploreScreen(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         AccountResultCard(
-                            account = account
+                            account = account,
+                            onClick = {
+                                onOpenProfile(account.liraId)
+                            }
                         )
                     }
                 }
@@ -395,7 +397,7 @@ fun ExploreScreen(
                             Text(
                                 text = "Intentar nuevamente",
                                 color = ExploreWhite
-                            )
+                                                            )
                         }
                     }
                 }
@@ -475,11 +477,13 @@ private fun ExploreSectionTitle(
 
 @Composable
 private fun AccountResultCard(
-    account: LiraAccountSearchResult
+    account: LiraAccountSearchResult,
+    onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .background(
                 ExploreSurfaceLight,
                 RoundedCornerShape(14.dp)
@@ -593,8 +597,7 @@ private fun PublicGroupCard(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
+                        Text(
                 text = "${group.memberCount} miembros · Pública",
                 color = ExploreMuted,
                 fontSize = 11.sp
