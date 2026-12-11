@@ -98,7 +98,7 @@ fun LiraProfileScreen(
     }
 
     LaunchedEffect(photoUrl) {
-        val imageUrl = photoUrl
+                val imageUrl = photoUrl
         if (imageUrl.isNullOrBlank()) {
             photoBitmap = null
         } else {
@@ -198,8 +198,7 @@ fun LiraProfileScreen(
                     ?: throw IllegalArgumentException(
                         "No se pudo identificar el formato de la portada."
                     )
-
-                val allowedTypes = setOf(
+                                    val allowedTypes = setOf(
                     "image/jpeg", "image/png", "image/webp",
                     "video/mp4", "video/quicktime", "video/webm"
                 )
@@ -298,26 +297,18 @@ fun LiraProfileScreen(
                 .background(ProfileSurface),
             contentAlignment = Alignment.Center
         ) {
-            if (coverType == "image" && coverBitmap != null) {
+                        if (coverType == "image" && coverBitmap != null) {
                 Image(
                     bitmap = coverBitmap!!,
                     contentDescription = "Portada del perfil",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
-            } else if (coverType == "video") {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "▶",
-                        color = ProfileWhite,
-                        fontSize = 27.sp
-                    )
-                    Text(
-                        text = "Video de portada guardado",
-                        color = ProfileMuted,
-                        fontSize = 12.sp
-                    )
-                }
+            } else if (coverType == "video" && !coverUrl.isNullOrBlank()) {
+                LiraProfileCoverVideo(
+                    url = coverUrl!!,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
                 Text(
                     text = "Tu portada",
@@ -406,7 +397,7 @@ fun LiraProfileScreen(
 
         if (isUploadingPhoto) {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
+                        Text(
                 text = "Subiendo fotografía...",
                 color = ProfileMuted,
                 fontSize = 13.sp
@@ -506,7 +497,7 @@ fun LiraProfileScreen(
                         !Regex("^[a-zA-Z0-9_]{3,20}$").matches(cleanId) -> {
                             errorMessage =
                                 "El identificador debe tener entre 3 y 20 caracteres."
-                        }
+                                                    }
 
                         else -> {
                             isSaving = true
@@ -606,7 +597,7 @@ fun LiraProfileScreen(
         OutlinedButton(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = ProfileWhite
             )
