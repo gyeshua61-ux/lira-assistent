@@ -1,0 +1,49 @@
+name: Backend LIRA
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "api/**"
+      - "integrations/**"
+      - "memory/**"
+      - "index.js"
+      - "package.json"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "api/**"
+      - "integrations/**"
+      - "memory/**"
+      - "index.js"
+      - "package.json"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+jobs:
+  syntax-check:
+    name: Revisar sintaxis del backend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Comprobar archivos principales
+        run: |
+          node --check index.js
+          node --check api/config.js
+          node --check api/github.js
+          node --check api/github-connect-route.js
+          node --check api/group-github-route.js
+          node --check integrations/github-connections.js
+          node --check integrations/group-github.js
+          node --check memory/groups.js
