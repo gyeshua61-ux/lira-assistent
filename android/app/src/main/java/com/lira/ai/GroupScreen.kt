@@ -198,7 +198,7 @@ fun GroupScreen(
             result.onSuccess { account ->
                 if (account.uid == currentUid) adminNotice = "No puedes invitarte a ti mismo."
                 else foundInviteAccount = account
-                            }.onFailure { error ->
+                                            }.onFailure { error ->
                 adminNotice = error.message ?: "No se encontró esa cuenta LIRA."
             }
         }
@@ -398,7 +398,7 @@ fun GroupScreen(
                 if (!membersLoadedGroupIds.contains(groupId)) membersLoadedGroupIds.add(groupId)
             }.onFailure { error ->
                                 adminNotice = error.message ?: "No se pudieron cargar los miembros."
-            }
+                            }
         }
     }
 
@@ -598,7 +598,7 @@ fun GroupScreen(
                                 .weight(1f)
                                 .fillMaxWidth(),
                                                         contentAlignment = Alignment.Center
-                        ) {
+                                                    ) {
                             CircularProgressIndicator(color = GroupSilver)
                         }
                     }
@@ -797,8 +797,7 @@ fun GroupScreen(
                                                     "Rechazar",
                                                     color = GroupSilver,
                                                     fontSize = 11.sp
-                                                                                                    )
-                                            }
+                                                                                                }
                                             TextButton(
                                                 onClick = {
                                                     respondToGroupInvitation(invitation, true)
@@ -998,7 +997,7 @@ fun GroupScreen(
                                         color = if (active) GroupWhite else GroupMuted,
                                         fontSize = 10.sp
                                                                             )
-                                }
+                                                                    }
                             }
                         }
                     }
@@ -1031,7 +1030,19 @@ fun GroupScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                             ) {
-                                GitHubConnectionPanel()
+                                if (selectedGroupId.isNotBlank()) {
+                                    CommunityGitHubSection(
+                                        groupId = selectedGroupId,
+                                        canManageGroup = canManageGroup
+                                    )
+                                } else {
+                                    Text(
+                                        "Selecciona una comunidad para utilizar GitHub.",
+                                        color = GroupSilver,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(17.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -1198,7 +1209,8 @@ fun GroupScreen(
                                 )
                                 Text(
                                                                         "${group.members} miembros",
-                                    color = GroupMuted,
+                                                                                                    )
+                                                                    color = GroupMuted,
                                     fontSize = 10.sp
                                 )
                             }
@@ -1398,7 +1410,7 @@ fun GroupScreen(
                 Text("Administración", color = GroupWhite)
             },
                         text = {
-                Column(
+                                            Column(
                     modifier = Modifier
                         .heightIn(max = 440.dp)
                         .verticalScroll(rememberScrollState()),
@@ -1598,7 +1610,7 @@ fun GroupScreen(
                                             fontSize = 12.sp
                                         )
                                                                                 Text(
-                                            request.profile.liraId.ifBlank { "@usuario" },
+                                                                                                                                request.profile.liraId.ifBlank { "@usuario" },
                                             color = GroupMuted,
                                             fontSize = 10.sp
                                         )
@@ -1798,7 +1810,7 @@ private fun VoiceChannelsSection(
             "Sala general" to "Conversaciones de la comunidad",
             "Reunión de proyectos" to "Organización y colaboración",
                         "Zona de trabajo" to "Trabajo en equipo"
-        ).forEach { (name, description) ->
+                    ).forEach { (name, description) ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1998,7 +2010,7 @@ private fun GroupCommunityRail(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 10.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -2080,4 +2092,3 @@ private fun GroupCommunityRail(
         }
     }
 }
-            
