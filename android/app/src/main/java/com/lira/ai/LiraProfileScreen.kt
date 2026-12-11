@@ -31,11 +31,11 @@ private val ProfileMuted = Color(0xFFAEB3BC)
 private val ProfileBorder = Color(0xFF55585F)
 private val ProfileError = Color(0xFFFF7777)
 private val ProfileSurface = Color(0xFF191B20)
-
 private val profileImageHandler =
     Handler(Looper.getMainLooper()
+
 @Composable
-fun LiraProfileScreen(
+fun LiraProfileScreen
 
     onLogout: () -> Unit,
     onBack: () -> Unit
@@ -429,7 +429,7 @@ fun LiraProfileScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
 
-            )
+            
         }
 
         Spacer(modifier = Modifier.height(30.dp))
