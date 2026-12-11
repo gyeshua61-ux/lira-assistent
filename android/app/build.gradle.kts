@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.lira.ai"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.lira.ai"
