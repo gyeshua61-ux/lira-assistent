@@ -148,8 +148,7 @@ fun GroupScreen(
     val joiningGroupIds = remember {
         mutableStateListOf<String>()
     }
-
-    var joinNotice by remember { mutableStateOf("") }
+        var joinNotice by remember { mutableStateOf("") }
 
     val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
 
@@ -298,7 +297,7 @@ fun GroupScreen(
         if (processingInvitationIds.contains(invitation.id)) return
         processingInvitationIds.add(invitation.id)
         LiraGroupsApi.respondToInvitation(invitation.groupId, invitation.id, accepted) { result ->
-            processingInvitationIds.remove(invitation.id)
+                       processingInvitationIds.remove(invitation.id)
             result.onSuccess {
                 receivedInvitations.removeAll { it.id == invitation.id }
                 if (accepted) {
@@ -448,7 +447,7 @@ fun GroupScreen(
             groups = groups,
             selectedGroupId = selectedGroupId,
             selectedSection = selectedSection,
-            onSelectGroup = { groupId ->
+                        onSelectGroup = { groupId ->
                 selectedGroupId = groupId
                 selectedSection = "text"
                 selectedChannel = "general"
@@ -598,7 +597,7 @@ fun GroupScreen(
                                 .weight(1f)
                                 .fillMaxWidth(),
                                                         contentAlignment = Alignment.Center
-                                                    ) {
+                                                                                ) {
                             CircularProgressIndicator(color = GroupSilver)
                         }
                     }
@@ -748,7 +747,7 @@ fun GroupScreen(
                             contentPadding = PaddingValues(bottom = 12.dp)
                         ) {
                             items(receivedInvitations, key = { it.id }) { invitation ->
-                                Column(
+                                                                Column(
                                     Modifier
                                         .fillMaxWidth()
                                         .background(
@@ -797,7 +796,8 @@ fun GroupScreen(
                                                     "Rechazar",
                                                     color = GroupSilver,
                                                     fontSize = 11.sp
-                                                                                                }
+                                                )
+                                            }
                                             TextButton(
                                                 onClick = {
                                                     respondToGroupInvitation(invitation, true)
@@ -891,14 +891,7 @@ fun GroupScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            "Todavía no tienes comunidades",
-                            color = GroupWhite,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            loadError.ifBlank {
+                                                        loadError.ifBlank {
                                 "Puedes crear una comunidad o explorar las públicas."
                             },
                             color = GroupMuted,
@@ -1048,7 +1041,7 @@ fun GroupScreen(
 
                         else -> {
                             Row(
-                                modifier = Modifier
+                                                                modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 17.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1198,7 +1191,7 @@ fun GroupScreen(
                                 group.initial,
                                 color = GroupWhite,
                                 fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
+                                                                fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.width(11.dp))
                             Column(Modifier.weight(1f)) {
@@ -1208,9 +1201,8 @@ fun GroupScreen(
                                     fontSize = 13.sp
                                 )
                                 Text(
-                                                                        "${group.members} miembros",
-                                                                                                    )
-                                                                    color = GroupMuted,
+                                    "${group.members} miembros",
+                                    color = GroupMuted,
                                     fontSize = 10.sp
                                 )
                             }
@@ -1348,7 +1340,7 @@ fun GroupScreen(
                         selectedGroup.description,
                         color = GroupSilver,
                         fontSize = 13.sp
-                    )
+                                            )
                     HorizontalDivider(color = GroupCharcoal)
                     Text(
                         "${selectedGroup.members} miembros",
@@ -1498,7 +1490,7 @@ fun GroupScreen(
                         enabled = !isSearchingInviteAccount && !isSendingInvitation
                     )
                     Row(
-                        Modifier.fillMaxWidth(),
+                                                Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(
@@ -1648,7 +1640,7 @@ fun GroupScreen(
                                                         selectedGroupId,
                                                         request,
                                                         false
-                                                    )
+                                                                                                            )
                                                 },
                                                 contentPadding = PaddingValues(
                                                     horizontal = 4.dp,
@@ -1798,7 +1790,7 @@ private fun VoiceChannelsSection(
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
         )
-        Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(7.dp))
         Text(
             "Espacios para conversar en directo.",
             color = GroupMuted,
@@ -1948,7 +1940,7 @@ private fun GroupMessageItem(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     item.author,
-                    color = GroupWhite,
+                                        color = GroupWhite,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -2092,3 +2084,4 @@ private fun GroupCommunityRail(
         }
     }
 }
+    
