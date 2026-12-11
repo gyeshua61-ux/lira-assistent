@@ -57,7 +57,7 @@ const CLIENT_ERROR_MESSAGES = [
   'La ruta indicada no corresponde a un archivo.',
   'El archivo supera el límite de lectura de 1 MB.',
   'GitHub no devolvió el contenido del archivo en un formato compatible.'
-];
+];'El límite de commits debe estar entre 1 y 100.',
 
 function getErrorStatus(error) {
   if (FORBIDDEN_MESSAGES.includes(error.message)) {
