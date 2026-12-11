@@ -354,7 +354,76 @@ object LiraAccountsApi {
             )
         }
     }
+fun getPublicProfile(
+    liraId: String,
+    callback: (Result<LiraPublicProfile>) -> Unit
+) {
+    val cleanId = liraId.trim().removePrefix("@")
 
+    if (!isValidLiraId(cleanId)) {
+        callback(
+            Result.failure(
+                IllegalArgumentException(
+                    "El identificador LIRA no es válido."
+                )
+            )
+        )
+        return
+    }
+
+    val encodedId = URLEncoder.encode(cleanId, "UTF-8")
+
+    request(
+        method = "GET",
+        path = "/api/accounts/public/$encodedId"
+    ) { result ->
+        result.fold(
+            onSuccess = { json ->
+                try {
+                    val data = json.getJSONObject("result")
+
+                    fun nullableString(key: String): String? {
+                        val value = data.opt(key)
+                        return if (
+                            value == null ||
+                            value == JSONObject.NULL
+                        ) {
+                            null
+                        } else {
+                            value.toString().takeIf { it.isNotBlank() }
+                        }
+                    }
+
+                    callback(
+                        Result.success(
+                            LiraPublicProfile(
+                                liraId = data.getString("liraId"),
+                                displayName = data.optString(
+                                    "displayName", ""
+                                ),
+                                photoUrl = nullableString("photoUrl"),
+                                coverUrl = nullableString("coverUrl"),
+                                coverType = nullableString("coverType")
+                            )
+                        )
+                    )
+                } catch (error: Exception) {
+                    callback(
+                        Result.failure(
+                            Exception(
+                                "Los datos del perfil público no son válidos.",
+                                error
+                            )
+                        )
+                    )
+                }
+            },
+            onFailure = { error ->
+                callback(Result.failure(error))
+            }
+        )
+    }
+}
     // Validar formato del identificador.
     private fun isValidLiraId(value: String): Boolean {
         val normalized = value
