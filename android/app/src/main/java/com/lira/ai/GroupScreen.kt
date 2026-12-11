@@ -83,6 +83,15 @@ fun GroupScreen(
     val loadingJoinRequestsGroupIds = remember { mutableStateListOf<String>() }
     val processingJoinRequestIds = remember { mutableStateListOf<String>() }
     val joinRequestsErrors = remember { mutableStateMapOf<String, String>() }
+    val receivedInvitations = remember { mutableStateListOf<LiraRemoteInvitation>() }
+    val processingInvitationIds = remember { mutableStateListOf<String>() }
+    var isLoadingInvitations by remember { mutableStateOf(false) }
+    var invitationsError by remember { mutableStateOf("") }
+    var invitationNotice by remember { mutableStateOf("") }
+    var inviteSearchQuery by remember { mutableStateOf("") }
+    var foundInviteAccount by remember { mutableStateOf<LiraAccountSearchResult?>(null) }
+    var isSearchingInviteAccount by remember { mutableStateOf(false) }
+    var isSendingInvitation by remember { mutableStateOf(false) }
 
     val messagesByChannel = remember {
         mutableStateMapOf<String, SnapshotStateList<GroupMessage>>().apply {
@@ -162,6 +171,56 @@ fun GroupScreen(
         }
     }
 
+    fun loadReceivedInvitations() {
+        if (isLoadingInvitations) return
+        isLoadingInvitations = true
+        invitationsError = ""
+        invitationNotice = ""
+        LiraGroupsApi.getMyInvitations { result ->
+            isLoadingInvitations = false
+            result.onSuccess { response ->
+                receivedInvitations.clear()
+                receivedInvitations.addAll(LiraGroupsModels.invitations(response))
+            }.onFailure { error ->
+                invitationsError = error.message ?: "No se pudieron cargar las invitaciones recibidas."
+            }
+        }
+    }
+
+    fun searchAccountToInvite() {
+        val query = inviteSearchQuery.trim()
+        if (query.isBlank() || isSearchingInviteAccount) return
+        isSearchingInviteAccount = true
+        foundInviteAccount = null
+        adminNotice = ""
+        LiraAccountsApi.searchAccount(query) { result ->
+            isSearchingInviteAccount = false
+            result.onSuccess { account ->
+                if (account.uid == currentUid) adminNotice = "No puedes invitarte a ti mismo."
+                else foundInviteAccount = account
+            }.onFailure { error ->
+                adminNotice = error.message ?: "No se encontró esa cuenta LIRA."
+            }
+        }
+    }
+
+    fun sendGroupInvitation() {
+        val account = foundInviteAccount ?: return
+        if (isSendingInvitation) return
+        isSendingInvitation = true
+        adminNotice = ""
+        LiraGroupsApi.inviteUser(selectedGroupId, account.uid) { result ->
+            isSendingInvitation = false
+            result.onSuccess {
+                adminNotice = "Invitación enviada a ${account.liraId}."
+                inviteSearchQuery = ""
+                foundInviteAccount = null
+            }.onFailure { error ->
+                adminNotice = error.message ?: "No se pudo enviar la invitación."
+            }
+        }
+    }
+
     fun refreshGroupMembers(groupId: String) {
         LiraGroupsApi.getMembers(groupId) { result ->
             result.onSuccess { response ->
@@ -169,7 +228,7 @@ fun GroupScreen(
                 membersByGroup[groupId] =
                     mutableStateListOf<GroupMember>().apply {
                         remoteMembers.forEachIndexed { index, member ->
-                            val role = runCatching {
+                                                     val role = runCatching {
                                 GroupRole.valueOf(member.role.uppercase())
                             }.getOrDefault(GroupRole.MEMBER)
                             val displayName = if (member.userId == currentUid) "Tú"
@@ -235,6 +294,25 @@ fun GroupScreen(
         }
     }
 
+    fun respondToGroupInvitation(invitation: LiraRemoteInvitation, accepted: Boolean) {
+        if (processingInvitationIds.contains(invitation.id)) return
+        processingInvitationIds.add(invitation.id)
+        LiraGroupsApi.respondToInvitation(invitation.groupId, invitation.id, accepted) { result ->
+            processingInvitationIds.remove(invitation.id)
+            result.onSuccess {
+                receivedInvitations.removeAll { it.id == invitation.id }
+                if (accepted) {
+                    selectedGroupId = invitation.groupId
+                    selectedSection = "text"
+                    loadGroups()
+                    adminNotice = "Te has unido a ${invitation.groupName}."
+                } else invitationNotice = "Invitación rechazada."
+            }.onFailure { error ->
+                invitationsError = error.message ?: "No se pudo responder a la invitación."
+            }
+        }
+    }
+
     fun loadPublicGroups() {
         isLoadingExplore = true
         exploreError = ""
@@ -242,7 +320,7 @@ fun GroupScreen(
         LiraGroupsApi.getPublicGroups(limit = 50) { result ->
             result.onSuccess { response ->
                 val ownIds = groups.map { it.id }.toSet()
-                
+
                 publicGroups.clear()
                 publicGroups.addAll(
                     LiraGroupsModels.groups(response)
@@ -325,9 +403,8 @@ fun GroupScreen(
     }
 
     LaunchedEffect(selectedSection) {
-        if (selectedSection == "explore" && !hasLoadedExplore) {
-            loadPublicGroups()
-        }
+        if (selectedSection == "explore" && !hasLoadedExplore) loadPublicGroups()
+        if (selectedSection == "invitations") loadReceivedInvitations()
     }
 
     val selectedGroup = groups.firstOrNull {
@@ -381,8 +458,7 @@ fun GroupScreen(
             )
 
             Spacer(Modifier.width(12.dp))
-
-            Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f)) {
                 Text(
                     "COMUNIDADES",
                     color = GroupWhite,
@@ -426,6 +502,7 @@ fun GroupScreen(
         ) {
             listOf(
                 "Mis comunidades" to "text",
+                "Invitaciones" to "invitations",
                 "Explorar" to "explore"
             ).forEach { (label, id) ->
                 val active = selectedSection == id
@@ -609,8 +686,7 @@ fun GroupScreen(
                     }
                 }
             }
-
-            if (joinNotice.isNotBlank()) {
+                        if (joinNotice.isNotBlank()) {
                 Text(
                     joinNotice,
                     color = GroupSilver,
@@ -620,6 +696,66 @@ fun GroupScreen(
                         vertical = 8.dp
                     )
                 )
+            }
+        } else if (selectedSection == "invitations") {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("INVITACIONES RECIBIDAS", color = GroupWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("Comunidades que te han invitado.", color = GroupMuted, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = { loadReceivedInvitations() }) {
+                        Text("Actualizar", color = GroupSilver, fontSize = 11.sp)
+                    }
+                }
+                when {
+                    isLoadingInvitations -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = GroupSilver)
+                    }
+                    invitationsError.isNotBlank() && receivedInvitations.isEmpty() -> Column(
+                        Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(invitationsError, color = GroupSilver, fontSize = 12.sp)
+                        TextButton(onClick = { loadReceivedInvitations() }) { Text("Reintentar", color = GroupWhite) }
+                    }
+                    receivedInvitations.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text("No tienes invitaciones pendientes.", color = GroupMuted, fontSize = 13.sp)
+                    }
+                    else -> LazyColumn(
+                        Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 12.dp)
+                    ) {
+                        items(receivedInvitations, key = { it.id }) { invitation ->
+                            Column(
+                                Modifier.fillMaxWidth().background(GroupGraphite, RoundedCornerShape(14.dp)).padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text(invitation.groupName, color = GroupWhite, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                if (invitation.groupDescription.isNotBlank()) Text(invitation.groupDescription, color = GroupMuted, fontSize = 11.sp)
+                                Text("Invitación recibida", color = GroupSilver, fontSize = 10.sp)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                    if (processingInvitationIds.contains(invitation.id)) {
+                                        CircularProgressIndicator(Modifier.size(20.dp), color = GroupSilver, strokeWidth = 2.dp)
+                                    } else {
+                                        TextButton(onClick = { respondToGroupInvitation(invitation, false) }) {
+                                            Text("Rechazar", color = GroupSilver, fontSize = 11.sp)
+                                        }
+                                        TextButton(onClick = { respondToGroupInvitation(invitation, true) }) {
+                                            Text("Aceptar", color = GroupWhite, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (invitationsError.isNotBlank() && receivedInvitations.isNotEmpty()) Text(invitationsError, color = GroupSilver, fontSize = 11.sp)
+                if (invitationNotice.isNotBlank()) Text(invitationNotice, color = GroupSilver, fontSize = 11.sp)
             }
         } else {
             if (groups.isNotEmpty()) {
@@ -797,9 +933,8 @@ fun GroupScreen(
                             }
                         }
                     }
-                }
-
-                HorizontalDivider(
+                                }
+                                                HorizontalDivider(
                     color = GroupCharcoal.copy(alpha = 0.55f),
                     modifier = Modifier.padding(top = 9.dp)
                 )
@@ -1010,7 +1145,7 @@ fun GroupScreen(
                     }
                 }
             },
-            confirmButton = {
+                    confirmButton = {
                 TextButton(onClick = { showGroupSelector = false }) {
                     Text("Cerrar", color = GroupWhite)
                 }
@@ -1240,7 +1375,7 @@ fun GroupScreen(
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
+                                                                Box(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .background(GroupCharcoal, CircleShape),
@@ -1270,6 +1405,36 @@ fun GroupScreen(
                         }
                     }
 
+                    HorizontalDivider(color = GroupCharcoal)
+                    Text("INVITAR A UNA CUENTA LIRA", color = GroupMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = inviteSearchQuery,
+                        onValueChange = { inviteSearchQuery = it; foundInviteAccount = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Identificador exacto, por ejemplo @usuario") },
+                        singleLine = true,
+                        enabled = !isSearchingInviteAccount && !isSendingInvitation
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(
+                            enabled = inviteSearchQuery.isNotBlank() && !isSearchingInviteAccount && !isSendingInvitation,
+                            onClick = { searchAccountToInvite() }
+                        ) { Text(if (isSearchingInviteAccount) "Buscando..." else "Buscar cuenta", color = GroupWhite) }
+                    }
+                    foundInviteAccount?.let { account ->
+                        Row(
+                            Modifier.fillMaxWidth().background(GroupCharcoal, RoundedCornerShape(10.dp)).padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(account.displayName, color = GroupWhite, fontSize = 12.sp)
+                                Text(account.liraId, color = GroupMuted, fontSize = 10.sp)
+                            }
+                            TextButton(enabled = !isSendingInvitation, onClick = { sendGroupInvitation() }) {
+                                Text(if (isSendingInvitation) "Enviando..." else "Invitar", color = GroupWhite)
+                            }
+                        }
+                    }
                     HorizontalDivider(color = GroupCharcoal)
                     Text("SOLICITUDES PARA UNIRSE", color = GroupMuted,
                         fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -1439,7 +1604,6 @@ private fun PublicGroupCard(
         }
     }
 }
-
 @Composable
 private fun VoiceChannelsSection(
     modifier: Modifier = Modifier
@@ -1620,7 +1784,6 @@ private fun GitHubCollaborationCard(
         }
     }
 }
-
 @Composable
 private fun GroupMessageItem(
     item: GroupMessage
