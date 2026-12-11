@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.os.Handler
@@ -30,7 +29,6 @@ data class LiraPublicProfile(
     val photoUrl: String?,
     val coverUrl: String?,
     val coverType: String?
-)
 )
 
 object LiraAccountsApi {
@@ -200,6 +198,8 @@ object LiraAccountsApi {
                                     error
                                 )
                             )
+                        )
+                                                    )
                         )
                     }
                 },
@@ -399,7 +399,7 @@ fun getPublicProfile(
                             LiraPublicProfile(
                                 liraId = data.getString("liraId"),
                                 displayName = data.optString(
-                                    "displayName", ""
+                                                                        "displayName", ""
                                 ),
                                 photoUrl = nullableString("photoUrl"),
                                 coverUrl = nullableString("coverUrl"),
@@ -423,7 +423,6 @@ fun getPublicProfile(
             }
         )
     }
-}
     // Validar formato del identificador.
     private fun isValidLiraId(value: String): Boolean {
         val normalized = value
@@ -600,7 +599,7 @@ fun getPublicProfile(
 
             connection.setRequestProperty(
                 "Content-Type",
-                contentType
+                                contentType
             )
 
             connection.setFixedLengthStreamingMode(
@@ -676,3 +675,5 @@ fun getPublicProfile(
         }
     }
 }
+                
+                        
