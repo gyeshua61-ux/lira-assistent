@@ -36,7 +36,7 @@ private val profileImageHandler =
     Handler(Looper.getMainLooper())
 
 @Composable
-fun LiraProfileScreen
+fun LiraProfileScreen(
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
