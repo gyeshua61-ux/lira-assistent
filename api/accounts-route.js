@@ -440,3 +440,85 @@ router.get('/accounts/search', async (req, res) => {
 });
 
 module.exports = router;
+// Consultar el perfil público de otra cuenta LIRA.
+router.get('/accounts/public/:liraId', async (req, res) => {
+  const normalizedLiraId = normalizeLiraId(req.params.liraId);
+
+  if (!normalizedLiraId) {
+    return res.status(400).json({
+      success: false,
+      error: 'El identificador LIRA no es válido.'
+    });
+  }
+
+  try {
+    const db = getDatabase();
+
+    const identifierSnapshot = await db
+      .collection('liraIds')
+      .doc(normalizedLiraId)
+      .get();
+
+    if (!identifierSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró este perfil.'
+      });
+    }
+
+    const identifier = identifierSnapshot.data();
+
+    if (!identifier || !identifier.uid) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró este perfil.'
+      });
+    }
+
+    const profileSnapshot = await db
+      .collection('users')
+      .doc(identifier.uid)
+      .get();
+
+    if (!profileSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró este perfil.'
+      });
+    }
+
+    const profile = profileSnapshot.data() || {};
+    const publicLiraId = normalizeLiraId(
+      profile.liraId || profile.normalizedLiraId || normalizedLiraId
+    );
+
+    if (!publicLiraId) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró este perfil.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      result: {
+        liraId: `@${publicLiraId}`,
+        displayName: profile.displayName || '',
+        photoUrl: profile.photoUrl || null,
+        coverUrl: profile.coverUrl || null,
+        coverType: profile.coverType || null
+      }
+    });
+
+  } catch (error) {
+    console.error('[PUBLIC_PROFILE_ERROR]', {
+      code: error.code || 'PUBLIC_PROFILE_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudo consultar el perfil público.'
+    });
+  }
+});
