@@ -1,7 +1,7 @@
 package com.lira.ai
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,7 +51,9 @@ private val ExploreError = Color(0xFFFF7777)
 
 @Composable
 fun ExploreScreen(
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {}
+) {
 ) {
     var searchText by remember {
         mutableStateOf("")
