@@ -178,7 +178,7 @@ object LiraAccountsApi {
             body = body
         ) { result ->
             result.fold(
-                onSuccess = { json ->
+                               onSuccess = { json ->
                     try {
                         val data = json.getJSONObject("result")
 
@@ -198,8 +198,6 @@ object LiraAccountsApi {
                                     error
                                 )
                             )
-                        )
-                                                    )
                         )
                     }
                 },
@@ -359,8 +357,7 @@ fun getPublicProfile(
     callback: (Result<LiraPublicProfile>) -> Unit
 ) {
     val cleanId = liraId.trim().removePrefix("@")
-
-    if (!isValidLiraId(cleanId)) {
+        if (!isValidLiraId(cleanId)) {
         callback(
             Result.failure(
                 IllegalArgumentException(
@@ -399,7 +396,7 @@ fun getPublicProfile(
                             LiraPublicProfile(
                                 liraId = data.getString("liraId"),
                                 displayName = data.optString(
-                                                                        "displayName", ""
+                                    "displayName", ""
                                 ),
                                 photoUrl = nullableString("photoUrl"),
                                 coverUrl = nullableString("coverUrl"),
@@ -423,6 +420,8 @@ fun getPublicProfile(
             }
         )
     }
+    }
+
     // Validar formato del identificador.
     private fun isValidLiraId(value: String): Boolean {
         val normalized = value
@@ -538,7 +537,7 @@ fun getPublicProfile(
                 JSONObject(responseText)
             } catch (error: Exception) {
                 throw Exception(
-                    "El servidor devolvió una respuesta no válida."
+                                        "El servidor devolvió una respuesta no válida."
                 )
             }
 
@@ -599,7 +598,7 @@ fun getPublicProfile(
 
             connection.setRequestProperty(
                 "Content-Type",
-                                contentType
+                contentType
             )
 
             connection.setFixedLengthStreamingMode(
@@ -675,5 +674,3 @@ fun getPublicProfile(
         }
     }
 }
-                
-                        
