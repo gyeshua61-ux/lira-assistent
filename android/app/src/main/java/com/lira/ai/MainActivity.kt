@@ -223,7 +223,6 @@ fun LIRAApp() {
                 )
 
                 "profile" -> LiraProfileScreen(
-                    email = currentUser?.email ?: "Cuenta LIRA",
                     onLogout = {
                         auth.signOut()
                         currentScreen = "welcome"
