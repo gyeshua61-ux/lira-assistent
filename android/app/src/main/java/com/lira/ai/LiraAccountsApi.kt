@@ -22,13 +22,13 @@ data class LiraAccountProfileLookup(
     val email: String?,
     val photoUrl: String?
 )
-
 data class LiraAccountSearchResult(
     val uid: String,
     val liraId: String,
     val displayName: String,
     val photoUrl: String?
 )
+
 
 data class LiraPublicProfile(
     val liraId: String,
@@ -178,14 +178,13 @@ object LiraAccountsApi {
             put("liraId", cleanLiraId)
             put("displayName", cleanDisplayName)
         }
-
-        request(
+                request(
             method = "POST",
             path = "/api/accounts/profile",
             body = body
         ) { result ->
             result.fold(
-                               onSuccess = { json ->
+                onSuccess = { json ->
                     try {
                         val data = json.getJSONObject("result")
 
@@ -199,16 +198,6 @@ object LiraAccountsApi {
                         )
                     } catch (error: Exception) {
                         callback(
-                            Result.failure(
-                                Exception(
-                                    "La respuesta del perfil no es válida.",
-                                    error
-                                )
-                            )
-                        )
-                    }
-                },
-                                        callback(
                             Result.failure(
                                 Exception(
                                     "La respuesta del perfil no es válida.",
@@ -297,7 +286,7 @@ object LiraAccountsApi {
         }
     }
 
-// Buscar una cuenta mediante su identificador exacto.
+    // Buscar una cuenta mediante su identificador exacto.
     fun searchAccount(
         liraId: String,
         callback: (Result<LiraAccountSearchResult>) -> Unit
@@ -369,73 +358,75 @@ object LiraAccountsApi {
             )
         }
     }
-fun getPublicProfile(
-    liraId: String,
-    callback: (Result<LiraPublicProfile>) -> Unit
-) {
-    val cleanId = liraId.trim().removePrefix("@")
+        fun getPublicProfile(
+        liraId: String,
+        callback: (Result<LiraPublicProfile>) -> Unit
+    ) {
+        val cleanId = liraId.trim().removePrefix("@")
+
         if (!isValidLiraId(cleanId)) {
-        callback(
-            Result.failure(
-                IllegalArgumentException(
-                    "El identificador LIRA no es válido."
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El identificador LIRA no es válido."
+                    )
                 )
             )
-        )
-        return
-    }
+            return
+        }
 
-    val encodedId = URLEncoder.encode(cleanId, "UTF-8")
+        val encodedId = URLEncoder.encode(cleanId, "UTF-8")
 
-    request(
-        method = "GET",
-        path = "/api/accounts/public/$encodedId"
-    ) { result ->
-        result.fold(
-            onSuccess = { json ->
-                try {
-                    val data = json.getJSONObject("result")
+        request(
+            method = "GET",
+            path = "/api/accounts/public/$encodedId"
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val data = json.getJSONObject("result")
 
-                    fun nullableString(key: String): String? {
-                        val value = data.opt(key)
-                        return if (
-                            value == null ||
-                            value == JSONObject.NULL
-                        ) {
-                            null
-                        } else {
-                            value.toString().takeIf { it.isNotBlank() }
+                        fun nullableString(key: String): String? {
+                            val value = data.opt(key)
+                            return if (
+                                value == null ||
+                                value == JSONObject.NULL
+                            ) {
+                                null
+                            } else {
+                                value.toString().takeIf { it.isNotBlank() }
+                            }
                         }
+
+                        callback(
+                            Result.success(
+                                LiraPublicProfile(
+                                    liraId = data.getString("liraId"),
+                                    displayName = data.optString(
+                                        "displayName", ""
+                                    ),
+                                    photoUrl = nullableString("photoUrl"),
+                                    coverUrl = nullableString("coverUrl"),
+                                    coverType = nullableString("coverType")
+                                )
+                            )
+                        )
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "Los datos del perfil público no son válidos.",
+                                    error
+                                )
+                            )
+                        )
                     }
-                                        callback(
-                        Result.success(
-                            LiraPublicProfile(
-                                liraId = data.getString("liraId"),
-                                displayName = data.optString(
-                                    "displayName", ""
-                                ),
-                                photoUrl = nullableString("photoUrl"),
-                                coverUrl = nullableString("coverUrl"),
-                                coverType = nullableString("coverType")
-                            )
-                        )
-                    )
-                } catch (error: Exception) {
-                    callback(
-                        Result.failure(
-                            Exception(
-                                "Los datos del perfil público no son válidos.",
-                                error
-                            )
-                        )
-                    )
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
                 }
-            },
-            onFailure = { error ->
-                callback(Result.failure(error))
-            }
-        )
-    }
+            )
+        }
     }
 
     // Validar formato del identificador.
@@ -548,12 +539,11 @@ fun getPublicProfile(
                     reader.readText()
                 }
             } ?: ""
-
-            val responseJson = try {
+                        val responseJson = try {
                 JSONObject(responseText)
             } catch (error: Exception) {
                 throw Exception(
-                                        "El servidor devolvió una respuesta no válida."
+                    "El servidor devolvió una respuesta no válida."
                 )
             }
 
@@ -606,7 +596,8 @@ fun getPublicProfile(
                 "Accept",
                 "application/json"
             )
-                        connection.setRequestProperty(
+
+            connection.setRequestProperty(
                 "Authorization",
                 "Bearer $token"
             )
