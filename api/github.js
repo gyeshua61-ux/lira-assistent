@@ -239,6 +239,36 @@ async function listRepositoryFilesForInstallation(
       }))
   };
 }
+
+/**
+ * Adaptador de compatibilidad para el lector individual.
+ * Mantiene la firma usada por tools/github-reader.js.
+ */
+async function listRepositoryFiles(
+  userId,
+  owner,
+  repo,
+  branch
+) {
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  const connection = getGitHubConnection(userId);
+
+  if (!connection || !connection.installationId) {
+    throw new Error(
+      'Este usuario todavía no ha conectado GitHub.'
+    );
+  }
+
+  return listRepositoryFilesForInstallation(
+    connection.installationId,
+    owner,
+    repo,
+    branch
+  );
+}
 /**
  * Lee el contenido de un archivo usando la instalación
  * vinculada a la comunidad.
@@ -278,7 +308,10 @@ async function readRepositoryFileForInstallation(
     );
   }
 
-  if (data.encoding !== 'base64' || typeof data.content !== 'string') {
+  if (
+    data.encoding !== 'base64' ||
+    typeof data.content !== 'string'
+  ) {
     throw new Error(
       'GitHub no devolvió el contenido del archivo en un formato compatible.'
     );
