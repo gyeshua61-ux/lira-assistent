@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,44 +34,41 @@ import androidx.compose.ui.unit.sp
 
 private val GitHubPanelBlack = Color(0xFF08090B)
 private val GitHubPanelGraphite = Color(0xFF17191D)
-private val GitHubPanelCharcoal = Color(0xFF292C32)
 private val GitHubPanelWhite = Color(0xFFF0F1F3)
 private val GitHubPanelMuted = Color(0xFFAEB3BC)
 private val GitHubPanelError = Color(0xFFFF7777)
+private val GitHubPanelSuccess = Color(0xFF9BC9A7)
+
+object LiraGitHubCallbackSignal {
+    var refreshVersion by mutableIntStateOf(0)
+        private set
+
+    fun notifyCallback() {
+        refreshVersion++
+    }
+}
 
 @Composable
 fun GitHubConnectionPanel(
-    refreshKey: Boolean = false
+    refreshKey: Int = 0
 ) {
     val context = LocalContext.current
+    val callbackVersion = LiraGitHubCallbackSignal.refreshVersion
 
     var status by remember {
         mutableStateOf<LiraGitHubStatus?>(null)
     }
 
-    var isLoading by remember {
-        mutableStateOf(false)
-    }
-
-    var isConnecting by remember {
-        mutableStateOf(false)
-    }
-
-    var isDisconnecting by remember {
-        mutableStateOf(false)
-    }
+    var isLoading by remember { mutableStateOf(false) }
+    var isConnecting by remember { mutableStateOf(false) }
+    var isDisconnecting by remember { mutableStateOf(false) }
 
     var showDisconnectConfirmation by remember {
         mutableStateOf(false)
     }
 
-    var errorMessage by remember {
-        mutableStateOf("")
-    }
-
-    var noticeMessage by remember {
-        mutableStateOf("")
-    }
+    var errorMessage by remember { mutableStateOf("") }
+    var noticeMessage by remember { mutableStateOf("") }
 
     fun refreshStatus() {
         if (isLoading) return
@@ -95,7 +92,7 @@ fun GitHubConnectionPanel(
         }
     }
 
-    LaunchedEffect(refreshKey) {
+    LaunchedEffect(refreshKey, callbackVersion) {
         refreshStatus()
     }
 
@@ -149,7 +146,7 @@ fun GitHubConnectionPanel(
                         )
 
                         Text(
-                            "Consultando conexión...",
+                            text = "Consultando conexión...",
                             color = GitHubPanelMuted,
                             fontSize = 12.sp
                         )
@@ -159,15 +156,14 @@ fun GitHubConnectionPanel(
                 status?.connected == true -> {
                     Text(
                         text = "Cuenta conectada",
-                        color = Color(0xFF9BC9A7),
+                        color = GitHubPanelSuccess,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
 
                     Text(
-                        text = status?.account?.let {
-                            "@$it"
-                        } ?: "Cuenta GitHub autorizada",
+                        text = status?.account?.let { "@$it" }
+                            ?: "Cuenta GitHub autorizada",
                         color = GitHubPanelWhite,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium
@@ -261,7 +257,6 @@ fun GitHubConnectionPanel(
                                         Intent.ACTION_VIEW,
                                         Uri.parse(installUrl)
                                     )
-
                                     context.startActivity(intent)
                                 } catch (error: Exception) {
                                     errorMessage =
@@ -327,13 +322,13 @@ fun GitHubConnectionPanel(
             containerColor = GitHubPanelGraphite,
             title = {
                 Text(
-                    "Desconectar GitHub",
+                    text = "Desconectar GitHub",
                     color = GitHubPanelWhite
                 )
             },
             text = {
                 Text(
-                    "¿Quieres quitar la conexión de GitHub de tu cuenta LIRA?",
+                    text = "¿Quieres quitar la conexión de GitHub de tu cuenta LIRA?",
                     color = GitHubPanelMuted
                 )
             },
@@ -368,7 +363,7 @@ fun GitHubConnectionPanel(
                     }
                 ) {
                     Text(
-                        "Desconectar",
+                        text = "Desconectar",
                         color = GitHubPanelWhite
                     )
                 }
@@ -380,7 +375,7 @@ fun GitHubConnectionPanel(
                     }
                 ) {
                     Text(
-                        "Cancelar",
+                        text = "Cancelar",
                         color = GitHubPanelMuted
                     )
                 }
