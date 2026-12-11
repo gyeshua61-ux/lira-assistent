@@ -25,6 +25,7 @@ const STATE_DIR = path.resolve(
 );
 
 const STATE_TTL_SECONDS = 10 * 60;
+const LIRA_CALLBACK_URL = 'lira://github/callback?result=success';
 
 function getStateSecret() {
   const secret = process.env.LIRA_GITHUB_STATE_SECRET;
@@ -347,12 +348,9 @@ router.get('/github/connect/callback', async (req, res) => {
       connectedAt: new Date().toISOString()
     });
 
-    return res.status(200).json({
-      success: true,
-      connected: true,
-      account: installation.account.login,
-      message: 'GitHub se conectó correctamente con LIRA.'
-    });
+    // La conexión ya fue verificada y guardada.
+    // Ahora se devuelve al usuario a la aplicación LIRA.
+    return res.redirect(303, LIRA_CALLBACK_URL);
 
   } catch (error) {
     console.error('No se pudo completar la conexión GitHub.');
