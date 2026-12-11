@@ -5,15 +5,18 @@ const express = require('express');
 const { requireAuth } = require('./auth');
 
 const {
-  listRepositories
+  listRepositoriesForInstallation,
+  listRepositoryBranchesForInstallation,
+  listRepositoryFilesForInstallation,
+  readRepositoryFileForInstallation,
+  listRepositoryCommitsForInstallation
 } = require('./github');
 
-const {
-  getGitHubConnection
-} = require('../integrations/github-connections');
+const groupsStore = require('../memory/groups');
 
 const {
   getGroupGitHubIntegration,
+  getSelectedGroupGitHubRepository,
   connectGroupGitHub,
   saveGroupGitHubRepositories,
   disconnectGroupGitHub
@@ -27,8 +30,7 @@ const FORBIDDEN_MESSAGES = [
   'No perteneces a esta comunidad.',
   'No tienes permisos para administrar esta comunidad.',
   'No tienes acceso a esta comunidad.',
-  'Debes conectar tu propia cuenta GitHub antes de administrar los repositorios.',
-  'La conexión GitHub ha cambiado o ya no está disponible.'
+  'Este repositorio no está autorizado para la comunidad.'
 ];
 
 const NOT_FOUND_MESSAGES = [
@@ -38,7 +40,6 @@ const NOT_FOUND_MESSAGES = [
 const CLIENT_ERROR_MESSAGES = [
   'Se necesita una cuenta LIRA válida.',
   'La comunidad solicitada no es válida.',
-  'Primero debes conectar tu cuenta GitHub con LIRA.',
   'La instalación GitHub no es válida.',
   'No se pudo verificar la cuenta GitHub.',
   'La cuenta GitHub no es válida.',
@@ -46,7 +47,16 @@ const CLIENT_ERROR_MESSAGES = [
   'No puedes autorizar más de 100 repositorios.',
   'Uno de los repositorios seleccionados no es válido.',
   'El identificador de un repositorio no es válido.',
-  'Primero debes conectar GitHub con esta comunidad.'
+  'Primero debes conectar tu cuenta GitHub con LIRA.',
+  'Primero debes conectar GitHub con esta comunidad.',
+  'Esta comunidad ya tiene otra instalación GitHub vinculada. Desconéctala antes de cambiarla.',
+  'El propietario o repositorio no es válido.',
+  'La rama indicada no es válida.',
+  'La ruta del archivo no es válida.',
+  'El repositorio no tiene una rama predeterminada.',
+  'La ruta indicada no corresponde a un archivo.',
+  'El archivo supera el límite de lectura de 1 MB.',
+  'GitHub no devolvió el contenido del archivo en un formato compatible.'
 ];
 
 function getErrorStatus(error) {
@@ -60,6 +70,14 @@ function getErrorStatus(error) {
 
   if (CLIENT_ERROR_MESSAGES.includes(error.message)) {
     return 400;
+  }
+
+  if (error.status === 404) {
+    return 404;
+  }
+
+  if (error.status === 403) {
+    return 403;
   }
 
   return 500;
@@ -90,6 +108,15 @@ function sendError(res, error, operation) {
     return res.status(500).json({
       success: false,
       error: 'No se pudo completar la operación de GitHub.'
+    });
+  }
+
+  if (status === 403 || status === 404) {
+    return res.status(status).json({
+      success: false,
+      error: status === 403
+        ? 'No tienes autorización para consultar este recurso.'
+        : 'El recurso solicitado no existe.'
     });
   }
 
@@ -132,7 +159,77 @@ function sanitizeRepository(repository) {
   };
 }
 
+function validateRepositoryParams(req) {
+  const owner = req.params.owner;
+  const repo = req.params.repo;
+
+  const validName = /^[a-zA-Z0-9_.-]{1,100}$/;
+
+  if (
+    typeof owner !== 'string' ||
+    typeof repo !== 'string' ||
+    !validName.test(owner) ||
+    !validName.test(repo)
+  ) {
+    throw new Error(
+      'El propietario o repositorio no es válido.'
+    );
+  }
+
+  return { owner, repo };
+}
+
+function validateOptionalString(value, maxLength, errorMessage) {
+  if (value === undefined || value === null || value === '') {
+    return undefined;
+  }
+
+  if (
+    typeof value !== 'string' ||
+    value.length > maxLength ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
+    throw new Error(errorMessage);
+  }
+
+  return value;
+}
+
+/**
+ * Comprueba que el usuario sea OWNER o ADMIN.
+ * No depende de quién conectó originalmente GitHub.
+ */
+async function requireGroupManager(userId, groupId) {
+  const members = await groupsStore.listGroupMembers(
+    userId,
+    groupId
+  );
+
+  const member = members.find(
+    item => item.userId === userId
+  );
+
+  if (!member) {
+    throw new Error(
+      'No perteneces a esta comunidad.'
+    );
+  }
+
+  if (!['OWNER', 'ADMIN'].includes(member.role)) {
+    throw new Error(
+      'No tienes permisos para administrar esta comunidad.'
+    );
+  }
+}
+
+/**
+ * Obtiene la instalación vinculada a la comunidad.
+ * Solo debe utilizarse después de comprobar permisos
+ * de administración cuando la operación lo requiera.
+ */
 async function getActiveManagerIntegration(userId, groupId) {
+  await requireGroupManager(userId, groupId);
+
   const integration = await getGroupGitHubIntegration(
     userId,
     groupId
@@ -144,29 +241,38 @@ async function getActiveManagerIntegration(userId, groupId) {
     );
   }
 
-  if (integration.connectedBy !== userId) {
-    throw new Error(
-      'Debes conectar tu propia cuenta GitHub antes de administrar los repositorios.'
-    );
-  }
-
-  const connection = getGitHubConnection(userId);
-
   if (
-    !connection ||
-    String(connection.installationId) !==
-      String(integration.installationId)
+    !integration.installationId ||
+    !/^\d{1,20}$/.test(String(integration.installationId))
   ) {
     throw new Error(
-      'La conexión GitHub ha cambiado o ya no está disponible.'
+      'La instalación GitHub no es válida.'
     );
   }
 
   return integration;
 }
 
-// Conectar la cuenta GitHub del administrador
-// con una comunidad.
+/**
+ * Comprueba la selección autorizada antes de consultar
+ * cualquier contenido privado o público de GitHub.
+ */
+async function getAuthorizedRepository(
+  userId,
+  groupId,
+  owner,
+  repo
+) {
+  return getSelectedGroupGitHubRepository(
+    userId,
+    groupId,
+    owner,
+    repo
+  );
+}
+
+// Conectar GitHub con una comunidad.
+// Solo OWNER y ADMIN pueden hacerlo.
 router.post(
   '/groups/:groupId/github/connect',
   async (req, res) => {
@@ -187,7 +293,6 @@ router.post(
 );
 
 // Consultar el estado de GitHub de una comunidad.
-// Disponible para todos sus miembros.
 router.get(
   '/groups/:groupId/github/status',
   async (req, res) => {
@@ -207,8 +312,7 @@ router.get(
   }
 );
 
-// Consultar los repositorios autorizados por la comunidad.
-// Los miembros no reciben repositorios no seleccionados.
+// Consultar únicamente los repositorios seleccionados.
 router.get(
   '/groups/:groupId/github/repositories',
   async (req, res) => {
@@ -234,20 +338,20 @@ router.get(
     }
   }
 );
-
-// Consultar repositorios disponibles en la cuenta GitHub
-// conectada por el administrador de la comunidad.
+// Consultar repositorios disponibles para la instalación
+// GitHub vinculada a la comunidad.
+// Solo OWNER y ADMIN pueden ver esta lista.
 router.get(
   '/groups/:groupId/github/repositories/available',
   async (req, res) => {
     try {
-      await getActiveManagerIntegration(
+      const integration = await getActiveManagerIntegration(
         req.user.uid,
         req.params.groupId
       );
 
-      const repositories = await listRepositories(
-        req.user.uid
+      const repositories = await listRepositoriesForInstallation(
+        integration.installationId
       );
 
       return res.status(200).json({
@@ -261,8 +365,7 @@ router.get(
 );
 
 // Seleccionar repositorios para compartir con la comunidad.
-// Los datos se verifican contra la API de GitHub,
-// nunca se confía en los datos enviados por Android.
+// Se verifica cada repositorio contra la instalación real.
 router.post(
   '/groups/:groupId/github/repositories/select',
   async (req, res) => {
@@ -280,7 +383,7 @@ router.post(
         });
       }
 
-      await getActiveManagerIntegration(
+      const integration = await getActiveManagerIntegration(
         req.user.uid,
         req.params.groupId
       );
@@ -303,9 +406,10 @@ router.post(
         requestedNames.push(item.trim());
       }
 
-      const availableRepositories = await listRepositories(
-        req.user.uid
-      );
+      const availableRepositories =
+        await listRepositoriesForInstallation(
+          integration.installationId
+        );
 
       const repositoriesByName = new Map(
         availableRepositories.map(repository => [
@@ -338,18 +442,194 @@ router.post(
         selectedRepositories.push(repository);
       }
 
-      const integration = await saveGroupGitHubRepositories(
+      const updatedIntegration =
+        await saveGroupGitHubRepositories(
+          req.user.uid,
+          req.params.groupId,
+          selectedRepositories
+        );
+
+      return res.status(200).json({
+        success: true,
+        result: sanitizeIntegration(updatedIntegration)
+      });
+    } catch (error) {
+      return sendError(res, error, 'select_repositories');
+    }
+  }
+);
+
+// Consultar ramas de un repositorio autorizado.
+// Ser miembro no basta: el repositorio debe estar seleccionado.
+router.get(
+  '/groups/:groupId/github/repositories/:owner/:repo/branches',
+  async (req, res) => {
+    try {
+      const { owner, repo } = validateRepositoryParams(req);
+
+      const authorized = await getAuthorizedRepository(
         req.user.uid,
         req.params.groupId,
-        selectedRepositories
+        owner,
+        repo
+      );
+
+      const branches = await listRepositoryBranchesForInstallation(
+        authorized.installationId,
+        owner,
+        repo
       );
 
       return res.status(200).json({
         success: true,
-        result: sanitizeIntegration(integration)
+        result: branches
       });
     } catch (error) {
-      return sendError(res, error, 'select_repositories');
+      return sendError(res, error, 'repository_branches');
+    }
+  }
+);
+
+// Consultar archivos de una rama de un repositorio autorizado.
+// La rama es opcional: GitHub utilizará la predeterminada.
+router.get(
+  '/groups/:groupId/github/repositories/:owner/:repo/files',
+  async (req, res) => {
+    try {
+      const { owner, repo } = validateRepositoryParams(req);
+
+      const branch = validateOptionalString(
+        req.query.branch,
+        255,
+        'La rama indicada no es válida.'
+      );
+
+      const authorized = await getAuthorizedRepository(
+        req.user.uid,
+        req.params.groupId,
+        owner,
+        repo
+      );
+
+      const result = await listRepositoryFilesForInstallation(
+        authorized.installationId,
+        owner,
+        repo,
+        branch
+      );
+
+      return res.status(200).json({
+        success: true,
+        result
+      });
+    } catch (error) {
+      return sendError(res, error, 'repository_files');
+    }
+  }
+);
+
+// Leer el contenido de un archivo de un repositorio autorizado.
+// Límite de lectura: 1 MB, aplicado también en api/github.js.
+router.get(
+  '/groups/:groupId/github/repositories/:owner/:repo/file',
+  async (req, res) => {
+    try {
+      const { owner, repo } = validateRepositoryParams(req);
+
+      const filePath = validateOptionalString(
+        req.query.path,
+        1024,
+        'La ruta del archivo no es válida.'
+      );
+
+      if (!filePath) {
+        return res.status(400).json({
+          success: false,
+          error: 'La ruta del archivo no es válida.'
+        });
+      }
+
+      const ref = validateOptionalString(
+        req.query.ref,
+        255,
+        'La rama indicada no es válida.'
+      );
+
+      const authorized = await getAuthorizedRepository(
+        req.user.uid,
+        req.params.groupId,
+        owner,
+        repo
+      );
+
+      const file = await readRepositoryFileForInstallation(
+        authorized.installationId,
+        owner,
+        repo,
+        filePath,
+        ref
+      );
+
+      return res.status(200).json({
+        success: true,
+        result: file
+      });
+    } catch (error) {
+      return sendError(res, error, 'repository_file');
+    }
+  }
+);
+// Consultar commits recientes de un repositorio autorizado.
+router.get(
+  '/groups/:groupId/github/repositories/:owner/:repo/commits',
+  async (req, res) => {
+    try {
+      const { owner, repo } = validateRepositoryParams(req);
+
+      const branch = validateOptionalString(
+        req.query.branch,
+        255,
+        'La rama indicada no es válida.'
+      );
+
+      let limit = 30;
+
+      if (req.query.limit !== undefined) {
+        limit = Number(req.query.limit);
+
+        if (
+          !Number.isInteger(limit) ||
+          limit < 1 ||
+          limit > 100
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: 'El límite de commits debe estar entre 1 y 100.'
+          });
+        }
+      }
+
+      const authorized = await getAuthorizedRepository(
+        req.user.uid,
+        req.params.groupId,
+        owner,
+        repo
+      );
+
+      const commits = await listRepositoryCommitsForInstallation(
+        authorized.installationId,
+        owner,
+        repo,
+        branch,
+        limit
+      );
+
+      return res.status(200).json({
+        success: true,
+        result: commits
+      });
+    } catch (error) {
+      return sendError(res, error, 'repository_commits');
     }
   }
 );
