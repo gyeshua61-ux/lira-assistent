@@ -36,7 +36,8 @@ private fun createCoverPlayer(
 @Composable
 fun LiraProfileCoverVideo(
     url: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    playWithAudio: Boolean = false
 ) {
     val context = LocalContext.current
     var showFullVideo by remember(url) {
@@ -44,7 +45,7 @@ fun LiraProfileCoverVideo(
     }
 
     val previewPlayer = remember(url) {
-        createCoverPlayer(context, url, muted = true)
+        createCoverPlayer(context, url, muted = !playWithAudio)
     }
 
     DisposableEffect(previewPlayer) {
@@ -54,7 +55,7 @@ fun LiraProfileCoverVideo(
     }
 
     LaunchedEffect(showFullVideo) {
-        previewPlayer.playWhenReady = !showFullVideo
+        previewPlayer.playWhenReady = playWithAudio || !showFullVideo
     }
 
     AndroidView(
@@ -68,12 +69,16 @@ fun LiraProfileCoverVideo(
         update = { view ->
             view.player = previewPlayer
         },
-        modifier = modifier.clickable {
-            showFullVideo = true
+        modifier = if (playWithAudio) {
+            modifier
+        } else {
+            modifier.clickable {
+                showFullVideo = true
+            }
         }
     )
 
-    if (showFullVideo) {
+    if (!playWithAudio && showFullVideo) {
         val fullPlayer = remember(url) {
             createCoverPlayer(context, url, muted = false)
         }
