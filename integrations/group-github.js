@@ -1,3 +1,4 @@
+
 'use strict';
 
 const fs = require('fs').promises;
@@ -5,6 +6,10 @@ const path = require('path');
 const crypto = require('crypto');
 
 const groupsStore = require('../memory/groups');
+
+const {
+  getGitHubConnection
+} = require('./github-connections');
 
 const STORAGE_DIR = path.resolve(
   process.env.LIRA_GROUP_GITHUB_DIR ||
@@ -297,8 +302,7 @@ async function getGroupGitHubIntegration(
 
 async function connectGroupGitHub(
   userId,
-  groupId,
-  accountLogin
+  groupId
 ) {
   const cleanUserId = validateUserId(userId);
   const cleanGroupId = validateGroupId(groupId);
@@ -308,16 +312,49 @@ async function connectGroupGitHub(
     cleanGroupId
   );
 
+  // La cuenta debe estar conectada previamente
+  // mediante el flujo oficial de GitHub de LIRA.
+  const connection = getGitHubConnection(cleanUserId);
+
   if (
-    typeof accountLogin !== 'string' ||
-    !/^[a-zA-Z0-9-]{1,100}$/.test(accountLogin.trim())
+    !connection ||
+    !connection.installationId ||
+    !connection.accountLogin
   ) {
+    throw new Error(
+      'Primero debes conectar tu cuenta GitHub con LIRA.'
+    );
+  }
+
+  const installationId = String(
+    connection.installationId
+  );
+
+  if (!/^\d{1,20}$/.test(installationId)) {
+    throw new Error(
+      'La instalación GitHub no es válida.'
+    );
+  }
+
+  const accountId = Number(connection.accountId);
+
+  if (
+    !Number.isSafeInteger(accountId) ||
+    accountId <= 0
+  ) {
+    throw new Error(
+      'No se pudo verificar la cuenta GitHub.'
+    );
+  }
+
+  const accountLogin = connection.accountLogin.trim();
+
+  if (!/^[a-zA-Z0-9-]{1,100}$/.test(accountLogin)) {
     throw new Error(
       'La cuenta GitHub no es válida.'
     );
   }
 
-  const cleanAccountLogin = accountLogin.trim();
   const now = new Date().toISOString();
 
   return updateStore(store => {
@@ -326,14 +363,21 @@ async function connectGroupGitHub(
       cleanGroupId
     );
 
+    const sameInstallation = existing &&
+      existing.installationId === installationId;
+
     const integration = {
       groupId: cleanGroupId,
       connectedBy: cleanUserId,
-      accountLogin: cleanAccountLogin,
-      selectedRepositories: existing
+      installationId,
+      accountId,
+      accountLogin,
+      selectedRepositories: sameInstallation
         ? existing.selectedRepositories
         : [],
-      connectedAt: now,
+      connectedAt: sameInstallation
+        ? existing.connectedAt
+        : now,
       updatedAt: now
     };
 
@@ -379,6 +423,19 @@ async function saveGroupGitHubRepositories(
     if (integration.connectedBy !== cleanUserId) {
       throw new Error(
         'Debes conectar tu propia cuenta GitHub antes de administrar los repositorios.'
+      );
+    }
+
+    // Comprobar que la conexión personal continúa activa.
+    const connection = getGitHubConnection(cleanUserId);
+
+    if (
+      !connection ||
+      String(connection.installationId) !==
+        integration.installationId
+    ) {
+      throw new Error(
+        'La conexión GitHub ha cambiado o ya no está disponible.'
       );
     }
 
