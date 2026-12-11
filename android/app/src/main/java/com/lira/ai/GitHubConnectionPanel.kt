@@ -1,6 +1,8 @@
-
 package com.lira.ai
 
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -19,9 +21,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,21 +41,12 @@ private val GitHubPanelMuted = Color(0xFFAEB3BC)
 private val GitHubPanelError = Color(0xFFFF7777)
 private val GitHubPanelSuccess = Color(0xFF9BC9A7)
 
-object LiraGitHubCallbackSignal {
-    var refreshVersion by mutableIntStateOf(0)
-        private set
-
-    fun notifyCallback() {
-        refreshVersion++
-    }
-}
-
 @Composable
 fun GitHubConnectionPanel(
     refreshKey: Int = 0
 ) {
     val context = LocalContext.current
-    val callbackVersion = LiraGitHubCallbackSignal.refreshVersion
+    val application = context.applicationContext as? Application
 
     var status by remember {
         mutableStateOf<LiraGitHubStatus?>(null)
@@ -92,8 +85,65 @@ fun GitHubConnectionPanel(
         }
     }
 
-    LaunchedEffect(refreshKey, callbackVersion) {
+    LaunchedEffect(refreshKey) {
         refreshStatus()
+    }
+
+    DisposableEffect(application) {
+        if (application == null) {
+            onDispose { }
+        } else {
+            val lifecycleCallbacks =
+                object : Application.ActivityLifecycleCallbacks {
+
+                    override fun onActivityCreated(
+                        activity: Activity,
+                        savedInstanceState: Bundle?
+                    ) = Unit
+
+                    override fun onActivityStarted(
+                        activity: Activity
+                    ) = Unit
+
+                    override fun onActivityResumed(
+                        activity: Activity
+                    ) {
+                        if (
+                            activity.javaClass.name ==
+                            "com.lira.ai.MainActivity"
+                        ) {
+                            refreshStatus()
+                        }
+                    }
+
+                    override fun onActivityPaused(
+                        activity: Activity
+                    ) = Unit
+
+                    override fun onActivityStopped(
+                        activity: Activity
+                    ) = Unit
+
+                    override fun onActivitySaveInstanceState(
+                        activity: Activity,
+                        outState: Bundle
+                    ) = Unit
+
+                    override fun onActivityDestroyed(
+                        activity: Activity
+                    ) = Unit
+                }
+
+            application.registerActivityLifecycleCallbacks(
+                lifecycleCallbacks
+            )
+
+            onDispose {
+                application.unregisterActivityLifecycleCallbacks(
+                    lifecycleCallbacks
+                )
+            }
+        }
     }
 
     Column(
