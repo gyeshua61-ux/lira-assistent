@@ -53,7 +53,6 @@ function getCloudinaryConfig() {
 
   return config;
 }
-
 async function deleteCloudinaryVideo(
   publicId,
   config
@@ -84,6 +83,38 @@ async function deleteCloudinaryVideo(
     }
   );
 }
+
+router.get('/accounts/profile/cover', async (req, res) => {
+  try {
+    const snapshot = await getDatabase()
+      .collection('users')
+      .doc(req.user.uid)
+      .get();
+
+    const profile = snapshot.exists
+      ? snapshot.data()
+      : {};
+
+    return res.json({
+      success: true,
+      result: {
+        coverUrl: profile.coverUrl || null,
+        coverType: profile.coverType || null,
+        duration: profile.coverDuration || null
+      }
+    });
+  } catch (error) {
+    console.error(
+      '[PROFILE_COVER_GET_ERROR]',
+      error.message
+    );
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudo consultar la portada.'
+    });
+  }
+});
 router.put(
   '/accounts/profile/cover',
   express.raw({
@@ -156,8 +187,7 @@ router.put(
         public_id: `cover_${req.user.uid}`,
         timestamp
       };
-
-      const form = new FormData();
+            const form = new FormData();
       form.append(
         'file',
         new Blob([req.body], { type: contentType }),
