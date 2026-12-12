@@ -55,10 +55,17 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
 
+    // LiveKit - llamadas de voz y video
+    implementation("io.livekit:livekit-android:2.32.0")
+
+    // Android Core-Telecom
+    implementation("androidx.core:core-telecom:1.0.0")
+
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-messaging")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
