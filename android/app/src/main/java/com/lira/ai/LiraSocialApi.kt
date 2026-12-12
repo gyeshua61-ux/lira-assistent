@@ -13,7 +13,8 @@ import java.util.concurrent.Executors
 data class LiraSocialStats(
     val followers: Int,
     val following: Int,
-    val isFollowing: Boolean
+    val isFollowing: Boolean,
+    val posts: Int
 )
 
 object LiraSocialApi {
@@ -146,7 +147,8 @@ object LiraSocialApi {
                             isFollowing = data.optBoolean(
                                 "isFollowing",
                                 method == "POST"
-                            )
+                            ),
+                            posts = data.optInt("posts", 0)
                         )
                     } finally {
                         connection.disconnect()
