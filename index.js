@@ -17,6 +17,7 @@ const profileDetailsRoute = require('./api/profile-details-route');
 const profileCoverRoute = require('./api/profile-cover-route');
 const privateChatRoute = require('./api/private-chat-route');
 const socialRoute = require('./api/social-route');
+const postsRoute = require('./api/posts-route');
 
 const {
   createLearningSystem
@@ -97,8 +98,9 @@ app.use('/api', groupGitHubRoute);
 app.use('/api', accountsRoute);
 app.use('/api', profileDetailsRoute);
 
-// API social: seguidores, seguidos y estadísticas.
+// API social: publicaciones, seguidores y estadísticas.
 app.use('/api', socialRoute);
+app.use('/api', postsRoute);
 
 // API de portadas de perfil: imagen o video.
 app.use('/api', profileCoverRoute);
