@@ -31,7 +31,11 @@ data class LiraPrivateMessage(
     val messageId: String,
     val senderUid: String,
     val text: String,
-    val createdAt: String?
+    val createdAt: String?,
+    val messageType: String = "text",
+    val mediaUrl: String? = null,
+    val durationMs: Long? = null,
+    val contentType: String? = null
 )
 
 data class LiraPrivateMessagesPage(
@@ -183,7 +187,7 @@ object LiraPrivateChatApi {
             )
         }
     }
-        // Crear o recuperar una conversación con una cuenta LIRA.
+            // Crear o recuperar una conversación con una cuenta LIRA.
     fun createConversation(
         recipientLiraId: String,
         callback: (Result<LiraPrivateConversation>) -> Unit
@@ -294,7 +298,15 @@ object LiraPrivateChatApi {
                                     createdAt = nullableString(
                                         item,
                                         "createdAt"
-                                    )
+                                    ),
+                                    messageType = item.optString("messageType", "text"),
+                                    mediaUrl = nullableString(item, "mediaUrl"),
+                                    durationMs = if (item.has("durationMs") && !item.isNull("durationMs")) {
+                                        item.optLong("durationMs")
+                                    } else {
+                                        null
+                                    },
+                                    contentType = nullableString(item, "contentType")
                                 )
                             )
                         }
@@ -374,17 +386,24 @@ object LiraPrivateChatApi {
                 onSuccess = { json ->
                     try {
                         val item = json.getJSONObject("result")
-
-                        callback(
+                                                callback(
                             Result.success(
                                 LiraPrivateMessage(
                                     messageId = item.getString("messageId"),
                                     senderUid = item.getString("senderUid"),
-                                    text = item.getString("text"),
+                                    text = item.optString("text", ""),
                                     createdAt = nullableString(
                                         item,
                                         "createdAt"
-                                    )
+                                    ),
+                                    messageType = item.optString("messageType", "text"),
+                                    mediaUrl = nullableString(item, "mediaUrl"),
+                                    durationMs = if (item.has("durationMs") && !item.isNull("durationMs")) {
+                                        item.optLong("durationMs")
+                                    } else {
+                                        null
+                                    },
+                                    contentType = nullableString(item, "contentType")
                                 )
                             )
                         )
@@ -567,7 +586,7 @@ object LiraPrivateChatApi {
                     "Error HTTP $statusCode: " +
                         responseJson.optString(
                             "error",
-                            "No se pudo completar la operación."
+                                                        "No se pudo completar la operación."
                         )
                 )
             }
