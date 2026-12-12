@@ -80,15 +80,20 @@ function isConversationMember(conversation, uid) {
 function buildConversationResult(
   conversationId,
   conversation,
-  currentUid
+  currentUid,
+  memberState = {}
 ) {
-  const otherUid = conversation.participantUids.find(
-    uid => uid !== currentUid
-  );
-
+  const otherUid = conversation.participantUids.find(uid => uid !== currentUid);
   const profiles = conversation.participantProfiles || {};
   const otherProfile = profiles[otherUid] || {};
-
+  const lastMessageAt = timestampToIso(conversation.lastMessageAt);
+  const lastReadAt = timestampToIso(memberState.lastReadAt);
+  const isUnread = Boolean(
+    conversation.lastMessageSenderUid &&
+    conversation.lastMessageSenderUid !== currentUid &&
+    lastMessageAt &&
+    (!lastReadAt || Date.parse(lastMessageAt) > Date.parse(lastReadAt))
+  );
   return {
     conversationId,
     participant: {
@@ -99,9 +104,12 @@ function buildConversationResult(
     },
     lastMessage: conversation.lastMessage || '',
     lastMessageSenderUid: conversation.lastMessageSenderUid || null,
-    lastMessageAt: timestampToIso(conversation.lastMessageAt),
+    lastMessageAt,
     createdAt: timestampToIso(conversation.createdAt),
-    updatedAt: timestampToIso(conversation.updatedAt)
+    updatedAt: timestampToIso(conversation.updatedAt),
+    isFavorite: memberState.isFavorite === true,
+    isArchived: memberState.isArchived === true,
+    isUnread
   };
 }
 
@@ -116,13 +124,20 @@ router.get('/private-chat/conversations', async (req, res) => {
       .limit(100)
       .get();
 
-    const conversations = snapshot.docs.map(document => {
-      return buildConversationResult(
-        document.id,
-        document.data(),
-        req.user.uid
-      );
-    });
+    const conversations = await Promise.all(
+      snapshot.docs.map(async document => {
+        const memberStateSnapshot = await document.ref
+          .collection('memberStates')
+          .doc(req.user.uid)
+          .get();
+        return buildConversationResult(
+          document.id,
+          document.data(),
+          req.user.uid,
+          memberStateSnapshot.data() || {}
+        );
+      })
+    );
 
     conversations.sort((a, b) => {
       return (b.lastMessageAt || b.createdAt || '')
@@ -143,11 +158,80 @@ router.get('/private-chat/conversations', async (req, res) => {
     });
 
     return res.status(500).json({
-      success: false,
+           success: false,
       error: 'No se pudieron consultar tus conversaciones.'
     });
   }
 });
+
+// Actualizar preferencias individuales y lectura.
+router.post(
+  '/private-chat/conversations/:conversationId/preferences',
+  async (req, res) => {
+    const conversationId = String(req.params.conversationId || '');
+    if (!/^[a-f0-9]{64}$/.test(conversationId)) {
+      return res.status(400).json({ success: false, error: 'El identificador de conversación no es válido.' });
+    }
+    const body = req.body || {};
+    const updates = {};
+    if (typeof body.isFavorite === 'boolean') updates.isFavorite = body.isFavorite;
+    if (typeof body.isArchived === 'boolean') updates.isArchived = body.isArchived;
+    if (body.markRead === true) updates.markRead = true;
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ success: false, error: 'No se indicó ninguna preferencia válida.' });
+    }
+    try {
+      const db = getDatabase();
+      const conversationRef = db.collection('privateConversations').doc(conversationId);
+      const memberStateRef = conversationRef.collection('memberStates').doc(req.user.uid);
+      await db.runTransaction(async transaction => {
+        const conversationSnapshot = await transaction.get(conversationRef);
+        if (!conversationSnapshot.exists) {
+          const error = new Error('La conversación no existe.');
+          error.statusCode = 404;
+          throw error;
+        }
+        const conversation = conversationSnapshot.data() || {};
+        if (!isConversationMember(conversation, req.user.uid)) {
+          const error = new Error('No tienes permiso para modificar esta conversación.');
+          error.statusCode = 403;
+          throw error;
+        }
+        const stateSnapshot = await transaction.get(memberStateRef);
+        const nextState = { ...(stateSnapshot.data() || {}) };
+        if (typeof updates.isFavorite === 'boolean') nextState.isFavorite = updates.isFavorite;
+        if (typeof updates.isArchived === 'boolean') nextState.isArchived = updates.isArchived;
+        if (updates.markRead) nextState.lastReadAt = FieldValue.serverTimestamp();
+        transaction.set(memberStateRef, nextState, { merge: true });
+      });
+      const [savedConversation, savedMemberState] = await Promise.all([
+        conversationRef.get(),
+        memberStateRef.get()
+      ]);
+      return res.json({
+        success: true,
+        result: buildConversationResult(
+          conversationId,
+          savedConversation.data() || {},
+          req.user.uid,
+          savedMemberState.data() || {}
+        )
+      });
+    } catch (error) {
+      if ([403, 404].includes(error.statusCode)) {
+        return res.status(error.statusCode).json({ success: false, error: error.message });
+      }
+      console.error('[PRIVATE_CHAT_PREFERENCES_ERROR]', {
+        code: error.code || 'PRIVATE_CHAT_PREFERENCES_ERROR',
+        message: error.message
+      });
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudieron guardar las preferencias de la conversación.'
+      });
+    }
+  }
+);
 
 // Crear o recuperar una conversación mediante un identificador LIRA.
 router.post('/private-chat/conversations', async (req, res) => {
@@ -233,8 +317,7 @@ router.post('/private-chat/conversations', async (req, res) => {
 
       if (conversationSnapshot.exists) {
         const existing = conversationSnapshot.data() || {};
-
-        if (
+                if (
           !isConversationMember(existing, req.user.uid) ||
           !isConversationMember(existing, recipientUid)
         ) {
@@ -394,7 +477,7 @@ router.get(
           messages,
           nextCursor: snapshot.docs.length
             ? snapshot.docs[snapshot.docs.length - 1].id
-            : null
+                        : null
         }
       });
 
