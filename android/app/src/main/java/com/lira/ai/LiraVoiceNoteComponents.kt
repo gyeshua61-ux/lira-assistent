@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,7 +51,6 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.max
-import kotlin.math.min
 
 private val VoicePanel = Color(0xFF17191D)
 private val VoiceButton = Color(0xFF34373D)
@@ -237,7 +237,6 @@ fun LiraVoiceNoteRecorder(
                 errorMessage =
                     "No se pudo reproducir la vista previa."
             }
-
             return
         }
 
@@ -268,7 +267,6 @@ fun LiraVoiceNoteRecorder(
             newPlayer.setOnCompletionListener {
                 isPreviewPlaying = false
                 previewPositionMs = 0L
-
                 try {
                     it.seekTo(0)
                 } catch (_: Exception) {
@@ -290,7 +288,8 @@ fun LiraVoiceNoteRecorder(
                 ?: "No se pudo abrir la vista previa."
         }
     }
-        val permissionLauncher =
+
+    val permissionLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
@@ -301,8 +300,7 @@ fun LiraVoiceNoteRecorder(
                     "Debes permitir el acceso al micrófono."
             }
         }
-
-    LaunchedEffect(isRecording) {
+            LaunchedEffect(isRecording) {
         while (isRecording) {
             val elapsed = (
                 SystemClock.elapsedRealtime() - recordingStartedAt
@@ -403,8 +401,7 @@ fun LiraVoiceNoteRecorder(
                     modifier = Modifier
                         .size(9.dp)
                         .background(
-                            if (isRecording) VoiceError
-                            else VoiceMuted,
+                            if (isRecording) VoiceError else VoiceMuted,
                             CircleShape
                         )
                 )
@@ -438,8 +435,7 @@ fun LiraVoiceNoteRecorder(
             VoiceWaveform(
                 values = waveform,
                 progress = if (isPreviewReady && durationMs > 0L) {
-                    previewPositionMs.toFloat() /
-                        durationMs.toFloat()
+                    previewPositionMs.toFloat() / durationMs.toFloat()
                 } else {
                     if (isRecording) 1f else 0f
                 },
@@ -449,7 +445,7 @@ fun LiraVoiceNoteRecorder(
             )
         } else {
             Text(
-                text = "Mantén tu nota de voz hasta cinco minutos.",
+                text = "Graba una nota de voz de hasta cinco minutos.",
                 color = VoiceMuted,
                 fontSize = 12.sp
             )
@@ -498,9 +494,7 @@ fun LiraVoiceNoteRecorder(
                 VoiceActionButton(
                     label = "Detener",
                     enabled = !isSending,
-                    onClick = {
-                        stopRecording()
-                    }
+                    onClick = { stopRecording() }
                 )
             } else if (isRecorded) {
                 VoiceActionButton(
@@ -518,15 +512,9 @@ fun LiraVoiceNoteRecorder(
                 )
 
                 VoiceActionButton(
-                    label = if (isPreviewPlaying) {
-                        "Pausar"
-                    } else {
-                        "Escuchar"
-                    },
+                    label = if (isPreviewPlaying) "Pausar" else "Escuchar",
                     enabled = !isSending,
-                    onClick = {
-                        startPreview()
-                    }
+                    onClick = { startPreview() }
                 )
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -556,8 +544,7 @@ fun LiraVoiceNoteRecorder(
                                 return@VoiceActionButton
                             }
 
-                            val audioBytes =
-                                outputFile.readBytes()
+                            val audioBytes = outputFile.readBytes()
 
                             if (audioBytes.isEmpty()) {
                                 errorMessage =
@@ -567,9 +554,8 @@ fun LiraVoiceNoteRecorder(
 
                             onSend(audioBytes, durationMs)
                         } catch (error: Exception) {
-                            errorMessage =
-                                error.localizedMessage
-                                    ?: "No se pudo enviar la nota."
+                            errorMessage = error.localizedMessage
+                                ?: "No se pudo enviar la nota."
                         }
                     }
                 )
@@ -628,9 +614,9 @@ fun LiraVoiceNoteRecorder(
 
 @Composable
 fun LiraVoiceNotePlayer(
-    audioBytes: ByteArray,
+    mediaUrl: String,
     durationMs: Long,
-    isOutgoing: Boolean,
+    isOutgoing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -638,28 +624,13 @@ fun LiraVoiceNotePlayer(
     var player by remember {
         mutableStateOf<MediaPlayer?>(null)
     }
+    var isReady by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var errorMessage by remember { mutableStateOf("") }
 
-    var isReady by remember {
-        mutableStateOf(false)
-    }
-
-    var isPlaying by remember {
-        mutableStateOf(false)
-    }
-
-    var isLoading by remember {
-        mutableStateOf(false)
-    }
-
-    var positionMs by remember {
-        mutableStateOf(0L)
-    }
-
-    var errorMessage by remember {
-        mutableStateOf("")
-    }
-
-    val waveform = remember(audioBytes) {
+    val waveform = remember(mediaUrl) {
         List(WAVEFORM_BAR_COUNT) { index ->
             val value = (index * 17 + 13) % 37
             (0.18f + value / 45f).coerceIn(0.12f, 0.95f)
@@ -680,7 +651,7 @@ fun LiraVoiceNotePlayer(
     }
 
     fun togglePlayback() {
-        if (isLoading || audioBytes.isEmpty()) return
+        if (isLoading || mediaUrl.isBlank()) return
 
         val current = player
 
@@ -703,7 +674,6 @@ fun LiraVoiceNotePlayer(
                 errorMessage = "No se pudo reproducir el audio."
                 releasePlayer()
             }
-
             return
         }
 
@@ -711,13 +681,6 @@ fun LiraVoiceNotePlayer(
         errorMessage = ""
 
         try {
-            val file = File(
-                context.cacheDir,
-                "lira_received_${System.currentTimeMillis()}.m4a"
-            )
-
-            file.writeBytes(audioBytes)
-
             val newPlayer = MediaPlayer()
             player = newPlayer
 
@@ -730,7 +693,10 @@ fun LiraVoiceNotePlayer(
                     .build()
             )
 
-            newPlayer.setDataSource(file.absolutePath)
+            newPlayer.setDataSource(
+                context,
+                Uri.parse(mediaUrl)
+            )
 
             newPlayer.setOnPreparedListener { prepared ->
                 isReady = true
@@ -742,7 +708,6 @@ fun LiraVoiceNotePlayer(
             newPlayer.setOnCompletionListener {
                 isPlaying = false
                 positionMs = 0L
-
                 try {
                     it.seekTo(0)
                 } catch (_: Exception) {
@@ -761,6 +726,21 @@ fun LiraVoiceNotePlayer(
             errorMessage = error.localizedMessage
                 ?: "No se pudo abrir el audio."
             releasePlayer()
+        }
+    }
+       fun seekPlayback(fraction: Float) {
+        val current = player ?: return
+        if (!isReady || durationMs <= 0L) return
+
+        val target = (
+            durationMs * fraction.coerceIn(0f, 1f)
+        ).toInt()
+
+        try {
+            current.seekTo(target)
+            positionMs = target.toLong()
+        } catch (_: Exception) {
+            errorMessage = "No se pudo cambiar la posición del audio."
         }
     }
 
@@ -815,10 +795,8 @@ fun LiraVoiceNotePlayer(
                 isPlaying -> "Ⅱ"
                 else -> "▶"
             },
-            enabled = !isLoading && audioBytes.isNotEmpty(),
-            onClick = {
-                togglePlayback()
-            }
+            enabled = !isLoading && mediaUrl.isNotBlank(),
+            onClick = { togglePlayback() }
         )
 
         Column(
@@ -828,10 +806,12 @@ fun LiraVoiceNotePlayer(
             VoiceWaveform(
                 values = waveform,
                 progress = if (durationMs > 0L) {
-                    positionMs.toFloat() /
-                        durationMs.toFloat()
+                    positionMs.toFloat() / durationMs.toFloat()
                 } else {
                     0f
+                },
+                onSeek = { fraction ->
+                    seekPlayback(fraction)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -866,6 +846,7 @@ fun LiraVoiceNotePlayer(
         )
     }
 }
+
 @Composable
 private fun VoiceActionButton(
     label: String,
@@ -902,11 +883,24 @@ private fun VoiceActionButton(
 private fun VoiceWaveform(
     values: List<Float>,
     progress: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSeek: ((Float) -> Unit)? = null
 ) {
     val safeProgress = progress.coerceIn(0f, 1f)
 
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier = modifier.pointerInput(onSeek) {
+            if (onSeek != null) {
+                detectTapGestures { offset ->
+                    val fraction = (
+                        offset.x / size.width
+                    ).coerceIn(0f, 1f)
+
+                    onSeek(fraction)
+                }
+            }
+        }
+    ) {
         if (values.isEmpty()) return@Canvas
 
         val count = values.size
@@ -924,7 +918,6 @@ private fun VoiceWaveform(
 
             val x = index * (barWidth + gap)
             val y = (size.height - barHeight) / 2f
-
             val barProgress = index.toFloat() / count
 
             val color = if (barProgress <= safeProgress) {
@@ -950,7 +943,9 @@ private fun createVoiceRecorder(
     context: Context,
     outputFile: File
 ): MediaRecorder {
-    val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val mediaRecorder = if (
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    ) {
         MediaRecorder(context)
     } else {
         @Suppress("DEPRECATION")
@@ -982,4 +977,4 @@ private fun formatVoiceDuration(durationMs: Long): String {
     val seconds = totalSeconds % 60L
 
     return "%d:%02d".format(minutes, seconds)
-}
+} 
