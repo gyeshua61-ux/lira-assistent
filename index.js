@@ -16,6 +16,7 @@ const accountsRoute = require('./api/accounts-route');
 const profileDetailsRoute = require('./api/profile-details-route');
 const profileCoverRoute = require('./api/profile-cover-route');
 const privateChatRoute = require('./api/private-chat-route');
+const socialRoute = require('./api/social-route');
 
 const {
   createLearningSystem
@@ -95,6 +96,9 @@ app.use('/api', groupGitHubRoute);
 // API de cuentas e identificadores LIRA.
 app.use('/api', accountsRoute);
 app.use('/api', profileDetailsRoute);
+
+// API social: seguidores, seguidos y estadísticas.
+app.use('/api', socialRoute);
 
 // API de portadas de perfil: imagen o video.
 app.use('/api', profileCoverRoute);
