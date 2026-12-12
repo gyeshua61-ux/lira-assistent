@@ -68,11 +68,34 @@ fun LiraPublicProfileScreen(
     var socialError by remember(liraId) {
         mutableStateOf("")
     }
+    var posts by remember(liraId) {
+        mutableStateOf<List<LiraPost>>(emptyList())
+    }
+    var isPostsLoading by remember(liraId) {
+        mutableStateOf(true)
+    }
+    var postsError by remember(liraId) {
+        mutableStateOf("")
+    }
+    var isOwnProfile by remember(liraId) {
+        mutableStateOf(false)
+    }
 
     LaunchedEffect(liraId, retryKey) {
         isLoading = true
         errorMessage = ""
         profile = null
+        posts = emptyList()
+        isPostsLoading = true
+        postsError = ""
+        isOwnProfile = false
+
+        LiraAccountsApi.getProfile { ownResult ->
+            ownResult.onSuccess { ownProfile ->
+                isOwnProfile = ownProfile.profile?.liraId
+                    ?.equals(liraId.trim().removePrefix("@"), ignoreCase = true) == true
+            }
+        }
 
         LiraAccountsApi.getPublicProfile(liraId) { result ->
             result.fold(
@@ -81,6 +104,17 @@ fun LiraPublicProfileScreen(
                     socialStats = null
                     socialError = ""
                     isLoading = false
+                    LiraPostsApi.getProfilePosts(publicProfile.liraId) { postsResult ->
+                        postsResult.onSuccess { response ->
+                            posts = response.posts
+                            isPostsLoading = false
+                            postsError = ""
+                        }.onFailure { error ->
+                            isPostsLoading = false
+                            postsError = error.localizedMessage
+                                ?: "No se pudieron cargar las publicaciones."
+                        }
+                    }
                     LiraSocialApi.getProfileStats(publicProfile.liraId) { statsResult ->
                         statsResult.onSuccess { stats ->
                             socialStats = stats
@@ -154,7 +188,7 @@ fun LiraPublicProfileScreen(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
+                            .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -344,7 +378,7 @@ fun LiraPublicProfileScreen(
                                 Spacer(modifier = Modifier.height(14.dp))
 
                                 Text(
-                                    text = currentProfile.bio,
+                                                                      text = currentProfile.bio,
                                     color = PublicProfileWhite,
                                     fontSize = 14.sp
                                 )
@@ -371,6 +405,19 @@ fun LiraPublicProfileScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(28.dp)
                             ) {
+                                Column {
+                                    Text(
+                                        text = socialStats?.posts?.toString() ?: "—",
+                                        color = PublicProfileWhite,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Publicaciones",
+                                        color = PublicProfileMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
                                 Column {
                                     Text(
                                         text = socialStats?.followers?.toString() ?: "—",
@@ -410,6 +457,7 @@ fun LiraPublicProfileScreen(
 
                             Spacer(modifier = Modifier.height(16.dp))
 
+                            if (!isOwnProfile) {
                             Button(
                                 onClick = {
                                     val currentStats = socialStats ?: return@Button
@@ -456,6 +504,7 @@ fun LiraPublicProfileScreen(
                                     fontSize = 12.sp
                                 )
                             }
+                            }
 
                             Spacer(modifier = Modifier.height(24.dp))
 
@@ -474,15 +523,130 @@ fun LiraPublicProfileScreen(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            Text(
-                                text = "Todavía no hay publicaciones para mostrar.",
-                                color = PublicProfileMuted,
-                                fontSize = 13.sp
-                            )
+                            when {
+                                isPostsLoading -> {
+                                    CircularProgressIndicator(
+                                        color = PublicProfileWhite
+                                    )
+                                }
+                                postsError.isNotBlank() -> {
+                                    Text(
+                                        text = postsError,
+                                        color = PublicProfileMuted,
+                                        fontSize = 13.sp
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    TextButton(
+                                        onClick = {
+                                            isPostsLoading = true
+                                            postsError = ""
+                                            LiraPostsApi.getProfilePosts(currentProfile.liraId) { result ->
+                                                result.onSuccess { response ->
+                                                    posts = response.posts
+                                                    isPostsLoading = false
+                                                }.onFailure { error ->
+                                                    isPostsLoading = false
+                                                    postsError = error.localizedMessage
+                                                        ?: "No se pudieron cargar las publicaciones."
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text("Reintentar", color = PublicProfileWhite)
+                                    }
+                                }
+                                posts.isEmpty() -> {
+                                    Text(
+                                        text = "Todavía no hay publicaciones para mostrar.",
+                                        color = PublicProfileMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                else -> {
+                                    posts.forEach { post ->
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (post.mediaType == "video") {
+                                                                                                LiraProfileCoverVideo(
+                                                    url = post.mediaUrl,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(240.dp)
+                                                )
+                                            } else {
+                                                PublicProfilePostImage(
+                                                    url = post.mediaUrl,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(240.dp)
+                                                )
+                                            }
+                                            if (post.caption.isNotBlank()) {
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Text(
+                                                    text = post.caption,
+                                                    color = PublicProfileWhite,
+                                                    fontSize = 14.sp
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(20.dp))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun PublicProfilePostImage(
+    url: String,
+    modifier: Modifier = Modifier
+) {
+    var bitmap by remember(url) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+
+    LaunchedEffect(url) {
+        Thread {
+            try {
+                val loaded = URL(url).openStream().use {
+                    BitmapFactory.decodeStream(it)
+                }
+                publicProfileImageHandler.post {
+                    bitmap = loaded?.asImageBitmap()
+                }
+            } catch (_: Exception) {
+                publicProfileImageHandler.post {
+                    bitmap = null
+                }
+            }
+        }.start()
+    }
+
+    Box(
+        modifier = modifier.background(PublicProfileSurface),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap!!,
+                contentDescription = "Imagen de publicación",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Text(
+                text = "Cargando imagen...",
+                color = PublicProfileMuted,
+                fontSize = 12.sp
+            )
         }
     }
 }
