@@ -59,6 +59,15 @@ fun LiraPublicProfileScreen(
     var retryKey by remember(liraId) {
         mutableIntStateOf(0)
     }
+    var socialStats by remember(liraId) {
+        mutableStateOf<LiraSocialStats?>(null)
+    }
+    var isSocialActionLoading by remember(liraId) {
+        mutableStateOf(false)
+    }
+    var socialError by remember(liraId) {
+        mutableStateOf("")
+    }
 
     LaunchedEffect(liraId, retryKey) {
         isLoading = true
@@ -69,7 +78,18 @@ fun LiraPublicProfileScreen(
             result.fold(
                 onSuccess = { publicProfile ->
                     profile = publicProfile
+                    socialStats = null
+                    socialError = ""
                     isLoading = false
+                    LiraSocialApi.getProfileStats(publicProfile.liraId) { statsResult ->
+                        statsResult.onSuccess { stats ->
+                            socialStats = stats
+                            socialError = ""
+                        }.onFailure { error ->
+                            socialError = error.localizedMessage
+                                ?: "No se pudieron cargar las estadísticas."
+                        }
+                    }
                 },
                 onFailure = { error ->
                     errorMessage = error.localizedMessage
@@ -158,7 +178,7 @@ fun LiraPublicProfileScreen(
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
-                ) {
+                                    ) {
                     CircularProgressIndicator(
                         color = PublicProfileWhite
                     )
@@ -338,10 +358,102 @@ fun LiraPublicProfileScreen(
                                     color = Color(0xFFB8C7E0),
                                     fontSize = 14.sp,
                                     modifier = Modifier.clickable {
-                                        runCatching {
+                                                                                runCatching {
                                             uriHandler.openUri(externalLinkUri)
                                         }
                                     }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(28.dp)
+                            ) {
+                                Column {
+                                    Text(
+                                        text = socialStats?.followers?.toString() ?: "—",
+                                        color = PublicProfileWhite,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Seguidores",
+                                        color = PublicProfileMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = socialStats?.following?.toString() ?: "—",
+                                        color = PublicProfileWhite,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Seguidos",
+                                        color = PublicProfileMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+
+                            if (socialStats == null && socialError.isBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Cargando estadísticas...",
+                                    color = PublicProfileMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Button(
+                                onClick = {
+                                    val currentStats = socialStats ?: return@Button
+                                    isSocialActionLoading = true
+                                    socialError = ""
+                                    val callback: (Result<LiraSocialStats>) -> Unit = { result ->
+                                        isSocialActionLoading = false
+                                        result.onSuccess { updatedStats ->
+                                            socialStats = updatedStats
+                                        }.onFailure { error ->
+                                            socialError = error.localizedMessage
+                                                ?: "No se pudo actualizar el seguimiento."
+                                        }
+                                    }
+                                    if (currentStats.isFollowing) {
+                                        LiraSocialApi.unfollow(currentProfile.liraId, callback)
+                                    } else {
+                                        LiraSocialApi.follow(currentProfile.liraId, callback)
+                                    }
+                                },
+                                enabled = socialStats != null && !isSocialActionLoading,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = PublicProfileSurface,
+                                    contentColor = PublicProfileWhite
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = if (isSocialActionLoading) {
+                                        "Actualizando..."
+                                    } else if (socialStats?.isFollowing == true) {
+                                        "Dejar de seguir"
+                                    } else {
+                                        "Seguir"
+                                    }
+                                )
+                            }
+
+                            if (socialError.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = socialError,
+                                    color = PublicProfileMuted,
+                                    fontSize = 12.sp
                                 )
                             }
 
