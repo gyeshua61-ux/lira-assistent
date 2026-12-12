@@ -79,6 +79,10 @@ fun LIRAApp() {
         mutableStateOf("")
     }
 
+    var publicProfileReturnScreen by remember {
+        mutableStateOf("explore")
+    }
+
     var profileCheckAttempt by remember {
         mutableStateOf(0)
     }
@@ -205,10 +209,15 @@ fun LIRAApp() {
                         }
                     }
                 )
-                
+
                 "messages" -> PrivateChatsScreen(
                     onBack = { currentScreen = "home" },
-                    onOpenGroups = { currentScreen = "group" }
+                    onOpenGroups = { currentScreen = "group" },
+                    onOpenProfile = { liraId ->
+                        selectedPublicLiraId = liraId
+                        publicProfileReturnScreen = "messages"
+                        currentScreen = "publicProfile"
+                    }
                 )
 
                 "group" -> GroupScreen(
@@ -220,13 +229,16 @@ fun LIRAApp() {
                     onBack = { currentScreen = "home" },
                     onOpenProfile = { liraId ->
                         selectedPublicLiraId = liraId
+                        publicProfileReturnScreen = "explore"
                         currentScreen = "publicProfile"
                     }
                 )
 
                 "publicProfile" -> LiraPublicProfileScreen(
                     liraId = selectedPublicLiraId,
-                    onBack = { currentScreen = "explore" }
+                    onBack = {
+                        currentScreen = publicProfileReturnScreen
+                    }
                 )
 
                 "create" -> PlaceholderScreen(
@@ -238,7 +250,7 @@ fun LIRAApp() {
                     onLogout = {
                         auth.signOut()
                         currentScreen = "welcome"
-                                            },
+                    },
                     onBack = { currentScreen = "home" }
                 )
 
@@ -360,7 +372,6 @@ fun WelcomeScreen(
         Spacer(modifier = Modifier.height(40.dp))
     }
 }
-
 @Composable
 fun ProfileCheckScreen(
     attempt: Int,
@@ -400,7 +411,7 @@ fun ProfileCheckScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(LiraBackground),
-                contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
@@ -467,7 +478,8 @@ fun ProfileCheckErrorScreen(
         ) {
             Text("Reintentar")
         }
-                Spacer(modifier = Modifier.height(12.dp))
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         OutlinedButton(
             onClick = onLogout,
@@ -600,7 +612,7 @@ fun CompleteProfileScreen(
                         errorMessage = ""
 
                         LiraAccountsApi.saveProfile(
-                                                     liraId = cleanId,
+                            liraId = cleanId,
                             displayName = cleanName
                         ) { result ->
                             isLoading = false
@@ -649,7 +661,6 @@ fun CompleteProfileScreen(
         Spacer(modifier = Modifier.height(50.dp))
     }
 }
-
 @Composable
 fun AuthScreen(
     auth: FirebaseAuth,
@@ -697,7 +708,7 @@ fun AuthScreen(
 
             result.fold(
                 onSuccess = {
-                                        accountCreated = false
+                    accountCreated = false
                     onAuthSuccess()
                 },
                 onFailure = { error ->
@@ -800,7 +811,7 @@ fun AuthScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Contraseña") },
             singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = PasswordVisualTransformation(),
             shape = RoundedCornerShape(12.dp),
             colors = authFieldColors(),
             enabled = !isLoading && !accountCreated
@@ -927,7 +938,8 @@ fun AuthScreen(
                 isRegister -> "Crear mi cuenta"
                 else -> "Iniciar sesión"
             }
-                        Text(
+
+            Text(
                 text = buttonText,
                 fontWeight = FontWeight.SemiBold
             )
@@ -962,7 +974,6 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(50.dp))
     }
 }
-
 @Composable
 fun PasswordRecoveryScreen(
     auth: FirebaseAuth,
@@ -1000,7 +1011,7 @@ fun PasswordRecoveryScreen(
 
         Text(
             text = "Escribe el correo electrónico con el que creaste tu cuenta. Te enviaremos un enlace seguro para crear una contraseña nueva.",
-                        color = LiraMuted,
+            color = LiraMuted,
             fontSize = 13.sp
         )
 
@@ -1156,7 +1167,7 @@ fun ProfileScreen(
         OutlinedButton(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth(),
-                         shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = LiraWhite
             )
@@ -1181,7 +1192,6 @@ fun ProfileScreen(
         }
     }
 }
-
 @Composable
 fun PlaceholderScreen(
     title: String,
@@ -1200,7 +1210,7 @@ fun PlaceholderScreen(
             color = LiraWhite,
             fontSize = 25.sp,
             fontWeight = FontWeight.Bold
-                    )
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -1234,4 +1244,4 @@ fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = LiraWhite,
     focusedPlaceholderColor = LiraMuted,
     unfocusedPlaceholderColor = LiraMuted
-)       
+)
