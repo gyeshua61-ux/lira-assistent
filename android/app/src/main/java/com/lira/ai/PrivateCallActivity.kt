@@ -1,7 +1,6 @@
 package com.lira.ai
 
 import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -67,6 +66,8 @@ private fun PrivateCallScreen(
     var errorMessage by remember { mutableStateOf("") }
 
     fun finishCall(action: String) {
+        if (busy) return
+
         busy = true
 
         LiraCallManager.disconnect {
@@ -75,6 +76,22 @@ private fun PrivateCallScreen(
                 action = action
             ) {
                 activity.finish()
+            }
+        }
+    }
+
+    fun cleanupAcceptedCall(message: String) {
+        status = "No se pudo conectar"
+        errorMessage = message
+        connected = false
+        busy = true
+
+        LiraCallManager.disconnect {
+            LiraPrivateCallApi.endCall(
+                callId = callId,
+                action = "end"
+            ) {
+                busy = false
             }
         }
     }
@@ -109,10 +126,9 @@ private fun PrivateCallScreen(
                             serverUrl.isNullOrBlank() ||
                             token.isNullOrBlank()
                         ) {
-                            busy = false
-                            errorMessage =
+                            cleanupAcceptedCall(
                                 "El servidor no proporcionó los datos de conexión."
-                            status = "No se pudo conectar"
+                            )
                             return@fold
                         }
 
@@ -128,13 +144,13 @@ private fun PrivateCallScreen(
                                     connected = true
                                     busy = false
                                     status = "Llamada conectada"
+                                    errorMessage = ""
                                 },
                                 onFailure = { error ->
-                                    busy = false
-                                    errorMessage =
+                                    cleanupAcceptedCall(
                                         error.localizedMessage
                                             ?: "No se pudo conectar la llamada."
-                                    status = "Error de conexión"
+                                    )
                                 }
                             )
                         }
@@ -247,14 +263,20 @@ private fun PrivateCallScreen(
 
             Button(
                 onClick = {
-                    microphoneEnabled = !microphoneEnabled
+                    val newValue = !microphoneEnabled
 
                     LiraCallManager.setMicrophoneEnabled(
-                        microphoneEnabled
+                        newValue
                     ) { result ->
-                        result.onFailure {
-                            microphoneEnabled = !microphoneEnabled
-                        }
+                        result.fold(
+                            onSuccess = {
+                                microphoneEnabled = newValue
+                            },
+                            onFailure = {
+                                errorMessage =
+                                    "No se pudo cambiar el micrófono."
+                            }
+                        )
                     }
                 },
                 enabled = !busy,
@@ -277,14 +299,20 @@ private fun PrivateCallScreen(
 
                 Button(
                     onClick = {
-                        cameraEnabled = !cameraEnabled
+                        val newValue = !cameraEnabled
 
                         LiraCallManager.setCameraEnabled(
-                            cameraEnabled
+                            newValue
                         ) { result ->
-                            result.onFailure {
-                                cameraEnabled = !cameraEnabled
-                            }
+                            result.fold(
+                                onSuccess = {
+                                    cameraEnabled = newValue
+                                },
+                                onFailure = {
+                                    errorMessage =
+                                        "No se pudo cambiar la cámara."
+                                }
+                            )
                         }
                     },
                     enabled = !busy,
