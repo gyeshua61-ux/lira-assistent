@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -15,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -188,6 +190,18 @@ fun LiraPublicProfileScreen(
             profile != null -> {
                 val currentProfile = profile!!
 
+                val uriHandler = LocalUriHandler.current
+                val externalLinkUri = currentProfile.externalLink.trim().let { value ->
+                    if (
+                        value.startsWith("https://", ignoreCase = true) ||
+                        value.startsWith("http://", ignoreCase = true)
+                    ) {
+                        value
+                    } else {
+                                                "https://$value"
+                    }
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -295,6 +309,41 @@ fun LiraPublicProfileScreen(
                                 color = PublicProfileMuted,
                                 fontSize = 14.sp
                             )
+
+                            if (currentProfile.pronouns.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(7.dp))
+
+                                Text(
+                                    text = currentProfile.pronouns,
+                                    color = PublicProfileMuted,
+                                    fontSize = 13.sp
+                                )
+                            }
+
+                            if (currentProfile.bio.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                Text(
+                                    text = currentProfile.bio,
+                                    color = PublicProfileWhite,
+                                    fontSize = 14.sp
+                                )
+                            }
+
+                            if (currentProfile.externalLink.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Text(
+                                    text = currentProfile.externalLink,
+                                    color = Color(0xFFB8C7E0),
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.clickable {
+                                        runCatching {
+                                            uriHandler.openUri(externalLinkUri)
+                                        }
+                                    }
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(24.dp))
 
