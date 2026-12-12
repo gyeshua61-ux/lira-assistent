@@ -39,7 +39,8 @@ async function getCount(collection) {
 
 async function getStats(db, targetUid, currentUid) {
   const target = db.collection('users').doc(targetUid);
-  const [followers, following, relation] = await Promise.all([
+  const [posts, followers, following, relation] = await Promise.all([
+    getCount(target.collection('posts')),
     getCount(target.collection('followers')),
     getCount(target.collection('following')),
     currentUid === targetUid
@@ -48,6 +49,7 @@ async function getStats(db, targetUid, currentUid) {
   ]);
 
   return {
+    posts,
     followers,
     following,
     isFollowing: relation ? relation.exists : false
