@@ -35,7 +35,10 @@ data class LiraPublicProfile(
     val displayName: String,
     val photoUrl: String?,
     val coverUrl: String?,
-    val coverType: String?
+    val coverType: String?,
+    val bio: String,
+    val externalLink: String,
+    val pronouns: String
 )
 
 object LiraAccountsApi {
@@ -195,7 +198,7 @@ object LiraAccountsApi {
                                     displayName = data.getString("displayName")
                                 )
                             )
-                        )
+                                                    )
                     } catch (error: Exception) {
                         callback(
                             Result.failure(
@@ -395,7 +398,7 @@ object LiraAccountsApi {
                                 null
                             } else {
                                 value.toString().takeIf { it.isNotBlank() }
-                            }
+                                                            }
                         }
 
                         callback(
@@ -407,7 +410,10 @@ object LiraAccountsApi {
                                     ),
                                     photoUrl = nullableString("photoUrl"),
                                     coverUrl = nullableString("coverUrl"),
-                                    coverType = nullableString("coverType")
+                                    coverType = nullableString("coverType"),
+                                    bio = nullableString("bio") ?: "",
+                                    externalLink = nullableString("externalLink") ?: "",
+                                    pronouns = nullableString("pronouns") ?: ""
                                 )
                             )
                         )
@@ -591,8 +597,7 @@ object LiraAccountsApi {
             connection.connectTimeout = 20000
             connection.readTimeout = 60000
             connection.doOutput = true
-
-            connection.setRequestProperty(
+                        connection.setRequestProperty(
                 "Accept",
                 "application/json"
             )
