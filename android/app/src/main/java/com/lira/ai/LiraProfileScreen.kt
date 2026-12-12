@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -196,8 +198,7 @@ fun LiraProfileScreen(
                     ?: throw IllegalArgumentException(
                         "No se pudo leer la imagen seleccionada."
                     )
-
-                LiraAccountsApi.uploadProfilePhoto(
+                                    LiraAccountsApi.uploadProfilePhoto(
                     imageBytes = imageBytes,
                     contentType = contentType
                 ) { result ->
@@ -307,7 +308,8 @@ fun LiraProfileScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ProfileBackground)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -395,7 +397,7 @@ fun LiraProfileScreen(
                                 CircleShape
                             ),
                         contentAlignment = Alignment.Center
-                    ) {
+                                            ) {
                         Text(
                             text = initial,
                             color = ProfileWhite,
@@ -485,6 +487,19 @@ fun LiraProfileScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = socialStats!!.posts.toString(),
+                            color = ProfileWhite,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Publicaciones",
+                            color = ProfileMuted,
+                            fontSize = 12.sp
+                        )
+                    }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = socialStats!!.followers.toString(),
@@ -582,7 +597,7 @@ fun LiraProfileScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             OutlinedTextField(
-                value = displayName,
+                                value = displayName,
                 onValueChange = {
                     displayName = it
                     errorMessage = ""
@@ -782,7 +797,7 @@ fun LiraProfileScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-
+            
             OutlinedButton(
                 onClick = {
                     isEditing = false
@@ -798,6 +813,27 @@ fun LiraProfileScreen(
             ) {
                 Text("Cancelar")
             }
+        }
+
+        if (!isLoading && !isEditing && liraId.isNotBlank()) {
+            Spacer(modifier = Modifier.height(24.dp))
+            LiraProfilePostsSection(
+                liraId = liraId,
+                onStatsChanged = {
+                    LiraSocialApi.getProfileStats(liraId) { statsResult ->
+                        statsResult.fold(
+                            onSuccess = { stats ->
+                                socialStats = stats
+                                socialError = ""
+                            },
+                            onFailure = { error ->
+                                socialError = error.localizedMessage
+                                    ?: "No se pudieron actualizar las estadísticas."
+                            }
+                        )
+                    }
+                }
+            )
         }
 
         if (errorMessage.isNotBlank()) {
@@ -818,7 +854,7 @@ fun LiraProfileScreen(
             )
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(24.dp))
 
         OutlinedButton(
             onClick = onLogout,
@@ -848,3 +884,4 @@ private fun profileFieldColors() =
         focusedPlaceholderColor = ProfileMuted,
         unfocusedPlaceholderColor = ProfileMuted
     )
+                    
