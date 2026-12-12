@@ -2,6 +2,8 @@ package com.lira.ai
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,7 +29,7 @@ private val ChatCharcoal = Color(0xFF292C32)
 private val ChatWhite = Color(0xFFF0F1F3)
 private val ChatSilver = Color(0xFFAEB3BC)
 private val ChatMuted = Color(0xFF777D87)
-private val ChatAccent = Color(0xFF8B7CF6)
+private val ChatAccent = Color(0xFFB8BDC5)
 private val ChatError = Color(0xFFFF7777)
 
 private data class ChatTheme(
@@ -46,12 +48,9 @@ fun PrivateChatsScreen(
 
     val themes = remember {
         listOf(
-            ChatTheme("LIRA oscuro", Color(0xFF101216), Color(0xFF343044), Color(0xFF202329)),
-            ChatTheme("Grafito", Color(0xFF202329), Color(0xFF414653), Color(0xFF30343C)),
-            ChatTheme("Azul noche", Color(0xFF101C2C), Color(0xFF244B70), Color(0xFF1D2C3D)),
-            ChatTheme("Violeta", Color(0xFF21182D), Color(0xFF594078), Color(0xFF33263F)),
-            ChatTheme("Verde oscuro", Color(0xFF10231F), Color(0xFF28604C), Color(0xFF1D342D)),
-            ChatTheme("Rosa profundo", Color(0xFF2A1B25), Color(0xFF75405D), Color(0xFF3B2935))
+            ChatTheme("Negro", Color(0xFF08090B), Color(0xFF34373D), Color(0xFF202329)),
+            ChatTheme("Grafito", Color(0xFF17191D), Color(0xFF41454D), Color(0xFF292C32)),
+            ChatTheme("Gris oscuro", Color(0xFF22252A), Color(0xFF50545C), Color(0xFF34383F))
         )
     }
 
@@ -72,6 +71,7 @@ fun PrivateChatsScreen(
     }
 
     var searchText by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf("Todos") }
     var messageText by remember { mutableStateOf("") }
     var recipientLiraId by remember { mutableStateOf("") }
 
@@ -122,11 +122,38 @@ fun PrivateChatsScreen(
         }
     }
 
+    fun updateConversationPreference(
+        conversation: LiraPrivateConversation,
+        isFavorite: Boolean? = null,
+        isArchived: Boolean? = null,
+        markRead: Boolean = false
+    ) {
+        LiraPrivateChatApi.updateConversationPreferences(
+            conversationId = conversation.conversationId,
+            isFavorite = isFavorite,
+            isArchived = isArchived,
+            markRead = markRead
+        ) { result ->
+            result.fold(
+                onSuccess = { updated ->
+                    conversations = conversations.map {
+                        if (it.conversationId == updated.conversationId) updated else it
+                    }
+                    if (selectedConversation?.conversationId == updated.conversationId) {
+                        selectedConversation = updated
+                    }
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage ?: "No se pudieron guardar las preferencias."
+                }
+            )
+        }
+    }
+
     fun loadMessages(conversationId: String) {
         isLoadingMessages = true
         errorMessage = ""
-
-        LiraPrivateChatApi.getMessages(
+                LiraPrivateChatApi.getMessages(
             conversationId = conversationId,
             limit = 50
         ) { result ->
@@ -135,6 +162,11 @@ fun PrivateChatsScreen(
             result.fold(
                 onSuccess = { page ->
                     messages = page.messages
+                    selectedConversation?.let { conversation ->
+                        if (conversation.conversationId == conversationId && conversation.isUnread) {
+                            updateConversationPreference(conversation, markRead = true)
+                        }
+                    }
                 },
                 onFailure = { error ->
                     errorMessage = error.localizedMessage
@@ -163,11 +195,16 @@ fun PrivateChatsScreen(
     }
 
     val filteredConversations = conversations.filter { conversation ->
-        conversation.participantName.contains(searchText, ignoreCase = true) ||
-            conversation.participantLiraId.contains(
-                searchText.removePrefix("@"),
-                ignoreCase = true
-            )
+        val matchesSearch =
+            conversation.participantName.contains(searchText, ignoreCase = true) ||
+                conversation.participantLiraId.contains(searchText.removePrefix("@"), ignoreCase = true)
+        val matchesFilter = when (selectedFilter) {
+            "Favoritos" -> conversation.isFavorite && !conversation.isArchived
+            "No leídos" -> conversation.isUnread && !conversation.isArchived
+            "Archivados" -> conversation.isArchived
+            else -> !conversation.isArchived
+        }
+        matchesSearch && matchesFilter
     }
 
     val activeTheme = selectedConversation?.let {
@@ -280,7 +317,7 @@ fun PrivateChatsScreen(
                         .clickable {
                             recipientLiraId = ""
                             infoMessage = ""
-                            errorMessage = ""
+                                                        errorMessage = ""
                             showNewConversation = true
                         },
                     contentAlignment = Alignment.Center
@@ -296,11 +333,34 @@ fun PrivateChatsScreen(
 
             Spacer(Modifier.height(20.dp))
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Todos", "Favoritos", "No leídos", "Archivados").forEach { filter ->
+                    val selected = selectedFilter == filter
+                    Text(
+                        filter,
+                        color = if (selected) ChatBlack else ChatSilver,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) ChatSilver else ChatGraphite)
+                            .clickable { selectedFilter = filter }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    )
+                }
+            }
+
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 18.dp),
                 color = ChatCharcoal.copy(alpha = 0.7f)
             )
-                        if (errorMessage.isNotBlank()) {
+            if (errorMessage.isNotBlank()) {
                 Text(
                     errorMessage,
                     color = ChatError,
@@ -369,13 +429,22 @@ fun PrivateChatsScreen(
                             filteredConversations,
                             key = { it.conversationId }
                         ) { conversation ->
-                            PrivateConversationItem(conversation) {
-                                selectedConversation = conversation
-                                messageText = ""
-                                errorMessage = ""
-                                showChatOptions = false
-                                showThemePicker = false
-                            }
+                            PrivateConversationItem(
+                                conversation = conversation,
+                                onClick = {
+                                    selectedConversation = conversation
+                                    messageText = ""
+                                    errorMessage = ""
+                                    showChatOptions = false
+                                    showThemePicker = false
+                                },
+                                onToggleFavorite = {
+                                    updateConversationPreference(conversation, isFavorite = !conversation.isFavorite)
+                                },
+                                onToggleArchive = {
+                                    updateConversationPreference(conversation, isArchived = !conversation.isArchived)
+                                }
+                            )
                         }
                     }
                 }
@@ -385,30 +454,7 @@ fun PrivateChatsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ChatBlack)
-                    .padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                Text("Inicio", color = ChatMuted, fontSize = 11.sp)
-                Text(
-                    "Mensajes",
-                    color = ChatWhite,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text("Explorar", color = ChatMuted, fontSize = 11.sp)
-                Text("Perfil", color = ChatMuted, fontSize = 11.sp)
-            }
-        }
-
-    } else {
-
-        val contact = selectedConversation!!
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(activeTheme.background)
-        ) {
+                            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -536,7 +582,7 @@ fun PrivateChatsScreen(
                     }
                 }
             }
-                        Row(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ChatBlack.copy(alpha = 0.96f))
@@ -568,7 +614,7 @@ fun PrivateChatsScreen(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        textStyle = TextStyle(
+                                                textStyle = TextStyle(
                             color = ChatWhite,
                             fontSize = 14.sp
                         ),
@@ -597,7 +643,7 @@ fun PrivateChatsScreen(
                         .size(43.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isSendingMessage) ChatCharcoal else ChatAccent
+                            if (isSendingMessage) ChatCharcoal else ChatSilver
                         )
                         .clickable(enabled = !isSendingMessage) {
                             val text = messageText.trim()
@@ -705,30 +751,7 @@ fun PrivateChatsScreen(
                             errorMessage,
                             color = ChatError,
                             fontSize = 12.sp
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !isCreatingConversation,
-                    onClick = {
-                        val cleanId = recipientLiraId
-                            .trim()
-                            .removePrefix("@")
-
-                        if (cleanId.isBlank()) {
-                            errorMessage = "Escribe un identificador LIRA."
-                        } else {
-                            isCreatingConversation = true
-                            errorMessage = ""
-
-                            LiraPrivateChatApi.createConversation(
-                                recipientLiraId = cleanId
-                            ) { result ->
-                                isCreatingConversation = false
-
-                                result.fold(
+                                                            result.fold(
                                     onSuccess = { conversation ->
                                         conversations =
                                             conversations.filterNot {
@@ -865,7 +888,7 @@ fun PrivateChatsScreen(
 
                     TextButton(
                         onClick = {
-                            contactThemes.remove(conversationId)
+                                                      contactThemes.remove(conversationId)
                             showThemePicker = false
                         }
                     ) {
@@ -927,21 +950,23 @@ fun PrivateChatsScreen(
 @Composable
 private fun PrivateConversationItem(
     conversation: LiraPrivateConversation,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onToggleArchive: () -> Unit
 ) {
+    var menuExpanded by remember(conversation.conversationId) {
+        mutableStateOf(false)
+    }
+
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = 5.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ContactAvatar(
             initial = conversation.participantName.firstOrNull()?.uppercase() ?: "U"
         )
-
         Spacer(Modifier.width(12.dp))
-
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -952,31 +977,66 @@ private fun PrivateConversationItem(
                     modifier = Modifier.weight(1f),
                     maxLines = 1
                 )
-
+                Text(formatChatTime(conversation.lastMessageAt), color = ChatMuted, fontSize = 10.sp)
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    formatChatTime(conversation.lastMessageAt),
-                    color = ChatMuted,
-                    fontSize = 10.sp
+                    conversation.lastMessage.ifBlank { "@${conversation.participantLiraId}" },
+                    color = ChatSilver,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                if (conversation.isUnread) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(ChatSilver))
+                }
+                if (conversation.isFavorite) {
+                    Text(" ★", color = ChatSilver, fontSize = 11.sp)
+                }
+            }
+        }
+        Box {
+            Text(
+                "⋮",
+                color = ChatSilver,
+                fontSize = 22.sp,
+                modifier = Modifier.clickable { menuExpanded = true }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = ChatGraphite
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (conversation.isFavorite) "Quitar de favoritos" else "Añadir a favoritos",
+                            color = ChatWhite
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleFavorite()
+                    }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (conversation.isArchived) "Desarchivar" else "Archivar",
+                            color = ChatWhite
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleArchive()
+                    }
                 )
             }
-
-            Spacer(Modifier.height(5.dp))
-
-            Text(
-                conversation.lastMessage.ifBlank {
-                    "@${conversation.participantLiraId}"
-                },
-                color = ChatSilver,
-                fontSize = 12.sp,
-                maxLines = 1
-            )
         }
     }
-
-    HorizontalDivider(
-        color = ChatCharcoal.copy(alpha = 0.45f),
-        thickness = 0.6.dp
-    )
+    HorizontalDivider(color = ChatCharcoal.copy(alpha = 0.45f), thickness = 0.6.dp)
 }
 
 @Composable
@@ -986,32 +1046,7 @@ private fun ContactAvatar(initial: String) {
             .size(47.dp)
             .background(ChatCharcoal, CircleShape),
         contentAlignment = Alignment.Center
-    ) {
-        Text(
-            initial,
-            color = ChatWhite,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-@Composable
-private fun PrivateMessageItem(
-    message: LiraPrivateMessage,
-    mine: Boolean,
-    theme: ChatTheme
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (mine) Alignment.End else Alignment.Start
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 290.dp)
-                .background(
-                    if (mine) theme.sentBubble else theme.receivedBubble,
-                    RoundedCornerShape(
-                        topStart = 17.dp,
+                                topStart = 17.dp,
                         topEnd = 17.dp,
                         bottomStart = if (mine) 17.dp else 5.dp,
                         bottomEnd = if (mine) 5.dp else 17.dp
