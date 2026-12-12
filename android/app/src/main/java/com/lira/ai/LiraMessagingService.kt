@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.app.NotificationChannel
@@ -22,6 +21,7 @@ class LiraMessagingService : FirebaseMessagingService() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        registerCurrentToken()
     }
 
     override fun onNewToken(token: String) {
@@ -50,6 +50,25 @@ class LiraMessagingService : FirebaseMessagingService() {
             callId = callId,
             callType = callType
         )
+    }
+
+    private fun registerCurrentToken() {
+        FirebaseMessaging.getInstance().token
+            .addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    task.result?.let { token ->
+                        if (token.isNotBlank()) {
+                            registerToken(token)
+                        }
+                    }
+                } else {
+                    android.util.Log.e(
+                        "LiraMessagingService",
+                        "No se pudo obtener el token FCM",
+                        task.exception
+                    )
+                }
+            }
     }
 
     private fun registerToken(token: String) {
@@ -152,32 +171,5 @@ class LiraMessagingService : FirebaseMessagingService() {
         ) as NotificationManager
 
         manager.createNotificationChannel(channel)
-    }
-
-    override fun onStartCommand(
-        intent: Intent?,
-        flags: Int,
-        startId: Int
-    ): Int {
-        FirebaseMessaging.getInstance().token
-            .addOnCompleteListener { task ->
-                if (task.isSuccessful) {
-                    task.result?.let { token ->
-                        registerToken(token)
-                    }
-                } else {
-                    android.util.Log.e(
-                        "LiraMessagingService",
-                        "No se pudo obtener el token FCM",
-                        task.exception
-                    )
-                }
-            }
-
-        return super.onStartCommand(
-            intent,
-            flags,
-            startId
-        )
     }
 }
