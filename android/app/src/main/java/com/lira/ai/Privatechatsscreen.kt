@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -185,123 +184,51 @@ fun PrivateChatsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 17.dp),
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "‹",
                     color = ChatWhite,
-                    fontSize = 31.sp,
+                    fontSize = 30.sp,
                     modifier = Modifier.clickable { onBack() }
                 )
 
-                Spacer(Modifier.width(13.dp))
+                Spacer(Modifier.width(12.dp))
 
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "LIRA",
-                        color = ChatWhite,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp
-                    )
-                    Text("Chat", color = ChatMuted, fontSize = 11.sp)
-                }
+                Text(
+                    "Mensajes",
+                    color = ChatWhite,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
 
                 Text(
                     "↻",
                     color = ChatSilver,
-                    fontSize = 23.sp,
+                    fontSize = 22.sp,
                     modifier = Modifier.clickable { refreshCounter++ }
-                )
-
-                Spacer(Modifier.width(17.dp))
-
-                Text(
-                    "+",
-                    color = ChatWhite,
-                    fontSize = 27.sp,
-                    modifier = Modifier.clickable {
-                        recipientLiraId = ""
-                        infoMessage = ""
-                        errorMessage = ""
-                        showNewConversation = true
-                    }
                 )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ChatGraphite)
-                    .clickable { onOpenGroups() }
-                    .padding(horizontal = 15.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(ChatCharcoal),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("◎", color = ChatWhite, fontSize = 23.sp)
-                }
-
-                Spacer(Modifier.width(12.dp))
-
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Grupos",
-                        color = ChatWhite,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "Comunidades y conversaciones grupales",
-                        color = ChatMuted,
-                        fontSize = 11.sp
-                    )
-                }
-
-                Text("›", color = ChatSilver, fontSize = 25.sp)
-            }
-
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-            ) {
-                Spacer(Modifier.height(19.dp))
-
-                Text(
-                    "Tus conversaciones",
-                    color = ChatWhite,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(5.dp))
-
-                Text(
-                    "Mantente conectado.",
-                    color = ChatSilver,
-                    fontSize = 13.sp
-                )
-
-                Spacer(Modifier.height(17.dp))
-
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(ChatGraphite, RoundedCornerShape(15.dp))
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                        .weight(1f)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(ChatGraphite)
+                        .padding(horizontal = 14.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("⌕", color = ChatSilver, fontSize = 22.sp)
-                    Spacer(Modifier.width(10.dp))
+                    Text("⌕", color = ChatSilver, fontSize = 21.sp)
+                    Spacer(Modifier.width(9.dp))
 
                     BasicTextField(
                         value = searchText,
@@ -327,26 +254,53 @@ fun PrivateChatsScreen(
                     )
                 }
 
-                Spacer(Modifier.height(15.dp))
-
-                Text(
-                    "Todos",
-                    color = ChatWhite,
-                    fontSize = 11.sp,
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(ChatGraphite)
+                        .clickable { onOpenGroups() }
+                        .padding(horizontal = 15.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("♧", color = ChatWhite, fontSize = 18.sp)
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        "Grupos",
+                        color = ChatWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
                         .background(ChatCharcoal)
-                        .padding(horizontal = 13.dp, vertical = 9.dp)
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                HorizontalDivider(
-                    color = ChatCharcoal.copy(alpha = 0.7f)
-                )
+                        .clickable {
+                            recipientLiraId = ""
+                            infoMessage = ""
+                            errorMessage = ""
+                            showNewConversation = true
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "+",
+                        color = ChatWhite,
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Light
+                    )
+                }
             }
 
-            if (errorMessage.isNotBlank()) {
+            Spacer(Modifier.height(20.dp))
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                color = ChatCharcoal.copy(alpha = 0.7f)
+            )
+                        if (errorMessage.isNotBlank()) {
                 Text(
                     errorMessage,
                     color = ChatError,
@@ -582,8 +536,7 @@ fun PrivateChatsScreen(
                     }
                 }
             }
-
-            Row(
+                        Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ChatBlack.copy(alpha = 0.96f))
@@ -818,8 +771,7 @@ fun PrivateChatsScreen(
             }
         )
     }
-
-    if (showThemePicker && selectedConversation != null) {
+        if (showThemePicker && selectedConversation != null) {
         val conversationId = selectedConversation!!.conversationId
 
         AlertDialog(
@@ -972,7 +924,6 @@ fun PrivateChatsScreen(
         )
     }
 }
-
 @Composable
 private fun PrivateConversationItem(
     conversation: LiraPrivateConversation,
@@ -1044,7 +995,6 @@ private fun ContactAvatar(initial: String) {
         )
     }
 }
-
 @Composable
 private fun PrivateMessageItem(
     message: LiraPrivateMessage,
