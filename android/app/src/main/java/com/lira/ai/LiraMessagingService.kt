@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.app.NotificationChannel
@@ -16,11 +17,6 @@ class LiraMessagingService : FirebaseMessagingService() {
 
     companion object {
         private const val CHANNEL_ID = "lira_incoming_calls"
-        private const val NOTIFICATION_ID = 7401
-
-        const val EXTRA_INCOMING_CALL = "lira_incoming_call"
-        const val EXTRA_CALL_ID = "call_id"
-        const val EXTRA_CALL_TYPE = "call_type"
     }
 
     override fun onCreate() {
@@ -76,15 +72,20 @@ class LiraMessagingService : FirebaseMessagingService() {
 
         val openIntent = Intent(
             this,
-            MainActivity::class.java
+            PrivateCallActivity::class.java
         ).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
 
-            putExtra(EXTRA_INCOMING_CALL, true)
-            putExtra(EXTRA_CALL_ID, callId)
-            putExtra(EXTRA_CALL_TYPE, callType)
+            putExtra(
+                PrivateCallActivity.EXTRA_CALL_ID,
+                callId
+            )
+
+            putExtra(
+                PrivateCallActivity.EXTRA_CALL_TYPE,
+                callType
+            )
         }
 
         val pendingIntent = PendingIntent.getActivity(
@@ -119,7 +120,7 @@ class LiraMessagingService : FirebaseMessagingService() {
         try {
             NotificationManagerCompat
                 .from(this)
-                .notify(NOTIFICATION_ID, notification)
+                .notify(callId.hashCode(), notification)
         } catch (error: SecurityException) {
             android.util.Log.e(
                 "LiraMessagingService",
@@ -139,7 +140,9 @@ class LiraMessagingService : FirebaseMessagingService() {
             "Llamadas entrantes",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Notificaciones de llamadas privadas de LIRA"
+            description =
+                "Notificaciones de llamadas privadas de LIRA"
+
             lockscreenVisibility =
                 android.app.Notification.VISIBILITY_PUBLIC
         }
