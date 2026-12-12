@@ -16,6 +16,8 @@ const accountsRoute = require('./api/accounts-route');
 const profileDetailsRoute = require('./api/profile-details-route');
 const profileCoverRoute = require('./api/profile-cover-route');
 const privateChatRoute = require('./api/private-chat-route');
+const privateCallsRoute = require('./api/private-calls-route');
+const privateChatMediaRoute = require('./api/private-chat-media-route');
 const socialRoute = require('./api/social-route');
 const postsRoute = require('./api/posts-route');
 
@@ -84,6 +86,12 @@ app.use('/api', githubConnectRoute);
 
 // API de conversaciones privadas.
 app.use('/api', privateChatRoute);
+
+// API de llamadas privadas.
+app.use('/api', privateCallsRoute);
+
+// API de imágenes y vídeos de conversaciones privadas.
+app.use('/api', privateChatMediaRoute);
 
 // API privada del administrador.
 app.use('/api', adminRoute);
