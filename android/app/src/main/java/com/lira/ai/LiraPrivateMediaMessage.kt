@@ -1,0 +1,222 @@
+package com.lira.ai
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+
+private val PrivateMediaBackground = Color(0xFF17191D)
+private val PrivateMediaText = Color(0xFFB8BDC5)
+
+@Composable
+fun LiraPrivateMediaMessage(
+    mediaUrl: String,
+    contentType: String?,
+    modifier: Modifier = Modifier
+) {
+    val cleanType = contentType
+        ?.substringBefore(";")
+        ?.trim()
+        ?.lowercase()
+        .orEmpty()
+
+    when {
+        cleanType.startsWith("image/") -> {
+            LiraPrivateImageMessage(
+                mediaUrl = mediaUrl,
+                modifier = modifier
+            )
+        }
+
+        cleanType.startsWith("video/") -> {
+            LiraPrivateVideoMessage(
+                mediaUrl = mediaUrl,
+                modifier = modifier
+            )
+        }
+
+        else -> {
+            Box(
+                modifier = modifier
+                    .widthIn(max = 280.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(PrivateMediaBackground)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "Formato multimedia no compatible.",
+                    color = PrivateMediaText,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiraPrivateImageMessage(
+    mediaUrl: String,
+    modifier: Modifier = Modifier
+) {
+    var image by remember(mediaUrl) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+
+    var isLoading by remember(mediaUrl) {
+        mutableStateOf(true)
+    }
+
+    var hasError by remember(mediaUrl) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(mediaUrl) {
+        isLoading = true
+        hasError = false
+        image = null
+
+        val result = withContext(Dispatchers.IO) {
+            try {
+                val connection = URL(mediaUrl)
+                    .openConnection() as HttpURLConnection
+
+                try {
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 30000
+                    connection.requestMethod = "GET"
+
+                    connection.inputStream.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                            ?.asImageBitmap()
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        image = result
+        hasError = result == null
+        isLoading = false
+    }
+
+    Box(
+        modifier = modifier
+            .widthIn(max = 280.dp)
+            .heightIn(max = 320.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(PrivateMediaBackground),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            image != null -> {
+                Image(
+                    bitmap = image!!,
+                    contentDescription = "Imagen enviada en el chat",
+                    modifier = Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.Fit
+                )
+            }
+
+            isLoading -> {
+                CircularProgressIndicator(
+                    color = PrivateMediaText,
+                    modifier = Modifier.padding(28.dp),
+                    strokeWidth = 2.dp
+                )
+            }
+
+            hasError -> {
+                Text(
+                    text = "No se pudo cargar la imagen.",
+                    color = PrivateMediaText,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiraPrivateVideoMessage(
+    mediaUrl: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+
+    val player = remember(mediaUrl) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(
+                MediaItem.fromUri(Uri.parse(mediaUrl))
+            )
+            playWhenReady = false
+            prepare()
+        }
+    }
+
+    DisposableEffect(player) {
+        onDispose {
+            player.release()
+        }
+    }
+
+    AndroidView(
+        modifier = modifier
+            .widthIn(max = 280.dp)
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color.Black),
+        factory = { viewContext ->
+            PlayerView(viewContext).apply {
+                this.player = player
+                useController = true
+                controllerAutoShow = true
+                controllerHideOnTouch = false
+            }
+        },
+        update = { view ->
+            if (view.player !== player) {
+                view.player = player
+            }
+        }
+    )
+}
