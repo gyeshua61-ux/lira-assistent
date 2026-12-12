@@ -1,165 +1,132 @@
-
 package com.lira.ai
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
 
-class LiraPrivateCallService : Service() {
+class LiraMessagingService : FirebaseMessagingService() {
 
     companion object {
-        const val ACTION_START =
-            "com.lira.ai.action.PRIVATE_CALL_START"
+        private const val CHANNEL_ID = "lira_incoming_calls"
+        private const val NOTIFICATION_ID = 7401
 
-        const val ACTION_END =
-            "com.lira.ai.action.PRIVATE_CALL_END"
-
+        const val EXTRA_INCOMING_CALL = "lira_incoming_call"
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_CALL_TYPE = "call_type"
-
-        private const val CHANNEL_ID = "lira_private_calls"
-        private const val NOTIFICATION_ID = 7301
-
-        fun start(
-            context: Context,
-            callId: String,
-            callType: String
-        ) {
-            val intent = Intent(
-                context,
-                LiraPrivateCallService::class.java
-            ).apply {
-                action = ACTION_START
-                putExtra(EXTRA_CALL_ID, callId)
-                putExtra(EXTRA_CALL_TYPE, callType)
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-        }
-
-        fun end(context: Context) {
-            val intent = Intent(
-                context,
-                LiraPrivateCallService::class.java
-            ).apply {
-                action = ACTION_END
-            }
-
-            context.startService(intent)
-        }
     }
-
-    private var activeCallId: String? = null
-    private var activeCallType: String = "audio"
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
     }
 
-    override fun onStartCommand(
-        intent: Intent?,
-        flags: Int,
-        startId: Int
-    ): Int {
-        when (intent?.action) {
-            ACTION_START -> {
-                val callId = intent.getStringExtra(EXTRA_CALL_ID)
-                val callType = intent.getStringExtra(EXTRA_CALL_TYPE)
-                    ?: "audio"
-
-                if (
-                    callId.isNullOrBlank() ||
-                    callType !in listOf("audio", "video")
-                ) {
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
-
-                activeCallId = callId
-                activeCallType = callType
-
-                startCallForeground()
-            }
-
-            ACTION_END -> {
-                finishCall()
-            }
-
-            else -> {
-                stopSelf(startId)
-            }
-        }
-
-        return START_NOT_STICKY
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+        registerToken(token)
     }
 
-    private fun startCallForeground() {
-        val notification = buildNotification()
+    override fun onMessageReceived(message: RemoteMessage) {
+        super.onMessageReceived(message)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-            )
-        } else {
-            startForeground(
-                NOTIFICATION_ID,
-                notification
-            )
+        val data = message.data
+
+        if (data["type"] != "private_call") {
+            return
+        }
+
+        val callId = data["callId"]
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+
+        val callType = data["callType"]
+            ?.takeIf { it == "audio" || it == "video" }
+            ?: "audio"
+
+        showIncomingCallNotification(
+            callId = callId,
+            callType = callType
+        )
+    }
+
+    private fun registerToken(token: String) {
+        LiraPrivateCallApi.registerDevice(token) { result ->
+            result.onFailure { error ->
+                android.util.Log.e(
+                    "LiraMessagingService",
+                    "No se pudo registrar el dispositivo FCM",
+                    error
+                )
+            }
         }
     }
 
-    private fun buildNotification(): Notification {
-        val endIntent = Intent(
+    private fun showIncomingCallNotification(
+        callId: String,
+        callType: String
+    ) {
+        createNotificationChannel()
+
+        val openIntent = Intent(
             this,
-            LiraPrivateCallService::class.java
+            MainActivity::class.java
         ).apply {
-            action = ACTION_END
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+
+            putExtra(EXTRA_INCOMING_CALL, true)
+            putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_CALL_TYPE, callType)
         }
 
-        val endPendingIntent = PendingIntent.getService(
+        val pendingIntent = PendingIntent.getActivity(
             this,
-            7302,
-            endIntent,
+            callId.hashCode(),
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or
                 PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (activeCallType == "video") {
-            "Videollamada privada"
+        val title = if (callType == "video") {
+            "Videollamada entrante"
         } else {
-            "Llamada privada"
+            "Llamada entrante"
         }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(
+            this,
+            CHANNEL_ID
+        )
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(title)
-            .setContentText("LIRA · Llamada en curso")
+            .setContentText("LIRA · Tienes una llamada privada")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "Finalizar",
-                endPendingIntent
-            )
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setContentIntent(pendingIntent)
             .build()
+
+        try {
+            NotificationManagerCompat
+                .from(this)
+                .notify(NOTIFICATION_ID, notification)
+        } catch (error: SecurityException) {
+            android.util.Log.e(
+                "LiraMessagingService",
+                "No hay permiso para mostrar notificaciones",
+                error
+            )
+        }
     }
 
     private fun createNotificationChannel() {
@@ -169,49 +136,45 @@ class LiraPrivateCallService : Service() {
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Llamadas privadas",
+            "Llamadas entrantes",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Notificaciones de llamadas privadas de LIRA"
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility =
+                android.app.Notification.VISIBILITY_PUBLIC
         }
 
         val manager = getSystemService(
-            NotificationManager::class.java
-        )
+            Context.NOTIFICATION_SERVICE
+        ) as NotificationManager
 
         manager.createNotificationChannel(channel)
     }
 
-    private fun finishCall() {
-        val callId = activeCallId
-
-        LiraCallManager.disconnect {
-            if (!callId.isNullOrBlank()) {
-                LiraPrivateCallApi.endCall(
-                    callId = callId,
-                    action = "end"
-                ) {
-                    stopCallService()
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+        FirebaseMessaging.getInstance().token
+            .addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    task.result?.let { token ->
+                        registerToken(token)
+                    }
+                } else {
+                    android.util.Log.e(
+                        "LiraMessagingService",
+                        "No se pudo obtener el token FCM",
+                        task.exception
+                    )
                 }
-            } else {
-                stopCallService()
             }
-        }
-    }
 
-    private fun stopCallService() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
-
-        stopSelf()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
+        return super.onStartCommand(
+            intent,
+            flags,
+            startId
+        )
     }
 }
