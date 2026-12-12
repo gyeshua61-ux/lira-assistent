@@ -42,6 +42,9 @@ fun LiraProfileScreen(
 
     var displayName by remember { mutableStateOf("") }
     var liraId by remember { mutableStateOf("") }
+    var bio by remember { mutableStateOf("") }
+    var externalLink by remember { mutableStateOf("") }
+    var pronouns by remember { mutableStateOf("") }
     var photoUrl by remember { mutableStateOf<String?>(null) }
     var photoBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
@@ -79,6 +82,20 @@ fun LiraProfileScreen(
                     errorMessage = error.localizedMessage
                         ?: "No se pudo cargar el perfil."
                     isLoading = false
+                }
+            )
+        }
+
+        LiraProfileDetailsApi.getDetails { result ->
+            result.fold(
+                onSuccess = { details ->
+                    bio = details.bio
+                    externalLink = details.externalLink
+                    pronouns = details.pronouns
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudieron cargar los detalles del perfil."
                 }
             )
         }
@@ -194,9 +211,8 @@ fun LiraProfileScreen(
                 }
             }
         }.start()
-    }
-
-    fun uploadSelectedCover(uri: Uri) {
+        }
+            fun uploadSelectedCover(uri: Uri) {
         if (isUploadingCover) return
 
         isUploadingCover = true
@@ -409,8 +425,7 @@ fun LiraProfileScreen(
                 fontSize = 12.sp
             )
         }
-
-        Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
         if (isLoading) {
             CircularProgressIndicator(color = ProfileWhite)
@@ -433,6 +448,21 @@ fun LiraProfileScreen(
                 color = ProfileMuted,
                 fontSize = 14.sp
             )
+
+            if (bio.isNotBlank()) {
+                Text(bio, color = ProfileWhite, fontSize = 14.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            if (pronouns.isNotBlank()) {
+                Text(pronouns, color = ProfileMuted, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            if (externalLink.isNotBlank()) {
+                Text(externalLink, color = ProfileMuted, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -534,6 +564,67 @@ fun LiraProfileScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            OutlinedTextField(
+                value = bio,
+                onValueChange = {
+                    bio = it
+                    errorMessage = ""
+                    successMessage = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Biografía") },
+                placeholder = { Text("Cuéntales algo sobre ti") },
+                minLines = 3,
+                maxLines = 5,
+                shape = RoundedCornerShape(12.dp),
+                colors = profileFieldColors(),
+                enabled = !isSaving
+            )
+
+            Text(
+                text = "${bio.length}/300 caracteres",
+                color = ProfileMuted,
+                fontSize = 11.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = externalLink,
+                onValueChange = {
+                    externalLink = it
+                    errorMessage = ""
+                    successMessage = ""
+                },
+                                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Enlace externo") },
+                placeholder = { Text("tiktok.com/@usuario") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = profileFieldColors(),
+                enabled = !isSaving
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = pronouns,
+                onValueChange = {
+                    pronouns = it
+                    errorMessage = ""
+                    successMessage = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Pronombres") },
+                placeholder = { Text("Ej. Otros") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = profileFieldColors(),
+                enabled = !isSaving
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
             Button(
                 onClick = {
                     val cleanName = displayName.trim()
@@ -556,24 +647,45 @@ fun LiraProfileScreen(
                             errorMessage = ""
                             successMessage = ""
 
-                            LiraAccountsApi.saveProfile(
-                                liraId = cleanId,
-                                displayName = cleanName
-                            ) { result ->
-                                isSaving = false
+                            LiraProfileDetailsApi.saveDetails(
+                                LiraProfileDetails(
+                                    bio = bio,
+                                    externalLink = externalLink,
+                                    pronouns = pronouns
+                                )
+                            ) { detailsResult ->
+                                detailsResult.fold(
+                                    onSuccess = { savedDetails ->
+                                        bio = savedDetails.bio
+                                        externalLink = savedDetails.externalLink
+                                        pronouns = savedDetails.pronouns
 
-                                result.fold(
-                                    onSuccess = { profile ->
-                                        displayName = profile.displayName
-                                        liraId = profile.liraId
-                                        isEditing = false
-                                        successMessage =
-                                            "Tu perfil se actualizó correctamente."
+                                        LiraAccountsApi.saveProfile(
+                                            liraId = cleanId,
+                                            displayName = cleanName
+                                        ) { result ->
+                                            isSaving = false
+
+                                            result.fold(
+                                                onSuccess = { profile ->
+                                                    displayName = profile.displayName
+                                                    liraId = profile.liraId
+                                                    isEditing = false
+                                                    successMessage =
+                                                        "Tu perfil se actualizó correctamente."
+                                                },
+                                                onFailure = { error ->
+                                                    errorMessage =
+                                                        error.localizedMessage
+                                                            ?: "No se pudieron guardar los cambios."
+                                                }
+                                            )
+                                        }
                                     },
                                     onFailure = { error ->
-                                        errorMessage =
-                                            error.localizedMessage
-                                                ?: "No se pudieron guardar los cambios."
+                                        isSaving = false
+                                        errorMessage = error.localizedMessage
+                                            ?: "No se pudieron guardar los detalles del perfil."
                                     }
                                 )
                             }
