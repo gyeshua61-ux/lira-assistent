@@ -1,4 +1,3 @@
-
 'use strict';
 
 const express = require('express');
@@ -178,7 +177,7 @@ router.put(
       const db = getDatabase();
 
       await db
-        .collection('users')
+              .collection('users')
         .doc(req.user.uid)
         .set({
           uid: req.user.uid,
@@ -358,7 +357,7 @@ router.post('/accounts/profile', async (req, res) => {
       success: false,
       error: 'No se pudo registrar el perfil de LIRA.'
     });
-  }
+      }
 });
 
 // Buscar una cuenta mediante su identificador exacto.
@@ -506,7 +505,14 @@ router.get('/accounts/public/:liraId', async (req, res) => {
         displayName: profile.displayName || '',
         photoUrl: profile.photoUrl || null,
         coverUrl: profile.coverUrl || null,
-        coverType: profile.coverType || null
+        coverType: profile.coverType || null,
+        bio: typeof profile.bio === 'string' ? profile.bio : '',
+        externalLink: typeof profile.externalLink === 'string'
+          ? profile.externalLink
+          : '',
+        pronouns: typeof profile.pronouns === 'string'
+          ? profile.pronouns
+          : ''
       }
     });
 
