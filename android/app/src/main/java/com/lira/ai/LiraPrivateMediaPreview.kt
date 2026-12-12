@@ -1,7 +1,7 @@
-
 package com.lira.ai
 
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,8 +32,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private val MediaPreviewBackground = Color(0xFF17191D)
+private val MediaPreviewText = Color(0xFFB8BDC5)
+private val MediaPreviewWhite = Color(0xFFF0F1F3)
+private val MediaPreviewError = Color(0xFFFF7777)
 
 @Composable
 fun LiraPrivateMediaPreview(
@@ -41,6 +56,8 @@ fun LiraPrivateMediaPreview(
     onError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     var pendingBytes by remember(conversationId) {
         mutableStateOf<ByteArray?>(null)
     }
@@ -57,48 +74,178 @@ fun LiraPrivateMediaPreview(
         mutableStateOf<String?>(null)
     }
 
+    var previewBitmap by remember {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+
+    var isPreparingPreview by remember {
+        mutableStateOf(false)
+    }
+
+    var previewPlayer by remember {
+        mutableStateOf<ExoPlayer?>(null)
+    }
+
+    var previewFile by remember {
+        mutableStateOf<File?>(null)
+    }
+
+    val bytes = pendingBytes
+    val type = pendingType
+    val isImage = type?.startsWith("image/") == true
+    val isVideo = type?.startsWith("video/") == true
+
+    fun clearPreview() {
+        try {
+            previewPlayer?.release()
+        } catch (_: Exception) {
+        }
+
+        previewPlayer = null
+
+        try {
+            previewFile?.delete()
+        } catch (_: Exception) {
+        }
+
+        previewFile = null
+        previewBitmap = null
+        isPreparingPreview = false
+    }
+
+    LaunchedEffect(bytes, type) {
+        clearPreview()
+        previewError = null
+
+        if (bytes == null || type == null) {
+            return@LaunchedEffect
+        }
+
+        if (isImage) {
+            isPreparingPreview = true
+
+            val bitmap = withContext(Dispatchers.IO) {
+                try {
+                    val bounds = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                    }
+
+                    BitmapFactory.decodeByteArray(
+                        bytes,
+                        0,
+                        bytes.size,
+                        bounds
+                    )
+
+                    var sampleSize = 1
+                    while (
+                        bounds.outWidth / sampleSize > 1280 ||
+                        bounds.outHeight / sampleSize > 1280
+                    ) {
+                        sampleSize *= 2
+                    }
+
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                    }
+
+                    BitmapFactory.decodeByteArray(
+                        bytes,
+                        0,
+                        bytes.size,
+                        options
+                    )?.asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            previewBitmap = bitmap
+            isPreparingPreview = false
+
+            if (bitmap == null) {
+                previewError = "No se pudo preparar la imagen."
+            }
+        } else if (isVideo) {
+            isPreparingPreview = true
+
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    File.createTempFile(
+                        "lira_media_preview_",
+                        ".video",
+                        context.cacheDir
+                    ).apply {
+                        writeBytes(bytes)
+                    }
+                }
+
+                previewFile = file
+
+                val player = ExoPlayer.Builder(context).build().apply {
+                    setMediaItem(
+                        MediaItem.fromUri(Uri.fromFile(file))
+                    )
+                    playWhenReady = false
+                    prepare()
+                }
+
+                previewPlayer = player
+            } catch (error: Exception) {
+                previewError = error.localizedMessage
+                    ?: "No se pudo preparar el vídeo."
+            } finally {
+                isPreparingPreview = false
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                previewPlayer?.release()
+            } catch (_: Exception) {
+            }
+
+            try {
+                previewFile?.delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     LiraPrivateMediaPickerButton(
         enabled = enabled && !isUploading,
-        onMediaSelected = { bytes, contentType ->
-            pendingBytes = bytes
+        onMediaSelected = { selectedBytes, contentType ->
+            clearPreview()
+            pendingBytes = selectedBytes
             pendingType = contentType
             previewError = null
         },
         onError = onError,
         modifier = modifier
     )
-
-    val bytes = pendingBytes
-    val type = pendingType
-
-    if (bytes != null && type != null) {
-        val isImage = type.startsWith("image/")
-        val bitmap = remember(bytes, type) {
-            if (isImage) {
-                BitmapFactory.decodeByteArray(
-                    bytes,
-                    0,
-                    bytes.size
-                )?.asImageBitmap()
-            } else {
-                null
-            }
-        }
-
+        if (bytes != null && type != null) {
         AlertDialog(
             onDismissRequest = {
                 if (!isUploading) {
+                    clearPreview()
                     pendingBytes = null
                     pendingType = null
                     previewError = null
                 }
             },
+            containerColor = MediaPreviewBackground,
             title = {
-                Text("Vista previa")
+                Text(
+                    text = "Vista previa",
+                    color = MediaPreviewWhite
+                )
             },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
@@ -106,67 +253,111 @@ fun LiraPrivateMediaPreview(
                             .fillMaxWidth()
                             .height(220.dp)
                             .background(
-                                Color(0xFF17191D),
+                                Color.Black,
                                 RoundedCornerShape(14.dp)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isImage && bitmap != null) {
-                            Image(
-                                bitmap = bitmap,
-                                contentDescription = "Vista previa de imagen",
-                                modifier = Modifier.fillMaxWidth(),
-                                contentScale = ContentScale.Fit
-                            )
-                        } else {
-                            Text(
-                                text = if (isImage) "No se pudo mostrar la imagen" else "Vídeo seleccionado",
-                                color = Color.White,
-                                fontSize = 15.sp
-                            )
+                        when {
+                            isPreparingPreview -> {
+                                CircularProgressIndicator(
+                                    color = MediaPreviewWhite,
+                                    strokeWidth = 2.dp
+                                )
+                            }
+
+                            isImage && previewBitmap != null -> {
+                                Image(
+                                    bitmap = previewBitmap!!,
+                                    contentDescription = "Vista previa de imagen",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+
+                            isVideo && previewPlayer != null -> {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    factory = { viewContext ->
+                                        PlayerView(viewContext).apply {
+                                            player = previewPlayer
+                                            useController = true
+                                            controllerAutoShow = true
+                                            controllerHideOnTouch = false
+                                        }
+                                    },
+                                    update = { view ->
+                                        if (view.player !== previewPlayer) {
+                                            view.player = previewPlayer
+                                        }
+                                    }
+                                )
+                            }
+
+                            else -> {
+                                Text(
+                                    text = if (isImage) {
+                                        "No se pudo mostrar la imagen."
+                                    } else {
+                                        "No se pudo preparar el vídeo."
+                                    },
+                                    color = MediaPreviewText,
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
-
                     Text(
-                        text = if (isImage) "Imagen" else "Vídeo",
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = if (isImage) "Imagen seleccionada" else "Vídeo seleccionado",
+                        color = MediaPreviewWhite,
                         fontSize = 14.sp
                     )
 
                     Text(
-                        text = "${bytes.size / (1024 * 1024)} MB",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = String.format(
+                            "%.1f MB",
+                            bytes.size / (1024f * 1024f)
+                        ),
+                        color = MediaPreviewText,
                         fontSize = 12.sp
                     )
 
                     if (previewError != null) {
-                        Spacer(Modifier.height(8.dp))
                         Text(
                             text = previewError.orEmpty(),
-                            color = MaterialTheme.colorScheme.error,
+                            color = MediaPreviewError,
                             fontSize = 12.sp
                         )
                     }
 
                     if (isUploading) {
-                        Spacer(Modifier.height(14.dp))
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(26.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Enviando archivo...",
-                            fontSize = 12.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MediaPreviewWhite,
+                                strokeWidth = 2.dp
+                            )
+
+                            Text(
+                                text = "Enviando archivo...",
+                                modifier = Modifier.padding(start = 9.dp),
+                                color = MediaPreviewText,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = enabled && !isUploading,
+                    enabled = enabled &&
+                        !isUploading &&
+                        !isPreparingPreview &&
+                        previewError == null,
                     onClick = {
                         if (!isUploading) {
                             isUploading = true
@@ -181,14 +372,17 @@ fun LiraPrivateMediaPreview(
 
                                 result.fold(
                                     onSuccess = { message ->
+                                        clearPreview()
                                         pendingBytes = null
                                         pendingType = null
                                         previewError = null
                                         onMessageSent(message)
                                     },
                                     onFailure = { error ->
-                                        previewError = error.localizedMessage
-                                            ?: "No se pudo enviar el archivo."
+                                        previewError =
+                                            error.localizedMessage
+                                                ?: "No se pudo enviar el archivo."
+
                                         onError(previewError.orEmpty())
                                     }
                                 )
@@ -203,6 +397,7 @@ fun LiraPrivateMediaPreview(
                 OutlinedButton(
                     enabled = !isUploading,
                     onClick = {
+                        clearPreview()
                         pendingBytes = null
                         pendingType = null
                         previewError = null
