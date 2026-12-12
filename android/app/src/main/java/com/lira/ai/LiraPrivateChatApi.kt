@@ -68,7 +68,37 @@ object LiraPrivateChatApi {
 
                         for (index in 0 until array.length()) {
                             val item = array.getJSONObject(index)
-                            conversations.add(parseConversation(item))
+                            val participant = item.getJSONObject("participant")
+
+                            conversations.add(
+                                LiraPrivateConversation(
+                                    conversationId = item.getString("conversationId"),
+                                    participantUid = participant.getString("uid"),
+                                    participantLiraId = participant.optString("liraId", ""),
+                                    participantName = participant.optString(
+                                        "displayName",
+                                        "Usuario LIRA"
+                                    ),
+                                    participantPhotoUrl = nullableString(
+                                        participant,
+                                        "photoUrl"
+                                    ),
+                                    lastMessage = item.optString("lastMessage", ""),
+                                    lastMessageSenderUid = nullableString(
+                                        item,
+                                        "lastMessageSenderUid"
+                                    ),
+                                    lastMessageAt = nullableString(
+                                        item,
+                                        "lastMessageAt"
+                                    ),
+                                    createdAt = nullableString(item, "createdAt"),
+                                    updatedAt = nullableString(item, "updatedAt"),
+                                    isFavorite = item.optBoolean("isFavorite", false),
+                                    isArchived = item.optBoolean("isArchived", false),
+                                    isUnread = item.optBoolean("isUnread", false)
+                                )
+                            )
                         }
 
                         callback(Result.success(conversations))
@@ -91,7 +121,7 @@ object LiraPrivateChatApi {
         }
     }
 
-    // Guardar favoritos y estado de lectura.
+    // Guardar preferencias individuales de una conversación.
     fun updateConversationPreferences(
         conversationId: String,
         isFavorite: Boolean? = null,
@@ -100,18 +130,29 @@ object LiraPrivateChatApi {
         callback: (Result<LiraPrivateConversation>) -> Unit
     ) {
         if (!isValidConversationId(conversationId)) {
-            callback(Result.failure(IllegalArgumentException("El identificador de conversación no es válido.")))
+            callback(
+                Result.failure(
+                    IllegalArgumentException("El identificador de conversación no es válido.")
+                )
+            )
             return
         }
+
         if (isFavorite == null && isArchived == null && !markRead) {
-            callback(Result.failure(IllegalArgumentException("No se indicó ninguna preferencia.")))
+            callback(
+                Result.failure(
+                    IllegalArgumentException("No se indicó ninguna preferencia.")
+                )
+            )
             return
         }
+
         val body = JSONObject().apply {
             isFavorite?.let { put("isFavorite", it) }
             isArchived?.let { put("isArchived", it) }
             if (markRead) put("markRead", true)
         }
+
         request(
             method = "POST",
             path = "/api/private-chat/conversations/$conversationId/preferences",
@@ -120,17 +161,29 @@ object LiraPrivateChatApi {
             result.fold(
                 onSuccess = { json ->
                     try {
-                        callback(Result.success(parseConversation(json.getJSONObject("result"))))
+                        callback(
+                            Result.success(
+                                parseConversation(json.getJSONObject("result"))
+                            )
+                        )
                     } catch (error: Exception) {
-                        callback(Result.failure(Exception("La respuesta de preferencias no es válida.", error)))
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "La respuesta de preferencias no es válida.",
+                                    error
+                                )
+                            )
+                        )
                     }
                 },
-                onFailure = { callback(Result.failure(it)) }
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
             )
         }
     }
-
-    // Crear o recuperar una conversación con una cuenta LIRA.
+        // Crear o recuperar una conversación con una cuenta LIRA.
     fun createConversation(
         recipientLiraId: String,
         callback: (Result<LiraPrivateConversation>) -> Unit
@@ -158,7 +211,7 @@ object LiraPrivateChatApi {
         request(
             method = "POST",
             path = "/api/private-chat/conversations",
-                        body = body
+            body = body
         ) { result ->
             result.fold(
                 onSuccess = { json ->
@@ -318,7 +371,7 @@ object LiraPrivateChatApi {
             body = body
         ) { result ->
             result.fold(
-                               onSuccess = { json ->
+                onSuccess = { json ->
                     try {
                         val item = json.getJSONObject("result")
 
@@ -353,8 +406,7 @@ object LiraPrivateChatApi {
             )
         }
     }
-
-    private fun parseConversation(
+        private fun parseConversation(
         item: JSONObject
     ): LiraPrivateConversation {
         val participant = item.getJSONObject("participant")
@@ -441,8 +493,7 @@ object LiraPrivateChatApi {
             }
         }
     }
-
-    // Comunicación autenticada con Railway.
+        // Comunicación autenticada con Railway.
     private fun executeRequest(
         method: String,
         path: String,
@@ -451,7 +502,34 @@ object LiraPrivateChatApi {
     ): JSONObject {
         val connection = (
             URL("$BASE_URL$path").openConnection()
-                                connection.outputStream,
+                as HttpURLConnection
+        )
+
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 20000
+            connection.readTimeout = 30000
+
+            connection.setRequestProperty(
+                "Accept",
+                "application/json"
+            )
+
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $token"
+            )
+
+            if (body != null) {
+                connection.doOutput = true
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "application/json; charset=utf-8"
+                )
+
+                OutputStreamWriter(
+                    connection.outputStream,
                     Charsets.UTF_8
                 ).use { writer ->
                     writer.write(body.toString())
