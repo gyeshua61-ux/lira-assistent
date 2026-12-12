@@ -73,6 +73,8 @@ fun PrivateChatsScreen(
     var searchText by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("Todos") }
     var messageText by remember { mutableStateOf("") }
+    var showVoiceNoteComposer by remember { mutableStateOf(false) }
+    var isSendingVoiceNote by remember { mutableStateOf(false) }
     var recipientLiraId by remember { mutableStateOf("") }
 
     var showNewConversation by remember { mutableStateOf(false) }
@@ -195,8 +197,7 @@ fun PrivateChatsScreen(
             messages = emptyList()
         }
     }
-
-    val filteredConversations = conversations.filter { conversation ->
+        val filteredConversations = conversations.filter { conversation ->
         val matchesSearch =
             conversation.participantName.contains(searchText, ignoreCase = true) ||
                 conversation.participantLiraId.contains(searchText.removePrefix("@"), ignoreCase = true)
@@ -396,7 +397,7 @@ fun PrivateChatsScreen(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+                                                    ) {
                             Text(
                                 if (searchText.isBlank()) {
                                     "Todavía no tienes conversaciones."
@@ -435,6 +436,7 @@ fun PrivateChatsScreen(
                                 onClick = {
                                     selectedConversation = conversation
                                     messageText = ""
+                                    showVoiceNoteComposer = false
                                     errorMessage = ""
                                     showChatOptions = false
                                     showThemePicker = false
@@ -499,6 +501,7 @@ fun PrivateChatsScreen(
                     modifier = Modifier.clickable {
                         selectedConversation = null
                         messageText = ""
+                        showVoiceNoteComposer = false
                         errorMessage = ""
                         showThemePicker = false
                         showChatOptions = false
@@ -594,7 +597,7 @@ fun PrivateChatsScreen(
                                 fontSize = 12.sp,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 30.dp),
+                                                                        .padding(vertical = 30.dp),
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -612,6 +615,41 @@ fun PrivateChatsScreen(
                     }
                 }
             }
+            if (showVoiceNoteComposer) {
+                LiraVoiceNoteRecorder(
+                    isSending = isSendingVoiceNote,
+                    onCancel = {
+                        if (!isSendingVoiceNote) showVoiceNoteComposer = false
+                    },
+                    onSend = { audioBytes, durationMs ->
+                        isSendingVoiceNote = true
+                        errorMessage = ""
+                        LiraVoiceNotesApi.sendVoiceNote(
+                            conversationId = contact.conversationId,
+                            audioBytes = audioBytes,
+                            durationMs = durationMs
+                        ) { result ->
+                            isSendingVoiceNote = false
+                            result.fold(
+                                onSuccess = { voiceMessage ->
+                                    if (selectedConversation?.conversationId == contact.conversationId) {
+                                        messages = messages + voiceMessage
+                                        showVoiceNoteComposer = false
+                                    }
+                                    refreshCounter++
+                                },
+                                onFailure = { error ->
+                                    if (selectedConversation?.conversationId == contact.conversationId) {
+                                        errorMessage = error.localizedMessage
+                                            ?: "No se pudo enviar la nota de voz."
+                                    }
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -667,6 +705,22 @@ fun PrivateChatsScreen(
                 }
 
                 Spacer(Modifier.width(9.dp))
+
+                if (messageText.isBlank()) {
+                    Text(
+                        "🎙",
+                        color = ChatSilver,
+                        fontSize = 20.sp,
+                        modifier = Modifier
+                            .clickable {
+                                if (!showVoiceNoteComposer && !isSendingVoiceNote) {
+                                    showVoiceNoteComposer = true
+                                }
+                            }
+                            .padding(horizontal = 5.dp, vertical = 8.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                }
 
                 Box(
                     modifier = Modifier
@@ -743,7 +797,7 @@ fun PrivateChatsScreen(
                 Column {
                     Text(
                         "Escribe el identificador LIRA de la persona.",
-                        color = ChatSilver,
+                                                color = ChatSilver,
                         fontSize = 12.sp
                     )
 
@@ -943,7 +997,7 @@ fun PrivateChatsScreen(
                     TextButton(
                         onClick = {
                             contactThemes.remove(conversationId)
-                            showThemePicker = false
+                                                        showThemePicker = false
                         }
                     ) {
                         Text(
@@ -1143,7 +1197,7 @@ private fun PrivateMessageItem(
                 .background(
                     if (mine) theme.sentBubble else theme.receivedBubble,
                     RoundedCornerShape(
-                        topStart = 17.dp,
+                                              topStart = 17.dp,
                         topEnd = 17.dp,
                         bottomStart = if (mine) 17.dp else 5.dp,
                         bottomEnd = if (mine) 5.dp else 17.dp
@@ -1151,11 +1205,18 @@ private fun PrivateMessageItem(
                 )
                 .padding(horizontal = 14.dp, vertical = 11.dp)
         ) {
-            Text(
-                message.text,
-                color = ChatWhite,
-                fontSize = 13.sp
-            )
+            if (message.messageType == "voice" && !message.mediaUrl.isNullOrBlank()) {
+                LiraVoiceNotePlayer(
+                    mediaUrl = message.mediaUrl.orEmpty(),
+                    durationMs = message.durationMs ?: 0L
+                )
+            } else {
+                Text(
+                    message.text,
+                    color = ChatWhite,
+                    fontSize = 13.sp
+                )
+            }
         }
 
         Spacer(Modifier.height(4.dp))
@@ -1179,4 +1240,4 @@ private fun formatChatTime(value: String?): String {
     } catch (_: Exception) {
         ""
     }
-}
+}  
