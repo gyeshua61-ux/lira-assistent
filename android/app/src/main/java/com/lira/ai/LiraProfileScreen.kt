@@ -60,6 +60,8 @@ fun LiraProfileScreen(
 
     var errorMessage by remember { mutableStateOf("") }
     var successMessage by remember { mutableStateOf("") }
+    var socialStats by remember { mutableStateOf<LiraSocialStats?>(null) }
+    var socialError by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         LiraAccountsApi.getProfile { result ->
@@ -71,6 +73,18 @@ fun LiraProfileScreen(
                         displayName = profile.displayName
                         liraId = profile.liraId
                         photoUrl = lookup.photoUrl
+                        LiraSocialApi.getProfileStats(profile.liraId) { statsResult ->
+                            statsResult.fold(
+                                onSuccess = { stats ->
+                                    socialStats = stats
+                                    socialError = ""
+                                },
+                                onFailure = { error ->
+                                    socialError = error.localizedMessage
+                                        ?: "No se pudieron cargar las estadísticas."
+                                }
+                            )
+                        }
                     } else {
                         errorMessage =
                             "No se encontró el perfil de esta cuenta."
@@ -163,8 +177,7 @@ fun LiraProfileScreen(
     }
         fun uploadSelectedPhoto(uri: Uri) {
         if (isUploadingPhoto) return
-
-        isUploadingPhoto = true
+                    isUploadingPhoto = true
         errorMessage = ""
         successMessage = ""
 
@@ -344,7 +357,7 @@ fun LiraProfileScreen(
                 else -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                                                contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Portada del perfil",
@@ -466,6 +479,55 @@ fun LiraProfileScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            if (socialStats != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = socialStats!!.followers.toString(),
+                            color = ProfileWhite,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Seguidores",
+                            color = ProfileMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = socialStats!!.following.toString(),
+                            color = ProfileWhite,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Seguidos",
+                            color = ProfileMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            } else if (socialError.isNotBlank()) {
+                Text(
+                    text = socialError,
+                    color = ProfileError,
+                    fontSize = 12.sp
+                )
+            } else {
+                Text(
+                    text = "Cargando estadísticas...",
+                    color = ProfileMuted,
+                    fontSize = 12.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
@@ -475,7 +537,7 @@ fun LiraProfileScreen(
                     onClick = {
                         isEditing = true
                         successMessage = ""
-                        errorMessage = ""
+                                                errorMessage = ""
                     },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -655,7 +717,7 @@ fun LiraProfileScreen(
                                 )
                             ) { detailsResult ->
                                 detailsResult.fold(
-                                    onSuccess = { savedDetails ->
+                                                                        onSuccess = { savedDetails ->
                                         bio = savedDetails.bio
                                         externalLink = savedDetails.externalLink
                                         pronouns = savedDetails.pronouns
@@ -670,6 +732,18 @@ fun LiraProfileScreen(
                                                 onSuccess = { profile ->
                                                     displayName = profile.displayName
                                                     liraId = profile.liraId
+                                                    LiraSocialApi.getProfileStats(profile.liraId) { statsResult ->
+                                                        statsResult.fold(
+                                                            onSuccess = { stats ->
+                                                                socialStats = stats
+                                                                socialError = ""
+                                                            },
+                                                            onFailure = { error ->
+                                                                socialError = error.localizedMessage
+                                                                    ?: "No se pudieron cargar las estadísticas."
+                                                            }
+                                                        )
+                                                    }
                                                     isEditing = false
                                                     successMessage =
                                                         "Tu perfil se actualizó correctamente."
