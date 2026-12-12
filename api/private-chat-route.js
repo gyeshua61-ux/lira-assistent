@@ -27,6 +27,59 @@ function getDatabase() {
   return database;
 }
 
+const MAX_VOICE_NOTE_BYTES = 10 * 1024 * 1024;
+const MAX_VOICE_NOTE_SECONDS = 300;
+const MIN_VOICE_NOTE_SECONDS = 1;
+const VOICE_CONTENT_TYPE = 'audio/mp4';
+
+function getCloudinaryConfig() {
+  const config = {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+    apiKey: process.env.CLOUDINARY_API_KEY,
+    apiSecret: process.env.CLOUDINARY_API_SECRET
+  };
+
+  if (!config.cloudName || !config.apiKey || !config.apiSecret) {
+    const error = new Error('Cloudinary no está configurado.');
+    error.statusCode = 503;
+    throw error;
+  }
+
+  return config;
+}
+
+function createCloudinarySignature(parameters, secret) {
+  const serialized = Object.keys(parameters)
+    .sort()
+    .map(key => `${key}=${parameters[key]}`)
+    .join('&');
+
+  return crypto.createHash('sha1')
+    .update(serialized + secret)
+    .digest('hex');
+}
+
+async function destroyCloudinaryVoiceNote(config, publicId) {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const parameters = {
+    public_id: publicId,
+    timestamp
+  };
+  const form = new FormData();
+  form.append('public_id', publicId);
+  form.append('timestamp', timestamp);
+  form.append('api_key', config.apiKey);
+  form.append(
+    'signature',
+    createCloudinarySignature(parameters, config.apiSecret)
+  );
+
+  await fetch(
+    `https://api.cloudinary.com/v1_1/${config.cloudName}/video/destroy`,
+    { method: 'POST', body: form }
+  );
+}
+
 function normalizeLiraId(value) {
   if (typeof value !== 'string') {
     return null;
@@ -163,7 +216,6 @@ router.get('/private-chat/conversations', async (req, res) => {
     });
   }
 });
-
 // Actualizar preferencias individuales y lectura.
 router.post(
   '/private-chat/conversations/:conversationId/preferences',
@@ -388,6 +440,220 @@ router.post('/private-chat/conversations', async (req, res) => {
     });
   }
 });
+// Recibir y guardar una nota de voz.
+router.post(
+  '/private-chat/conversations/:conversationId/voice-notes',
+  express.raw({
+    type: VOICE_CONTENT_TYPE,
+    limit: '10mb'
+  }),
+  async (req, res) => {
+    const conversationId = String(req.params.conversationId || '');
+
+    if (!/^[a-f0-9]{64}$/.test(conversationId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'El identificador de conversación no es válido.'
+      });
+    }
+
+    const contentType = String(req.headers['content-type'] || '')
+      .split(';')[0].trim().toLowerCase();
+
+    if (contentType !== VOICE_CONTENT_TYPE) {
+      return res.status(415).json({
+        success: false,
+        error: 'El formato de audio no está permitido.'
+      });
+    }
+
+    if (!Buffer.isBuffer(req.body) || req.body.length < 12) {
+      return res.status(400).json({
+        success: false,
+        error: 'No se recibió una nota de voz válida.'
+      });
+    }
+
+    if (req.body.length > MAX_VOICE_NOTE_BYTES) {
+      return res.status(413).json({
+        success: false,
+        error: 'La nota de voz no puede superar los 10 MB.'
+      });
+    }
+
+    // El contenedor MP4/M4A debe incluir la firma ftyp.
+    if (req.body.toString('ascii', 4, 8) !== 'ftyp') {
+      return res.status(415).json({
+        success: false,
+        error: 'El archivo no contiene audio MP4/M4A válido.'
+      });
+    }
+
+    let config = null;
+    let uploadedPublicId = null;
+
+    try {
+      const db = getDatabase();
+      const conversationRef = db
+        .collection('privateConversations')
+        .doc(conversationId);
+      const conversationSnapshot = await conversationRef.get();
+
+      if (!conversationSnapshot.exists) {
+        return res.status(404).json({
+          success: false,
+          error: 'La conversación no existe.'
+        });
+      }
+
+      const conversation = conversationSnapshot.data() || {};
+      if (!isConversationMember(conversation, req.user.uid)) {
+        return res.status(403).json({
+          success: false,
+          error: 'No tienes permiso para enviar audio en esta conversación.'
+        });
+      }
+
+      config = getCloudinaryConfig();
+
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const publicId = `voice_${req.user.uid}_${crypto.randomUUID()}`;
+      const parameters = {
+        folder: 'lira/private-voice-notes',
+        public_id: publicId,
+        timestamp
+      };
+
+      const form = new FormData();
+      form.append(
+        'file',
+        new Blob([req.body], { type: VOICE_CONTENT_TYPE }),
+        'lira-voice-note.m4a'
+      );
+      form.append('folder', parameters.folder);
+      form.append('public_id', parameters.public_id);
+      form.append('timestamp', timestamp);
+      form.append('api_key', config.apiKey);
+      form.append(
+        'signature',
+        createCloudinarySignature(parameters, config.apiSecret)
+      );
+
+      const uploadResponse = await fetch(
+        `https://api.cloudinary.com/v1_1/${config.cloudName}/video/upload`,
+        { method: 'POST', body: form }
+      );
+      const uploaded = await uploadResponse.json();
+
+      if (
+        !uploadResponse.ok ||
+        !uploaded.secure_url ||
+        !uploaded.public_id ||
+        !Number.isFinite(Number(uploaded.duration))
+      ) {
+        console.error('[PRIVATE_CHAT_VOICE_UPLOAD_ERROR]', {
+          status: uploadResponse.status,
+          message: uploaded.error?.message || 'Cloudinary upload failed'
+        });
+        throw new Error('No se pudo guardar la nota de voz.');
+      }
+
+      uploadedPublicId = uploaded.public_id;
+      const durationSeconds = Number(uploaded.duration);
+
+      if (
+        durationSeconds < MIN_VOICE_NOTE_SECONDS ||
+        durationSeconds > MAX_VOICE_NOTE_SECONDS
+      ) {
+        await destroyCloudinaryVoiceNote(config, uploadedPublicId);
+        uploadedPublicId = null;
+        return res.status(400).json({
+          success: false,
+          error: 'La nota de voz debe durar entre 1 segundo y 5 minutos.'
+        });
+      }
+
+      const messageRef = conversationRef.collection('messages').doc();
+      const durationMs = Math.round(durationSeconds * 1000);
+
+      await db.runTransaction(async transaction => {
+        const currentSnapshot = await transaction.get(conversationRef);
+        if (!currentSnapshot.exists) {
+          const error = new Error('La conversación ya no existe.');
+          error.statusCode = 404;
+          throw error;
+        }
+
+        const currentConversation = currentSnapshot.data() || {};
+        if (!isConversationMember(currentConversation, req.user.uid)) {
+          const error = new Error('No tienes permiso para enviar audio en esta conversación.');
+          error.statusCode = 403;
+          throw error;
+        }
+
+        transaction.set(messageRef, {
+          senderUid: req.user.uid,
+          text: '',
+          messageType: 'voice',
+          mediaUrl: uploaded.secure_url,
+          mediaPublicId: uploaded.public_id,
+          durationMs,
+          contentType: VOICE_CONTENT_TYPE,
+          createdAt: FieldValue.serverTimestamp()
+        });
+
+        transaction.update(conversationRef, {
+          lastMessage: 'Nota de voz',
+          lastMessageSenderUid: req.user.uid,
+          lastMessageAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp()
+        });
+      });
+            const savedMessage = await messageRef.get();
+      const message = savedMessage.data() || {};
+
+      return res.status(201).json({
+        success: true,
+        result: {
+          messageId: messageRef.id,
+          senderUid: message.senderUid,
+          text: '',
+          messageType: 'voice',
+          mediaUrl: message.mediaUrl,
+          durationMs: message.durationMs,
+          contentType: message.contentType,
+          createdAt: timestampToIso(message.createdAt)
+        }
+      });
+
+    } catch (error) {
+      if (uploadedPublicId && config) {
+        try {
+          await destroyCloudinaryVoiceNote(config, uploadedPublicId);
+        } catch (cleanupError) {
+          console.error('[PRIVATE_CHAT_VOICE_CLEANUP_ERROR]', cleanupError.message);
+        }
+      }
+
+      if ([403, 404].includes(error.statusCode)) {
+        return res.status(error.statusCode).json({
+          success: false,
+          error: error.message
+        });
+      }
+
+      console.error('[PRIVATE_CHAT_VOICE_SEND_ERROR]', {
+        code: error.code || 'PRIVATE_CHAT_VOICE_SEND_ERROR',
+        message: error.message
+      });
+
+      return res.status(error.statusCode || 500).json({
+        success: false,
+        error: error.message || 'No se pudo enviar la nota de voz.'
+      });
+    }
+  }
+);
 
 // Consultar los mensajes de una conversación.
 router.get(
@@ -467,6 +733,12 @@ router.get(
           messageId: document.id,
           senderUid: message.senderUid,
           text: message.text || '',
+          messageType: message.messageType || 'text',
+          mediaUrl: message.mediaUrl || null,
+          durationMs: Number.isFinite(Number(message.durationMs))
+            ? Number(message.durationMs)
+            : null,
+          contentType: message.contentType || null,
           createdAt: timestampToIso(message.createdAt)
         };
       });
@@ -494,7 +766,6 @@ router.get(
     }
   }
 );
-
 // Enviar un mensaje de texto.
 router.post(
   '/private-chat/conversations/:conversationId/messages',
