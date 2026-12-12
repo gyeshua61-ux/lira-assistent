@@ -48,7 +48,8 @@ private data class ChatTheme(
 @Composable
 fun PrivateChatsScreen(
     onBack: () -> Unit = {},
-    onOpenGroups: () -> Unit = {}
+    onOpenGroups: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {}
 ) {
     val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
 
@@ -311,8 +312,7 @@ fun PrivateChatsScreen(
                         }
                     )
                 }
-
-                Row(
+                                Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(28.dp))
                         .background(ChatGraphite)
@@ -554,12 +554,33 @@ fun PrivateChatsScreen(
                 Spacer(Modifier.width(9.dp))
 
                 ContactAvatar(
-                    initial = contact.participantName.firstOrNull()?.uppercase() ?: "U"
+                    initial = contact.participantName.firstOrNull()?.uppercase() ?: "U",
+                    modifier = Modifier.clickable {
+                        val liraId = contact.participantLiraId
+                            .trim()
+                            .removePrefix("@")
+
+                        if (liraId.isNotBlank()) {
+                            onOpenProfile(liraId)
+                        }
+                    }
                 )
 
                 Spacer(Modifier.width(10.dp))
 
-                Column(Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            val liraId = contact.participantLiraId
+                                .trim()
+                                .removePrefix("@")
+
+                            if (liraId.isNotBlank()) {
+                                onOpenProfile(liraId)
+                            }
+                        }
+                ) {
                     Text(
                         contact.participantName,
                         color = ChatWhite,
@@ -597,8 +618,7 @@ fun PrivateChatsScreen(
                         messageRefreshCounter++
                     }
                 )
-
-                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(12.dp))
 
                 Text(
                     "⋮",
@@ -898,7 +918,7 @@ fun PrivateChatsScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = ChatWhite,
                             unfocusedTextColor = ChatWhite,
-                            focusedBorderColor = ChatWhite,
+                                                        focusedBorderColor = ChatWhite,
                             unfocusedBorderColor = ChatMuted,
                             focusedLabelColor = ChatWhite,
                             unfocusedLabelColor = ChatSilver,
@@ -1266,11 +1286,13 @@ private fun PrivateConversationItem(
         thickness = 0.6.dp
     )
 }
-
 @Composable
-private fun ContactAvatar(initial: String) {
+private fun ContactAvatar(
+    initial: String,
+    modifier: Modifier = Modifier
+) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(47.dp)
             .background(ChatCharcoal, CircleShape),
         contentAlignment = Alignment.Center
