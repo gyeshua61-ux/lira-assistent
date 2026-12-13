@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import androidx.lifecycle.lifecycleScope
@@ -210,6 +211,21 @@ private fun PrivateCallScreen(
         audioManager.isSpeakerphoneOn
     }
 
+    LaunchedEffect(initialCallId, callType, rejoinRequested) {
+        if (initialCallId.isNotBlank()) {
+            LiraPrivateCallService.saveActiveCall(
+                context = activity,
+                callId = initialCallId,
+                callType = callType,
+                phase = if (rejoinRequested) {
+                    "connecting"
+                } else {
+                    "ringing"
+                }
+            )
+        }
+    }
+
     fun refreshVideoTracks() {
         localTrack = LiraCallManager.getLocalVideoTrack()
         remoteTrack = LiraCallManager.getRemoteVideoTrack()
@@ -261,9 +277,23 @@ private fun PrivateCallScreen(
     }
 
     fun stopCallService() {
+        LiraPrivateCallService.clearActiveCall(
+            context = activity,
+            callId = callId.takeIf { it.isNotBlank() }
+        )
+
         activity.stopService(
             Intent(activity, LiraPrivateCallService::class.java)
         )
+    }
+
+    fun clearSavedCall() {
+        if (callId.isNotBlank()) {
+            LiraPrivateCallService.clearActiveCall(
+                context = activity,
+                callId = callId
+            )
+        }
     }
 
     fun finishCall(action: String) {
@@ -278,6 +308,7 @@ private fun PrivateCallScreen(
                 action = action
             ) {
                 connected = false
+                waitingForAcceptance = false
                 stopCallService()
                 activity.finish()
             }
@@ -293,6 +324,7 @@ private fun PrivateCallScreen(
 
         LiraCallManager.disconnect {
             if (callId.isBlank()) {
+                clearSavedCall()
                 busy = false
                 return@disconnect
             }
@@ -306,7 +338,8 @@ private fun PrivateCallScreen(
             }
         }
     }
-        fun connectToSession(session: LiraPrivateCallSession) {
+
+    fun connectToSession(session: LiraPrivateCallSession) {
         val serverUrl = session.serverUrl
         val token = session.participantToken
 
@@ -316,6 +349,13 @@ private fun PrivateCallScreen(
             )
             return
         }
+
+        LiraPrivateCallService.saveActiveCall(
+            context = activity,
+            callId = callId,
+            callType = callType,
+            phase = "connecting"
+        )
 
         status = "Conectando llamada..."
         busy = true
@@ -420,6 +460,13 @@ private fun PrivateCallScreen(
         status = "Consultando llamada activa..."
         errorMessage = ""
 
+        LiraPrivateCallService.saveActiveCall(
+            context = activity,
+            callId = callId,
+            callType = callType,
+            phase = "connecting"
+        )
+
         activity.lifecycleScope.launch {
             val result = getCallSession(callId)
 
@@ -446,6 +493,13 @@ private fun PrivateCallScreen(
                             status = "La llamada todavía está sonando"
                             errorMessage =
                                 "La otra persona aún no ha aceptado la llamada."
+
+                            LiraPrivateCallService.saveActiveCall(
+                                activity,
+                                callId,
+                                callType,
+                                "ringing"
+                            )
                         }
 
                         "rejected" -> {
@@ -453,6 +507,8 @@ private fun PrivateCallScreen(
                             status = "Llamada rechazada"
                             errorMessage =
                                 "La otra persona rechazó la llamada."
+                            clearSavedCall()
+                            stopCallService()
                         }
 
                         "ended" -> {
@@ -460,6 +516,8 @@ private fun PrivateCallScreen(
                             status = "Llamada finalizada"
                             errorMessage =
                                 "Esta llamada ya terminó."
+                            clearSavedCall()
+                            stopCallService()
                         }
 
                         else -> {
@@ -481,8 +539,16 @@ private fun PrivateCallScreen(
         }
     }
 
+    
     fun acceptIncomingCall() {
         if (busy || callId.isBlank()) return
+
+        LiraPrivateCallService.saveActiveCall(
+            context = activity,
+            callId = callId,
+            callType = callType,
+            phase = "connecting"
+        )
 
         busy = true
         errorMessage = ""
@@ -521,6 +587,14 @@ private fun PrivateCallScreen(
             result.fold(
                 onSuccess = { session ->
                     callId = session.callId
+
+                    LiraPrivateCallService.saveActiveCall(
+                        context = activity,
+                        callId = session.callId,
+                        callType = callType,
+                        phase = "ringing"
+                    )
+
                     status = "Esperando respuesta..."
                     busy = false
                     waitingForAcceptance = true
@@ -595,7 +669,8 @@ private fun PrivateCallScreen(
             )
         }
     }
-        val permissionLauncher =
+
+    val permissionLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
         ) { permissions ->
@@ -672,8 +747,6 @@ private fun PrivateCallScreen(
             return@LaunchedEffect
         }
 
-        // Esperar como máximo 20 segundos a que termine
-        // una conexión que ya estuviera en curso.
         var attempts = 0
 
         while (
@@ -694,6 +767,7 @@ private fun PrivateCallScreen(
         restoreCall()
     }
 
+    
     LaunchedEffect(waitingForAcceptance, callId) {
         if (!waitingForAcceptance || callId.isBlank()) {
             return@LaunchedEffect
@@ -726,6 +800,8 @@ private fun PrivateCallScreen(
                             status = "Llamada rechazada"
                             errorMessage =
                                 "La otra persona rechazó la llamada."
+                            clearSavedCall()
+                            stopCallService()
                             return@LaunchedEffect
                         }
 
@@ -735,6 +811,8 @@ private fun PrivateCallScreen(
                             status = "Llamada finalizada"
                             errorMessage =
                                 "La llamada ya no está disponible."
+                            clearSavedCall()
+                            stopCallService()
                             return@LaunchedEffect
                         }
                     }
@@ -893,7 +971,8 @@ private fun PrivateCallScreen(
 
             Spacer(modifier = Modifier.height(30.dp))
         }
-                if (errorMessage.isNotBlank()) {
+
+        if (errorMessage.isNotBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
