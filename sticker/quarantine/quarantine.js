@@ -163,7 +163,7 @@ function createQuarantine(options = {}) {
   function assertInitialized() {
     if (!initialized) {
       throw new QuarantineError('NOT_INITIALIZED', 'Debe inicializarse la cuarentena antes de utilizarla.', 500);
-          }
+    }
   }
 
   function recordPath(id) {
@@ -203,8 +203,7 @@ function createQuarantine(options = {}) {
       await handle?.close().catch(() => {});
     }
   }
-
-  async function writeRecord(record) {
+    async function writeRecord(record) {
     const target = recordPath(record.id);
     const temporary = path.join(directories.records, `.${record.id}.${crypto.randomUUID()}.tmp`);
     let handle;
@@ -328,7 +327,7 @@ function createQuarantine(options = {}) {
       } finally {
         await fileHandle.close();
       }
-            if (receivedBytes <= 0) throw new QuarantineError('EMPTY_FILE', 'No se puede recibir un archivo vacío.');
+      if (receivedBytes <= 0) throw new QuarantineError('EMPTY_FILE', 'No se puede recibir un archivo vacío.');
       const stat = await fs.lstat(destination);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== receivedBytes) {
         throw new QuarantineError('RECEIVE_INTEGRITY_FAILED', 'La copia recibida no superó la verificación.', 500);
@@ -394,8 +393,7 @@ function createQuarantine(options = {}) {
       error: report.error || null
     };
   }
-
-  async function runInspection(id, runOptions = {}) {
+    async function runInspection(id, runOptions = {}) {
     const inspect = runOptions.inspect || inspector || require('../inspector/inspector').inspectMediaFile;
     if (typeof inspect !== 'function') {
       throw new QuarantineError('INSPECTOR_UNAVAILABLE', 'No está disponible el inspector multimedia.', 500);
@@ -406,7 +404,20 @@ function createQuarantine(options = {}) {
       if (record.state !== STATES.QUARANTINED) {
         throw new QuarantineError('INVALID_INSPECTION_STATE', 'El archivo no está disponible para inspección.', 409);
       }
-      const filePath = await verifyOriginal(record);
+
+      let filePath;
+      try {
+        filePath = await verifyOriginal(record);
+      } catch (error) {
+        record = await transitionLocked(record, STATES.FAILED, {
+          error: {
+            code: error.code || 'ORIGINAL_INTEGRITY_FAILED',
+            message: String(error.message || 'No se pudo verificar el archivo original.').slice(0, 500)
+          }
+        });
+        return sanitizeRecord(record);
+      }
+
       record = await transitionLocked(record, STATES.INSPECTING);
 
       const outputSetting = runOptions.inspectorOutputRoot || process.env.STICKER_INSPECTOR_OUTPUT_DIR;
@@ -492,7 +503,7 @@ function createQuarantine(options = {}) {
         const artifactsDirectory = await fs.realpath(report.artifacts.directory);
         const artifactStat = await fs.lstat(artifactsDirectory);
         if (!artifactStat.isDirectory() || artifactStat.isSymbolicLink() ||
-                        artifactsDirectory === outputRoot || !isInside(outputRoot, artifactsDirectory)) {
+            artifactsDirectory === outputRoot || !isInside(outputRoot, artifactsDirectory)) {
           throw new QuarantineError('INSPECTION_ARTIFACTS_INVALID', 'Los resultados del inspector están fuera del directorio autorizado.', 409);
         }
         await verifyOriginal(record);
@@ -601,8 +612,7 @@ function createQuarantine(options = {}) {
           : [],
         completedAt: new Date(now()).toISOString()
       };
-
-      try {
+            try {
         await verifyOriginal(record);
       } catch (error) {
         record = await transitionLocked(record, STATES.FAILED, {
@@ -657,7 +667,7 @@ function createQuarantine(options = {}) {
       let destinationPublished = false;
       try {
         input = await fs.open(source, fsNative.constants.O_RDONLY | NOFOLLOW);
-                output = await fs.open(temporary, 'wx', 0o600);
+        output = await fs.open(temporary, 'wx', 0o600);
         temporaryCreated = true;
 
         const sourceBefore = await input.stat();
@@ -787,7 +797,7 @@ function createQuarantine(options = {}) {
           }
           if (record.state === STATES.DELETING) {
             await fs.rm(originalPath(id), { force: true });
-            await removeInspectionArtifacts(record);
+                        await removeInspectionArtifacts(record);
             record = await transitionLocked(record, STATES.DELETED, {
               deletedAt: new Date(now()).toISOString()
             });
