@@ -1,0 +1,16 @@
+{
+  "name": "lira-sticker-quarantine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Secure quarantine and lifecycle management for LIRA stickers",
+  "main": "quarantine.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node --check quarantine.js && node --check test/quarantine.test.js",
+    "test": "node --test test/quarantine.test.js",
+    "test:ci": "npm run check && npm test"
+  }
+}
