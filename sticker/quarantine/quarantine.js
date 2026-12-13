@@ -8,20 +8,13 @@ const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
 const STATES = Object.freeze({
-  RECEIVED: 'RECEIVED',
-  QUARANTINED: 'QUARANTINED',
-  INSPECTING: 'INSPECTING',
-  INSPECTED: 'INSPECTED',
-  MODERATING: 'MODERATING',
-  APPROVED: 'APPROVED',
-  REJECTED: 'REJECTED',
-  FAILED: 'FAILED',
-  EXPIRED: 'EXPIRED',
-  DELETING: 'DELETING',
-  DELETED: 'DELETED'
+  RECEIVED: 'RECEIVED', QUARANTINED: 'QUARANTINED', INSPECTING: 'INSPECTING',
+  INSPECTED: 'INSPECTED', MODERATING: 'MODERATING', APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED', FAILED: 'FAILED', EXPIRED: 'EXPIRED',
+  DELETING: 'DELETING', DELETED: 'DELETED'
 });
 
-const ALLOWED_TRANSITIONS = Object.freeze({
+const TRANSITIONS = Object.freeze({
   RECEIVED: new Set(['QUARANTINED', 'FAILED', 'DELETING']),
   QUARANTINED: new Set(['INSPECTING', 'FAILED', 'DELETING', 'EXPIRED']),
   INSPECTING: new Set(['INSPECTED', 'REJECTED', 'FAILED', 'DELETING', 'EXPIRED']),
@@ -38,10 +31,10 @@ const ALLOWED_TRANSITIONS = Object.freeze({
 const DEFAULTS = Object.freeze({
   maxFileBytes: 100 * 1024 * 1024,
   retentionMs: 7 * 24 * 60 * 60 * 1000,
-  maxOwnerIdLength: 128,
-  lockWaitMs: 5000,
-  lockStaleMs: 10 * 60 * 1000
+  maxOwnerIdLength: 128
 });
+
+const NOFOLLOW = fsNative.constants.O_NOFOLLOW || 0;
 
 class QuarantineError extends Error {
   constructor(code, message, status = 400) {
@@ -54,7 +47,7 @@ class QuarantineError extends Error {
 
 function requireString(value, field, maximum = 256) {
   if (typeof value !== 'string' || !value.trim() || value.length > maximum) {
-    throw new QuarantineError('INVALID_' + field.toUpperCase(), `El campo ${field} no es válido.`);
+    throw new QuarantineError(`INVALID_${field.toUpperCase()}`, `El campo ${field} no es válido.`);
   }
   return value.trim();
 }
@@ -74,22 +67,33 @@ function isInside(root, target) {
 
 async function ensurePrivateDirectory(directory) {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  const requestedStat = await fs.lstat(directory);
-  if (!requestedStat.isDirectory() || requestedStat.isSymbolicLink()) {
-    throw new QuarantineError('UNSAFE_DIRECTORY', 'El almacenamiento de cuarentena no es un directorio seguro.', 500);
+  const statBefore = await fs.lstat(directory);
+  if (!statBefore.isDirectory() || statBefore.isSymbolicLink()) {
+    throw new QuarantineError('UNSAFE_DIRECTORY', 'Se requiere un directorio real, no un enlace simbólico.', 500);
   }
   const real = await fs.realpath(directory);
-  const stat = await fs.lstat(real);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) {
-    throw new QuarantineError('UNSAFE_DIRECTORY', 'El almacenamiento de cuarentena no es un directorio seguro.', 500);
+  const statAfter = await fs.lstat(real);
+  if (!statAfter.isDirectory() || statAfter.isSymbolicLink()) {
+    throw new QuarantineError('UNSAFE_DIRECTORY', 'El directorio privado no es válido.', 500);
   }
   await fs.chmod(real, 0o700);
   return real;
 }
 
+async function fsyncDirectory(directory) {
+  let handle;
+  try {
+    handle = await fs.open(directory, fsNative.constants.O_RDONLY);
+    await handle.sync();
+  } catch (error) {
+    if (!['EINVAL', 'ENOTSUP', 'EISDIR', 'EPERM'].includes(error.code)) throw error;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
 async function hashFile(filePath) {
-  const noFollow = fsNative.constants.O_NOFOLLOW || 0;
-  const handle = await fs.open(filePath, fsNative.constants.O_RDONLY | noFollow);
+  const handle = await fs.open(filePath, fsNative.constants.O_RDONLY | NOFOLLOW);
   try {
     const before = await handle.stat();
     if (!before.isFile()) throw new QuarantineError('UNSAFE_FILE', 'El recurso no es un archivo regular.', 409);
@@ -97,7 +101,7 @@ async function hashFile(filePath) {
     for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
     const after = await handle.stat();
     if (before.size !== after.size || before.ino !== after.ino || before.mtimeMs !== after.mtimeMs) {
-      throw new QuarantineError('FILE_CHANGED_DURING_HASH', 'El archivo cambió durante la comprobación de integridad.', 409);
+      throw new QuarantineError('FILE_CHANGED_DURING_HASH', 'El archivo cambió durante la verificación SHA-256.', 409);
     }
     return hash.digest('hex');
   } finally {
@@ -110,36 +114,33 @@ function createQuarantine(options = {}) {
   if (typeof rootSetting !== 'string' || !path.isAbsolute(rootSetting)) {
     throw new QuarantineError('ROOT_CONFIG_REQUIRED', 'STICKER_QUARANTINE_DIR debe ser una ruta absoluta.', 500);
   }
-
   const maxFileBytes = Number.isSafeInteger(options.maxFileBytes) && options.maxFileBytes > 0
-    ? Math.min(options.maxFileBytes, DEFAULTS.maxFileBytes)
-    : DEFAULTS.maxFileBytes;
+    ? Math.min(options.maxFileBytes, DEFAULTS.maxFileBytes) : DEFAULTS.maxFileBytes;
   const retentionMs = Number.isSafeInteger(options.retentionMs) && options.retentionMs > 0
-    ? options.retentionMs
-    : DEFAULTS.retentionMs;
+    ? options.retentionMs : DEFAULTS.retentionMs;
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const inspector = options.inspector || null;
-  let directories;
+  let directories = null;
   let initialized = false;
 
   async function init() {
-    if (initialized) return publicPaths();
+    if (initialized) return Object.freeze({ initialized: true });
     const root = await ensurePrivateDirectory(path.resolve(rootSetting));
     const incoming = await ensurePrivateDirectory(path.join(root, 'incoming'));
     const records = await ensurePrivateDirectory(path.join(root, 'records'));
     const locks = await ensurePrivateDirectory(path.join(root, 'locks'));
+    for (const child of [incoming, records, locks]) {
+      if (!isInside(root, child) || child === root) {
+        throw new QuarantineError('DIRECTORY_LAYOUT_INVALID', 'La estructura de almacenamiento no es segura.', 500);
+      }
+    }
     directories = { root, incoming, records, locks };
     initialized = true;
-    return publicPaths();
+    return Object.freeze({ initialized: true });
   }
 
   function assertInitialized() {
-    if (!initialized) throw new QuarantineError('NOT_INITIALIZED', 'Debe inicializarse la cuarentena primero.', 500);
-  }
-
-  function publicPaths() {
-    assertInitialized();
-    return Object.freeze({ initialized: true });
+    if (!initialized) throw new QuarantineError('NOT_INITIALIZED', 'Debe inicializarse la cuarentena antes de utilizarla.', 500);
   }
 
   function recordPath(id) {
@@ -154,14 +155,19 @@ function createQuarantine(options = {}) {
 
   async function readRecord(id) {
     assertInitialized();
-    let data;
-    const target = recordPath(id);
     let handle;
     try {
-      handle = await fs.open(target, fsNative.constants.O_RDONLY | (fsNative.constants.O_NOFOLLOW || 0));
+      handle = await fs.open(recordPath(id), fsNative.constants.O_RDONLY | NOFOLLOW);
       const stat = await handle.stat();
       if (!stat.isFile()) throw new QuarantineError('UNSAFE_RECORD', 'El registro no es un archivo regular.', 500);
-      data = JSON.parse(await handle.readFile('utf8'));
+      const data = JSON.parse(await handle.readFile('utf8'));
+      if (!data || data.id !== id || !safeId(data.id) || !validHash(data.sha256) ||
+          !Object.values(STATES).includes(data.state) || typeof data.ownerId !== 'string' || !data.ownerId ||
+          !Number.isSafeInteger(data.sizeBytes) || data.sizeBytes <= 0 ||
+          !Number.isFinite(Date.parse(data.expiresAt)) || !Array.isArray(data.history)) {
+        throw new QuarantineError('RECORD_INVALID', 'El registro de cuarentena no superó la validación.', 500);
+      }
+      return data;
     } catch (error) {
       if (error.code === 'ENOENT') throw new QuarantineError('JOB_NOT_FOUND', 'No existe ese trabajo de cuarentena.', 404);
       if (error instanceof QuarantineError) throw error;
@@ -169,105 +175,78 @@ function createQuarantine(options = {}) {
     } finally {
       await handle?.close().catch(() => {});
     }
-    if (data.id !== id || !safeId(data.id) || !validHash(data.sha256) ||
-        !Object.values(STATES).includes(data.state) ||
-        typeof data.ownerId !== 'string' || !data.ownerId ||
-        !Number.isSafeInteger(data.sizeBytes) || data.sizeBytes <= 0 ||
-        !Number.isFinite(Date.parse(data.expiresAt))) {
-      throw new QuarantineError('RECORD_INVALID', 'El registro de cuarentena no superó la validación.', 500);
-    }
-    return data;
   }
 
   async function writeRecord(record) {
     const target = recordPath(record.id);
     const temporary = path.join(directories.records, `.${record.id}.${crypto.randomUUID()}.tmp`);
-    const handle = await fs.open(temporary, 'wx', 0o600);
+    let handle;
     try {
+      handle = await fs.open(temporary, 'wx', 0o600);
       await handle.writeFile(`${JSON.stringify(record, null, 2)}\n`, 'utf8');
       await handle.sync();
       await handle.close();
+      handle = null;
+            await fs.rename(temporary, target);
+      await fsyncDirectory(directories.records);
     } catch (error) {
-      await handle.close().catch(() => {});
+      await handle?.close().catch(() => {});
       await fs.rm(temporary, { force: true }).catch(() => {});
       throw error;
     }
-    await fs.rename(temporary, target);
   }
 
+  // A stale lock is never stolen automatically. An operator must inspect and clear it.
+  // This is deliberately fail-closed; deploy the worker as a single writer per volume.
   async function withLock(id, operation) {
     assertInitialized();
     if (!safeId(id)) throw new QuarantineError('INVALID_JOB_ID', 'El identificador del trabajo no es válido.');
     const lockPath = path.join(directories.locks, `${id}.lock`);
-    const started = now();
-    let handle;
-    while (!handle) {
-      try {
-        handle = await fs.open(lockPath, 'wx', 0o600);
-        try {
-          await handle.writeFile(JSON.stringify({ pid: process.pid, createdAt: now() }));
-        } catch (error) {
-          await handle.close().catch(() => {});
-          handle = null;
-          await fs.unlink(lockPath).catch(() => {});
-          throw error;
-        }
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        try {
-          const stat = await fs.stat(lockPath);
-          if (now() - stat.mtimeMs > DEFAULTS.lockStaleMs) {
-            await fs.unlink(lockPath).catch(() => {});
-            continue;
-          }
-        } catch (statError) {
-          if (statError.code === 'ENOENT') continue;
-          throw statError;
-        }
-        if (now() - started >= DEFAULTS.lockWaitMs) {
-          throw new QuarantineError('JOB_BUSY', 'El trabajo está siendo procesado por otra operación.', 409);
-        }
-        await new Promise(resolve => setTimeout(resolve, 40));
+    let lockHandle;
+    try {
+      lockHandle = await fs.open(lockPath, 'wx', 0o600);
+      await lockHandle.writeFile(JSON.stringify({ pid: process.pid, createdAt: now() }));
+      await lockHandle.sync();
+    } catch (error) {
+      await lockHandle?.close().catch(() => {});
+      if (error.code === 'EEXIST') {
+        throw new QuarantineError('JOB_BUSY_OR_STALE_LOCK', 'El trabajo está bloqueado. No se eliminará el bloqueo automáticamente; requiere comprobar el proceso propietario.', 409);
       }
+      throw error;
     }
     try {
       return await operation();
     } finally {
-      await handle.close().catch(() => {});
+      await lockHandle.close().catch(() => {});
       await fs.unlink(lockPath).catch(() => {});
+      await fsyncDirectory(directories.locks).catch(() => {});
     }
-}
-    async function verifyOriginal(record) {
+  }
+
+  async function verifyOriginal(record) {
     const filePath = originalPath(record.id);
     let stat;
-    try {
-      stat = await fs.lstat(filePath);
-    } catch (error) {
+    try { stat = await fs.lstat(filePath); }
+    catch (error) {
       if (error.code === 'ENOENT') throw new QuarantineError('ORIGINAL_MISSING', 'El archivo original ya no existe.', 409);
       throw error;
     }
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== record.sizeBytes) {
       throw new QuarantineError('ORIGINAL_CHANGED', 'El archivo original cambió o no es seguro.', 409);
     }
-    const actualHash = await hashFile(filePath);
-    if (actualHash !== record.sha256) {
+    if (await hashFile(filePath) !== record.sha256) {
       throw new QuarantineError('HASH_MISMATCH', 'La integridad del archivo original no coincide.', 409);
     }
     return filePath;
   }
 
   async function transitionLocked(record, nextState, patch = {}) {
-    const allowed = ALLOWED_TRANSITIONS[record.state];
-    if (!allowed || !allowed.has(nextState)) {
+    if (!TRANSITIONS[record.state]?.has(nextState)) {
       throw new QuarantineError('INVALID_STATE_TRANSITION', `No se permite pasar de ${record.state} a ${nextState}.`, 409);
     }
-    const updated = {
-      ...record,
-      ...patch,
-      state: nextState,
-      updatedAt: new Date(now()).toISOString(),
-      history: [...record.history, { state: nextState, at: new Date(now()).toISOString() }]
-    };
+    const timestamp = new Date(now()).toISOString();
+    const updated = { ...record, ...patch, state: nextState, updatedAt: timestamp,
+      history: [...record.history, { state: nextState, at: timestamp }] };
     await writeRecord(updated);
     return updated;
   }
@@ -276,9 +255,8 @@ function createQuarantine(options = {}) {
     assertInitialized();
     const owner = requireString(ownerId, 'ownerId', DEFAULTS.maxOwnerIdLength);
     if (!source || typeof source.pipe !== 'function' || typeof source[Symbol.asyncIterator] !== 'function') {
-      throw new QuarantineError('INVALID_STREAM', 'El archivo debe recibirse como un flujo legible.');
+      throw new QuarantineError('INVALID_STREAM', 'El archivo debe recibirse mediante un flujo legible.');
     }
-
     const id = crypto.randomUUID();
     const destination = originalPath(id);
     const hash = crypto.createHash('sha256');
@@ -286,43 +264,26 @@ function createQuarantine(options = {}) {
     const limiter = new Transform({
       transform(chunk, encoding, callback) {
         receivedBytes += chunk.length;
-        if (receivedBytes > maxFileBytes) {
-          callback(new QuarantineError('FILE_SIZE_LIMIT', 'El archivo supera el tamaño máximo permitido.', 413));
-          return;
-        }
+        if (receivedBytes > maxFileBytes) return callback(new QuarantineError('FILE_SIZE_LIMIT', 'El archivo supera el tamaño máximo permitido.', 413));
         hash.update(chunk);
         callback(null, chunk);
       }
     });
-
     try {
       await pipeline(source, limiter, fsNative.createWriteStream(destination, { flags: 'wx', mode: 0o600 }));
-      const durableFile = await fs.open(destination, 'r+');
-      try { await durableFile.sync(); } finally { await durableFile.close(); }
+      const fileHandle = await fs.open(destination, 'r+');
+      try { await fileHandle.sync(); } finally { await fileHandle.close(); }
       if (receivedBytes <= 0) throw new QuarantineError('EMPTY_FILE', 'No se puede recibir un archivo vacío.');
-      const digest = hash.digest('hex');
       const stat = await fs.lstat(destination);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== receivedBytes) {
-        throw new QuarantineError('RECEIVE_INTEGRITY_FAILED', 'No se pudo verificar la copia recibida.', 500);
+        throw new QuarantineError('RECEIVE_INTEGRITY_FAILED', 'La copia recibida no superó la verificación.', 500);
       }
       const timestamp = new Date(now()).toISOString();
       const record = {
-        id,
-        ownerId: owner,
-        state: STATES.QUARANTINED,
-        sha256: digest,
-        sizeBytes: receivedBytes,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        expiresAt: new Date(now() + retentionMs).toISOString(),
-        inspection: null,
-        moderation: null,
-        release: null,
-        error: null,
-        history: [
-          { state: STATES.RECEIVED, at: timestamp },
-          { state: STATES.QUARANTINED, at: timestamp }
-        ]
+        id, ownerId: owner, state: STATES.QUARANTINED, sha256: hash.digest('hex'), sizeBytes: receivedBytes,
+        createdAt: timestamp, updatedAt: timestamp, expiresAt: new Date(now() + retentionMs).toISOString(),
+        inspection: null, moderation: null, release: null, error: null,
+        history: [{ state: STATES.RECEIVED, at: timestamp }, { state: STATES.QUARANTINED, at: timestamp }]
       };
       await writeRecord(record);
       return sanitizeRecord(record);
@@ -334,7 +295,7 @@ function createQuarantine(options = {}) {
 
   function sanitizeRecord(record) {
     const { ownerId, ...safe } = record;
-    if (safe.inspection?.artifactsDirectory || safe.inspection?.artifactsRoot) {
+    if (safe.inspection) {
       safe.inspection = { ...safe.inspection };
       delete safe.inspection.artifactsDirectory;
       delete safe.inspection.artifactsRoot;
@@ -343,167 +304,135 @@ function createQuarantine(options = {}) {
   }
 
   async function getJob(id, ownerId) {
+    const owner = requireString(ownerId, 'ownerId', DEFAULTS.maxOwnerIdLength);
     const record = await readRecord(id);
-    if (ownerId !== undefined && record.ownerId !== ownerId) {
-      throw new QuarantineError('JOB_NOT_FOUND', 'No existe ese trabajo de cuarentena.', 404);
-    }
+    if (record.ownerId !== owner) throw new QuarantineError('JOB_NOT_FOUND', 'No existe ese trabajo de cuarentena.', 404);
     return sanitizeRecord(record);
   }
 
+  function compactInspection(report, artifactsDirectory, artifactsRoot) {
+    return {
+      inspector: report.inspector || null, version: report.version || null, inspectedAt: report.inspectedAt || null,
+      sha256: report.sha256, fileSizeBytes: report.fileSizeBytes, metadata: report.metadata || null,
+      validation: report.validation || null, artifactsDirectory, artifactsRoot, error: report.error || null
+    };
+  }
+
   async function runInspection(id, options = {}) {
-    if (!safeId(id)) throw new QuarantineError('INVALID_JOB_ID', 'El identificador del trabajo no es válido.');
-    let inspect = options.inspect || inspector;
-    if (!inspect) inspect = require('../inspector/inspector').inspectMediaFile;
-    if (typeof inspect !== 'function') {
-      throw new QuarantineError('INSPECTOR_UNAVAILABLE', 'No se configuró el inspector multimedia.', 500);
-    }
+    const inspect = options.inspect || inspector || require('../inspector/inspector').inspectMediaFile;
+    if (typeof inspect !== 'function') throw new QuarantineError('INSPECTOR_UNAVAILABLE', 'No está disponible el inspector multimedia.', 500);
     return withLock(id, async () => {
       let record = await readRecord(id);
-      if (record.state !== STATES.QUARANTINED) {
-        throw new QuarantineError('INVALID_INSPECTION_STATE', 'El archivo no está disponible para inspección.', 409);
-      }
+      if (record.state !== STATES.QUARANTINED) throw new QuarantineError('INVALID_INSPECTION_STATE', 'El archivo no está disponible para inspección.', 409);
       const filePath = await verifyOriginal(record);
       record = await transitionLocked(record, STATES.INSPECTING);
       let report;
       try {
         report = await inspect(filePath, {
-          ...(options.inspectorOptions || {}),
-          jobId: id,
-          inputRoot: directories.incoming,
+          ...(options.inspectorOptions || {}), jobId: id, inputRoot: directories.incoming,
           outputRoot: options.inspectorOutputRoot || process.env.STICKER_INSPECTOR_OUTPUT_DIR
         });
       } catch (error) {
-        record = await transitionLocked(record, STATES.FAILED, {
-          error: { code: 'INSPECTOR_EXCEPTION', message: String(error.message || 'Inspector error').slice(0, 500) }
-        });
+        record = await transitionLocked(record, STATES.FAILED, { error: { code: 'INSPECTOR_EXCEPTION', message: String(error.message || 'Inspector error').slice(0, 500) } });
         return sanitizeRecord(record);
       }
-
-      const reportMatches = report && report.jobId === id && report.sha256 === record.sha256;
-      if (!reportMatches) {
-        record = await transitionLocked(record, STATES.FAILED, {
-          error: { code: 'INSPECTION_REPORT_MISMATCH', message: 'El informe no corresponde al archivo original.' }
-        });
+      if (!report || report.jobId !== id || report.sha256 !== record.sha256) {
+        record = await transitionLocked(record, STATES.FAILED, { error: { code: 'INSPECTION_REPORT_MISMATCH', message: 'El informe no corresponde al archivo original.' } });
         return sanitizeRecord(record);
       }
+      const validation = report.validation || {};
       if (report.state !== 'valid' || report.fileSizeBytes !== record.sizeBytes ||
-          report.validation?.signatureVerified !== true ||
-          report.validation?.metadataVerified !== true ||
-          report.validation?.integrityVerified !== true ||
-          report.validation?.decodingVerified !== true) {
+          validation.signatureVerified !== true || validation.metadataVerified !== true ||
+          validation.integrityVerified !== true || validation.decodingVerified !== true ||
+          validation.framesExtracted !== true) {
         const rejected = ['invalid', 'unsupported', 'corrupted'].includes(report.state);
         record = await transitionLocked(record, rejected ? STATES.REJECTED : STATES.FAILED, {
-          inspection: compactInspection(report),
+          inspection: compactInspection(report, null, null),
           error: { code: report.error?.code || 'INSPECTION_NOT_VALID', message: 'El archivo no superó la inspección técnica.' }
         });
         return sanitizeRecord(record);
       }
-      const artifactsRootSetting = options.inspectorOutputRoot || process.env.STICKER_INSPECTOR_OUTPUT_DIR;
-      let artifactsDirectory = null;
-      let artifactsRoot = null;
+      const outputSetting = options.inspectorOutputRoot || process.env.STICKER_INSPECTOR_OUTPUT_DIR;
       try {
-        if (!artifactsRootSetting || !path.isAbsolute(artifactsRootSetting) ||
-            typeof report.artifacts?.directory !== 'string' || !path.isAbsolute(report.artifacts.directory)) {
-          throw new QuarantineError('INSPECTION_ARTIFACTS_INVALID', 'El inspector no devolvió un directorio de resultados válido.', 409);
+        if (!outputSetting || !path.isAbsolute(outputSetting) || !report.artifacts?.directory || !path.isAbsolute(report.artifacts.directory)) {
+          throw new QuarantineError('INSPECTION_ARTIFACTS_INVALID', 'El inspector no devolvió una ubicación privada válida.', 409);
         }
-        artifactsRoot = await fs.realpath(artifactsRootSetting);
-        artifactsDirectory = await fs.realpath(report.artifacts.directory);
+        const outputRoot = await fs.realpath(outputSetting);
+        const artifactsDirectory = await fs.realpath(report.artifacts.directory);
         const artifactStat = await fs.lstat(artifactsDirectory);
-        if (!artifactStat.isDirectory() || artifactStat.isSymbolicLink() ||
-            artifactsDirectory === artifactsRoot || !isInside(artifactsRoot, artifactsDirectory)) {
-          throw new QuarantineError('INSPECTION_ARTIFACTS_INVALID', 'Los resultados del inspector están fuera del almacenamiento autorizado.', 409);
+        if (!artifactStat.isDirectory() || artifactStat.isSymbolicLink() || artifactsDirectory === outputRoot || !isInside(outputRoot, artifactsDirectory)) {
+          throw new QuarantineError('INSPECTION_ARTIFACTS_INVALID', 'Los resultados del inspector están fuera del directorio autorizado.', 409);
         }
         await verifyOriginal(record);
-      } catch (error) {
-        record = await transitionLocked(record, STATES.FAILED, {
-          error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message }
+        record = await transitionLocked(record, STATES.INSPECTED, {
+          inspection: compactInspection(report, artifactsDirectory, outputRoot), error: null
         });
-        return sanitizeRecord(record);
+      } catch (error) {
+        record = await transitionLocked(record, STATES.FAILED, { error: { code: error.code || 'ARTIFACT_VALIDATION_FAILED', message: error.message } });
       }
-      report.artifacts.directory = artifactsDirectory;
-      report.artifacts.root = artifactsRoot;
-      record = await transitionLocked(record, STATES.INSPECTED, { inspection: compactInspection(report), error: null });
       return sanitizeRecord(record);
     });
-  }
-
-  function compactInspection(report) {
-    return {
-      inspector: report.inspector || null,
-      version: report.version || null,
-      inspectedAt: report.inspectedAt || null,
-      sha256: report.sha256,
-      fileSizeBytes: report.fileSizeBytes,
-      metadata: report.metadata || null,
-      validation: report.validation || null,
-      artifactsDirectory: typeof report.artifacts?.directory === 'string' ? report.artifacts.directory : null,
-            artifactsRoot: typeof report.artifacts?.root === 'string' ? report.artifacts.root : null,
-      error: report.error || null
-    };
   }
 
   async function beginModeration(id) {
     return withLock(id, async () => {
       let record = await readRecord(id);
-      if (record.state !== STATES.INSPECTED) {
-        throw new QuarantineError('INVALID_MODERATION_STATE', 'El archivo no está listo para moderación.', 409);
-      }
-      try {
-        await verifyOriginal(record);
-      } catch (error) {
-        record = await transitionLocked(record, STATES.FAILED, {
-          error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message }
-        });
+      if (record.state !== STATES.INSPECTED) throw new QuarantineError('INVALID_MODERATION_STATE', 'El archivo no está listo para moderación.', 409);
+      try { await verifyOriginal(record); }
+      catch (error) {
+        record = await transitionLocked(record, STATES.FAILED, { error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message } });
         return sanitizeRecord(record);
       }
       record = await transitionLocked(record, STATES.MODERATING);
       return sanitizeRecord(record);
     });
+      }
+    function validateModerationResult(record, result) {
+    if (!result || result.sha256 !== record.sha256 || result.complete !== true ||
+        !['approved', 'rejected'].includes(result.decision) ||
+        typeof result.engine !== 'string' || !result.engine.trim() ||
+        typeof result.engineVersion !== 'string' || !result.engineVersion.trim() ||
+        !result.checks || typeof result.checks !== 'object') return false;
+    const visual = result.checks.visual === 'passed';
+    const context = result.checks.context === 'passed';
+    const hasAudio = (record.inspection?.metadata?.audioStreams || []).length > 0;
+    const audio = hasAudio ? result.checks.audio === 'passed' : result.checks.audio === 'not_applicable';
+    if (result.decision === 'approved') return visual && context && audio;
+    return ['passed', 'failed', 'review'].includes(result.checks.visual) &&
+      ['passed', 'failed', 'review'].includes(result.checks.context) &&
+      (hasAudio ? ['passed', 'failed', 'review'].includes(result.checks.audio) : result.checks.audio === 'not_applicable');
   }
 
   async function recordModeration(id, result) {
     return withLock(id, async () => {
       let record = await readRecord(id);
-      if (record.state !== STATES.MODERATING) {
-        throw new QuarantineError('INVALID_MODERATION_STATE', 'El archivo no está en moderación.', 409);
-      }
-      try {
-        await verifyOriginal(record);
-      } catch (error) {
-        record = await transitionLocked(record, STATES.FAILED, {
-          error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message }
-        });
+      if (record.state !== STATES.MODERATING) throw new QuarantineError('INVALID_MODERATION_STATE', 'El archivo no está en moderación.', 409);
+      try { await verifyOriginal(record); }
+      catch (error) {
+        record = await transitionLocked(record, STATES.FAILED, { error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message } });
         return sanitizeRecord(record);
       }
-      const hashMatches = result && result.sha256 === record.sha256;
-      const complete = result?.complete === true;
-      const decision = result?.decision;
-      if (!hashMatches || !complete || !['approved', 'rejected'].includes(decision)) {
+      if (!validateModerationResult(record, result)) {
         record = await transitionLocked(record, STATES.FAILED, {
           moderation: { decision: 'incomplete', complete: false, receivedAt: new Date(now()).toISOString() },
-          error: { code: 'MODERATION_INCOMPLETE', message: 'La moderación no produjo un resultado completo y verificable.' }
+          error: { code: 'MODERATION_INCOMPLETE_OR_INVALID', message: 'La moderación no presentó todas las verificaciones obligatorias.' }
         });
         return sanitizeRecord(record);
       }
       const moderation = {
-        decision,
-        complete: true,
-        sha256: result.sha256,
-        categories: Array.isArray(result.categories) ? result.categories.slice(0, 50).map(v => String(v).slice(0, 100)) : [],
-        provider: typeof result.provider === 'string' ? result.provider.slice(0, 100) : null,
+        decision: result.decision, complete: true, sha256: result.sha256,
+        engine: result.engine.slice(0, 120), engineVersion: result.engineVersion.slice(0, 80),
+        checks: { visual: result.checks.visual, audio: result.checks.audio, context: result.checks.context },
+        categories: Array.isArray(result.categories) ? result.categories.slice(0, 50).map(value => String(value).slice(0, 100)) : [],
         completedAt: new Date(now()).toISOString()
       };
-      try {
-        await verifyOriginal(record);
-      } catch (error) {
-        record = await transitionLocked(record, STATES.FAILED, {
-          error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message }
-        });
+      try { await verifyOriginal(record); }
+      catch (error) {
+        record = await transitionLocked(record, STATES.FAILED, { error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message } });
         return sanitizeRecord(record);
       }
-      record = await transitionLocked(record, decision === 'approved' ? STATES.APPROVED : STATES.REJECTED, {
-        moderation,
-        error: decision === 'rejected' ? { code: 'CONTENT_REJECTED', message: 'El contenido no superó la moderación.' } : null
+      record = await transitionLocked(record, result.decision === 'approved' ? STATES.APPROVED : STATES.REJECTED, {
+        moderation, error: result.decision === 'rejected' ? { code: 'CONTENT_REJECTED', message: 'El contenido no superó la moderación.' } : null
       });
       return sanitizeRecord(record);
     });
@@ -511,74 +440,51 @@ function createQuarantine(options = {}) {
 
   async function releaseApproved(id, destinationRoot) {
     assertInitialized();
-    if (typeof destinationRoot !== 'string' || !path.isAbsolute(destinationRoot)) {
-      throw new QuarantineError('INVALID_DESTINATION', 'El destino definitivo debe ser una ruta absoluta.');
-    }
+    if (typeof destinationRoot !== 'string' || !path.isAbsolute(destinationRoot)) throw new QuarantineError('INVALID_DESTINATION', 'El destino definitivo debe ser una ruta absoluta.');
     return withLock(id, async () => {
       let record = await readRecord(id);
-      if (record.state !== STATES.APPROVED) {
-        throw new QuarantineError('NOT_APPROVED', 'Solo se pueden transferir archivos aprobados.', 409);
-      }
-      let source;
-      try {
-        source = await verifyOriginal(record);
-      } catch (error) {
-        await transitionLocked(record, STATES.FAILED, {
-          error: { code: error.code || 'INTEGRITY_CHECK_FAILED', message: error.message }
-        });
-        throw error;
-      }
-      const requestedDestination = path.resolve(destinationRoot);
-      if (isInside(directories.root, requestedDestination) || isInside(requestedDestination, directories.root)) {
-        throw new QuarantineError('DESTINATION_OVERLAP', 'El almacenamiento definitivo debe estar separado de la cuarentena.');
-      }
-      const destinationDirectory = await ensurePrivateDirectory(requestedDestination);
-      if (isInside(directories.root, destinationDirectory) || isInside(destinationDirectory, directories.root)) {
-        throw new QuarantineError('DESTINATION_OVERLAP', 'El almacenamiento definitivo debe estar separado de la cuarentena.');
-      }
+      if (record.state !== STATES.APPROVED) throw new QuarantineError('NOT_APPROVED', 'Solo se pueden transferir archivos aprobados.', 409);
+      const source = await verifyOriginal(record);
+      const requested = path.resolve(destinationRoot);
+      if (isInside(directories.root, requested) || isInside(requested, directories.root)) throw new QuarantineError('DESTINATION_OVERLAP', 'El destino debe estar separado de la cuarentena.');
+      const destinationDirectory = await ensurePrivateDirectory(requested);
+      if (isInside(directories.root, destinationDirectory) || isInside(destinationDirectory, directories.root)) throw new QuarantineError('DESTINATION_OVERLAP', 'El destino debe estar separado de la cuarentena.');
       const destination = path.join(destinationDirectory, `${id}.media`);
       let input;
       let output;
-      let destinationCreated = false;
+      let created = false;
       try {
-        input = await fs.open(source, fsNative.constants.O_RDONLY | (fsNative.constants.O_NOFOLLOW || 0));
+        input = await fs.open(source, fsNative.constants.O_RDONLY | NOFOLLOW);
         output = await fs.open(destination, 'wx', 0o600);
-        destinationCreated = true;
+        created = true;
         const buffer = Buffer.allocUnsafe(1024 * 1024);
-        let position = 0;
         const hash = crypto.createHash('sha256');
+        let position = 0;
         while (position < record.sizeBytes) {
           const { bytesRead } = await input.read(buffer, 0, Math.min(buffer.length, record.sizeBytes - position), position);
-          if (bytesRead <= 0) throw new QuarantineError('RELEASE_COPY_FAILED', 'La transferencia terminó antes de tiempo.', 500);
+          if (!bytesRead) throw new QuarantineError('RELEASE_COPY_FAILED', 'La transferencia terminó antes de tiempo.', 500);
           hash.update(buffer.subarray(0, bytesRead));
-          let written = 0;
-          while (written < bytesRead) {
-            const result = await output.write(buffer, written, bytesRead - written, position + written);
-            if (!result.bytesWritten) throw new QuarantineError('RELEASE_COPY_FAILED', 'No se pudo completar la transferencia.', 500);
-            written += result.bytesWritten;
+          let offset = 0;
+          while (offset < bytesRead) {
+            const written = await output.write(buffer, offset, bytesRead - offset, position + offset);
+            if (!written.bytesWritten) throw new QuarantineError('RELEASE_COPY_FAILED', 'No se pudo completar la transferencia.', 500);
+            offset += written.bytesWritten;
           }
           position += bytesRead;
         }
+        const sourceStat = await input.stat();
+        if (sourceStat.size !== record.sizeBytes || hash.digest('hex') !== record.sha256) throw new QuarantineError('RELEASE_HASH_MISMATCH', 'La copia definitiva no conserva la integridad original.', 500);
         await output.sync();
-        if (hash.digest('hex') !== record.sha256) throw new QuarantineError('RELEASE_HASH_MISMATCH', 'La copia definitiva no conserva el hash original.', 500);
       } catch (error) {
-        if (destinationCreated) await fs.rm(destination, { force: true }).catch(() => {});
+        if (created) await fs.rm(destination, { force: true }).catch(() => {});
         throw error;
       } finally {
         await input?.close().catch(() => {});
         await output?.close().catch(() => {});
       }
-      record = {
-        ...record,
-        release: { fileId: id, sha256: record.sha256, releasedAt: new Date(now()).toISOString() },
-        updatedAt: new Date(now()).toISOString()
-      };
-      try {
-        await writeRecord(record);
-      } catch (error) {
-        await fs.rm(destination, { force: true }).catch(() => {});
-        throw error;
-      }
+      record = { ...record, release: { fileId: id, sha256: record.sha256, releasedAt: new Date(now()).toISOString() }, updatedAt: new Date(now()).toISOString() };
+      try { await writeRecord(record); }
+      catch (error) { await fs.rm(destination, { force: true }).catch(() => {}); throw error; }
       return sanitizeRecord(record);
     });
   }
@@ -587,18 +493,17 @@ function createQuarantine(options = {}) {
     return withLock(id, async () => {
       let record = await readRecord(id);
       if (record.state === STATES.DELETED) return sanitizeRecord(record);
-      if (record.state !== STATES.DELETING) {
-        record = await transitionLocked(record, STATES.DELETING);
-      }
+      if (record.state !== STATES.DELETING) record = await transitionLocked(record, STATES.DELETING);
       await fs.rm(originalPath(id), { force: true });
-      const artifactsRootSetting = options.artifactsRoot || record.inspection?.artifactsRoot || process.env.STICKER_INSPECTOR_OUTPUT_DIR;
-      if (record.inspection?.artifactsDirectory && artifactsRootSetting && path.isAbsolute(artifactsRootSetting)) {
-        const artifactDirectory = path.resolve(record.inspection.artifactsDirectory);
-        const root = await fs.realpath(artifactsRootSetting).catch(() => null);
-        if (root && artifactDirectory !== root && isInside(root, artifactDirectory)) {
-          const artifactStat = await fs.lstat(artifactDirectory).catch(() => null);
-          if (artifactStat?.isDirectory() && !artifactStat.isSymbolicLink()) {
-            await fs.rm(artifactDirectory, { recursive: true, force: true });
+      const artifactsPath = record.inspection?.artifactsDirectory;
+      const configuredRoot = options.artifactsRoot || record.inspection?.artifactsRoot || process.env.STICKER_INSPECTOR_OUTPUT_DIR;
+      if (artifactsPath && configuredRoot && path.isAbsolute(configuredRoot)) {
+        const root = await fs.realpath(configuredRoot).catch(() => null);
+        if (root) {
+          const realArtifact = await fs.realpath(artifactsPath).catch(() => null);
+          if (realArtifact && realArtifact !== root && isInside(root, realArtifact)) {
+            const stat = await fs.lstat(realArtifact).catch(() => null);
+            if (stat?.isDirectory() && !stat.isSymbolicLink()) await fs.rm(realArtifact, { recursive: true, force: true });
           }
         }
       }
@@ -614,23 +519,28 @@ function createQuarantine(options = {}) {
     for (const name of names) {
       const id = name.slice(0, -5);
       try {
-        const record = await readRecord(id);
-        if (record.state === STATES.DELETING) {
-          results.push(await deleteJob(id));
-          continue;
-        }
-        if (record.state !== STATES.DELETED && Date.parse(record.expiresAt) <= now()) {
-          await withLock(id, async () => {
-            let current = await readRecord(id);
-            if (current.state !== STATES.DELETED && current.state !== STATES.DELETING && Date.parse(current.expiresAt) <= now()) {
-              if (ALLOWED_TRANSITIONS[current.state].has(STATES.EXPIRED)) {
-                current = await transitionLocked(current, STATES.EXPIRED);
-              }
+        await withLock(id, async () => {
+          let record = await readRecord(id);
+          if (record.state === STATES.DELETED) return;
+          if (record.state !== STATES.DELETING && Date.parse(record.expiresAt) > now()) return;
+          if (record.state !== STATES.DELETING && record.state !== STATES.EXPIRED) {
+            if (!TRANSITIONS[record.state]?.has(STATES.EXPIRED)) return;
+            record = await transitionLocked(record, STATES.EXPIRED);
+          }
+          if (record.state === STATES.EXPIRED) record = await transitionLocked(record, STATES.DELETING);
+          if (record.state === STATES.DELETING) {
+            await fs.rm(originalPath(id), { force: true });
+            const artifactsPath = record.inspection?.artifactsDirectory;
+            const configuredRoot = record.inspection?.artifactsRoot || process.env.STICKER_INSPECTOR_OUTPUT_DIR;
+            if (artifactsPath && configuredRoot && path.isAbsolute(configuredRoot)) {
+              const root = await fs.realpath(configuredRoot).catch(() => null);
+              const artifact = root && await fs.realpath(artifactsPath).catch(() => null);
+              if (artifact && artifact !== root && isInside(root, artifact)) await fs.rm(artifact, { recursive: true, force: true });
             }
-          });
-          const latest = await readRecord(id);
-          if (latest.state === STATES.EXPIRED) results.push(await deleteJob(id));
-        }
+            record = await transitionLocked(record, STATES.DELETED, { deletedAt: new Date(now()).toISOString() });
+          }
+          results.push(sanitizeRecord(record));
+        });
       } catch (error) {
         results.push({ id, error: error.code || 'PURGE_FAILED' });
       }
@@ -638,18 +548,7 @@ function createQuarantine(options = {}) {
     return results;
   }
 
-  return Object.freeze({
-    init,
-    receiveFile,
-    getJob,
-    runInspection,
-    beginModeration,
-    recordModeration,
-    releaseApproved,
-    deleteJob,
-    purgeExpired,
-    states: STATES
-  });
+  return Object.freeze({ init, receiveFile, getJob, runInspection, beginModeration, recordModeration, releaseApproved, deleteJob, purgeExpired, states: STATES });
 }
 
 module.exports = { createQuarantine, QuarantineError, STATES };
