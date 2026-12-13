@@ -2,111 +2,139 @@ LIRA — Inspector multimedia
 
 1. Objetivo
 
-Componente independiente encargado de inspeccionar técnicamente los archivos multimedia originales antes de enviarlos a cuarentena, moderación y procesamiento.
+Componente técnico del sistema nativo de stickers de LIRA. Inspecciona archivos multimedia originales antes de que puedan pasar a cuarentena, moderación y procesamiento.
 
-No aprueba, publica ni distribuye stickers.
+El inspector no aprueba moderación, no publica stickers y no distribuye archivos.
 
-2. Funciones principales
+2. Funciones implementadas
 
-1. Recibir un archivo desde el almacenamiento temporal privado.
-2. Identificar el formato real mediante su firma binaria.
-3. Calcular el hash SHA-256 del archivo original.
-4. Detectar archivos vacíos, truncados, corruptos o manipulados.
-5. Identificar el contenedor multimedia y sus códecs.
-6. Extraer duración, dimensiones y frecuencia de fotogramas.
-7. Detectar todas las pistas de vídeo y audio.
-8. Comprobar la decodificación real de las pistas.
-9. Extraer fotogramas y segmentos de audio para las siguientes fases.
-10. Generar un informe técnico interno.
-11. Entregar el archivo y el informe al sistema de cuarentena.
+La versión actual implementa:
+
+1. Recepción de una ruta de archivo dentro de un directorio autorizado.
+2. Validación de rutas absolutas y rechazo de enlaces simbólicos.
+3. Comprobación de que el archivo sea regular y no esté vacío.
+4. Identificación preliminar del contenedor mediante firma binaria.
+5. Reconocimiento de contenedores ISO-BMFF y EBML.
+6. Cálculo SHA-256 del archivo original.
+7. Lectura de metadatos mediante FFprobe.
+8. Validación de formatos admitidos.
+9. Identificación de pistas de vídeo y audio.
+10. Validación de duración, dimensiones, resolución, frecuencia de fotogramas y cantidad de pistas.
+11. Decodificación completa mediante FFmpeg.
+12. Comprobación de que el archivo no haya cambiado durante la inspección.
+13. Generación de un informe técnico con estado, hash, metadatos y errores.
 
 3. Tecnología
 
 - Node.js 20 o superior.
-- FFmpeg para decodificación e inspección.
-- FFprobe para metadatos.
-- child_process.spawn sin shell.
-- Procesamiento aislado del backend principal.
-- Directorios temporales privados.
+- FFmpeg.
+- FFprobe.
+- "child_process.spawn" sin shell.
+- API nativa de archivos de Node.js.
+- SHA-256 mediante "node:crypto".
+- Pruebas automatizadas con "node:test".
 
-No utilizar fluent-ffmpeg.
+No utilizar "fluent-ffmpeg".
 
-4. Límites de seguridad
+4. Límites configurados
 
-- Duración máxima prevista: 300 segundos.
-- Límites configurables de peso, resolución y frecuencia de fotogramas.
-- Límites de CPU, memoria, concurrencia y tiempo.
-- Restricción de protocolos de FFmpeg.
-- Sin acceso a URLs arbitrarias.
-- Sin ejecución de archivos multimedia como código.
-- No confiar en extensiones ni MIME declarados por Android.
-- No permitir rutas externas ni argumentos proporcionados libremente por el usuario.
+La versión actual establece estos límites máximos:
 
-5. Validaciones
+- Tamaño: 100 MB.
+- Duración: 300 segundos.
+- Ancho: 4096 píxeles.
+- Alto: 4096 píxeles.
+- Superficie: 16.777.216 píxeles.
+- Frecuencia: 60 FPS.
+- Pistas: 8.
+- Tiempo de FFprobe: 15 segundos.
+- Tiempo de decodificación: 120 segundos.
 
-El inspector debe comprobar:
+También limita la salida de los procesos y utiliza "-max_alloc" en FFmpeg.
 
-- Existencia y tamaño real del archivo.
-- Firma binaria y contenedor.
-- Integridad de las pistas.
-- Duración real.
-- Presencia de vídeo.
-- Presencia opcional de audio.
-- Decodificación completa.
-- Coherencia entre metadatos y contenido.
-- Hash del archivo original.
+Importante: estos parámetros no constituyen por sí solos límites efectivos de memoria RAM o CPU del sistema operativo. El aislamiento y los límites reales deberán implementarse en el worker.
 
-La ausencia de audio no constituye una infracción: depende de la modalidad seleccionada.
+5. Seguridad implementada y limitaciones
 
-6. Resultados
+Implementado:
 
-Estados técnicos:
+- Ejecución sin shell.
+- Lista restringida de protocolos FFmpeg.
+- Rechazo de rutas fuera del directorio autorizado.
+- Rechazo de enlaces simbólicos.
+- Límites de tamaño y tiempo.
+- Validación de firma, metadatos y decodificación.
+- Comprobación SHA-256 antes y después del procesamiento.
 
-- valid: inspección completa y correcta.
-- invalid: formato o contenido inválido.
-- corrupted: archivo dañado o truncado.
-- unsupported: formato no admitido.
-- timeout: inspección excedió el tiempo permitido.
-- failed: error técnico.
+Pendiente:
 
-Un resultado distinto de valid nunca puede interpretarse como aprobación de moderación.
+- Aislamiento mediante contenedor o entorno equivalente.
+- Usuario de sistema sin privilegios.
+- Límites efectivos de CPU, memoria y procesos.
+- Terminación segura de todo el grupo de procesos.
+- Procesamiento de una copia inmutable del archivo para evitar condiciones TOCTOU.
+- Gestión centralizada de temporales y limpieza garantizada.
 
-7. Informe técnico
+6. Funciones pendientes
 
-El informe debe registrar:
+Todavía no implementadas:
 
-- ID del trabajo.
-- SHA-256 original.
-- Contenedor detectado.
-- Códecs.
+1. Extracción de fotogramas para moderación visual.
+2. Extracción de segmentos de audio para análisis.
+3. Entrega formal del archivo y del informe a cuarentena.
+4. Limpieza automática y verificable de temporales.
+5. Registro de consumo real de recursos.
+6. Integración con el sistema de trabajos.
+7. Pruebas con archivos multimedia reales y muestras adversariales.
+
+Estas funciones no deben considerarse disponibles hasta que estén implementadas y probadas.
+
+7. Estados técnicos
+
+- "valid": inspección técnica completada correctamente.
+- "invalid": archivo o parámetros no permitidos.
+- "corrupted": archivo dañado o decodificación fallida.
+- "unsupported": contenedor o formato no admitido.
+- "timeout": procesamiento excedió el tiempo permitido.
+- "failed": error técnico interno.
+
+Un estado "valid" únicamente significa que la inspección técnica pasó. Nunca equivale a aprobación de moderación ni autoriza la publicación.
+
+8. Informe técnico
+
+El informe actual registra:
+
+- Identificador del trabajo.
+- SHA-256.
+- Tamaño del archivo.
+- Contenedor y formato.
 - Duración.
 - Dimensiones.
-- Frecuencia de fotogramas.
-- Número y tipo de pistas.
-- Resultado de decodificación.
-- Recursos consumidos.
+- FPS.
+- Códecs y pistas detectadas.
+- Verificaciones de firma, metadatos, decodificación e integridad.
 - Estado final.
-- Motivo de rechazo, si corresponde.
-
-8. Limpieza
-
-Los archivos temporales deben eliminarse al finalizar correctamente o al producirse un error, respetando las reglas de conservación de cuarentena.
+- Código y descripción del error, si existe.
 
 9. Independencia
 
-Este inspector pertenece exclusivamente al sistema nativo de stickers de LIRA.
+Este componente pertenece exclusivamente al sistema nativo de stickers de LIRA.
 
-No utiliza Baileys, WhatsApp, sesiones externas ni mecanismos del bot asistente-.
+No utiliza Baileys, WhatsApp, sesiones externas ni mecanismos del proyecto "asistente-".
 
-10. Criterios de finalización
+10. Criterios para cerrar el inspector
+
+El inspector no se considera terminado hasta cumplir todos estos requisitos:
 
 - Inspección real con FFprobe y FFmpeg.
-- Detección de archivos dañados.
-- Validación de pistas de vídeo y audio.
-- Control de duración y recursos.
-- Restricción de protocolos.
-- Informe técnico verificable.
+- Pruebas con archivos válidos, inválidos, dañados y adversariales.
+- Extracción verificable de fotogramas y audio.
+- Entrega segura a cuarentena.
+- Protección frente a rutas manipuladas y cambios del archivo.
+- Aislamiento efectivo del procesamiento.
+- Límites reales de recursos.
 - Limpieza segura de temporales.
-- Pruebas con archivos válidos, inválidos y adversariales.
+- Informes verificables.
+- Integración con las pruebas automatizadas.
 
-El inspector no se considera terminado por tener únicamente una ruta o una función de lectura. Debe superar las pruebas técnicas y de seguridad.
+La aprobación técnica y la aprobación de moderación deben permanecer completamente separadas.
