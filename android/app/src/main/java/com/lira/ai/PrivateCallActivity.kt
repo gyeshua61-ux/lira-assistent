@@ -1,8 +1,5 @@
-
 package com.lira.ai
 
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -14,18 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -46,12 +32,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import io.livekit.android.renderer.SurfaceViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+
+private val CallBackground = Color(0xFF090A0D)
+private val CallSurface = Color(0xFF17191F)
+private val CallSurfaceActive = Color(0xFF292D36)
+private val CallText = Color(0xFFF4F4F5)
+private val CallMutedText = Color(0xFF9A9DA6)
+private val CallRed = Color(0xFFE5484D)
+private val CallGreen = Color(0xFF28A879)
 
 private data class PrivateCallLaunch(
     val callId: String,
@@ -108,8 +104,7 @@ class PrivateCallActivity : ComponentActivity() {
         source: Intent,
         revision: Int
     ): PrivateCallLaunch {
-        val type = source.getStringExtra(EXTRA_CALL_TYPE)
-            ?: "audio"
+        val type = source.getStringExtra(EXTRA_CALL_TYPE) ?: "audio"
 
         return PrivateCallLaunch(
             callId = source.getStringExtra(EXTRA_CALL_ID) ?: "",
@@ -179,12 +174,11 @@ private fun PrivateCallScreen(
     rejoinRequested: Boolean
 ) {
     var callId by remember { mutableStateOf(initialCallId) }
-
     var status by remember {
         mutableStateOf(
             when {
-                rejoinRequested -> "Recuperando llamada..."
-                outgoing -> "Preparando llamada..."
+                rejoinRequested -> "Recuperando llamada"
+                outgoing -> "Preparando llamada"
                 else -> "Llamada entrante"
             }
         )
@@ -217,11 +211,7 @@ private fun PrivateCallScreen(
                 context = activity,
                 callId = initialCallId,
                 callType = callType,
-                phase = if (rejoinRequested) {
-                    "connecting"
-                } else {
-                    "ringing"
-                }
+                phase = if (rejoinRequested) "connecting" else "ringing"
             )
         }
     }
@@ -232,10 +222,9 @@ private fun PrivateCallScreen(
     }
 
     DisposableEffect(Unit) {
-        val removeListener =
-            LiraCallManager.addVideoTrackListener {
-                refreshVideoTracks()
-            }
+        val removeListener = LiraCallManager.addVideoTrackListener {
+            refreshVideoTracks()
+        }
 
         onDispose {
             removeListener()
@@ -252,7 +241,6 @@ private fun PrivateCallScreen(
     LaunchedEffect(connected) {
         if (connected) {
             elapsedSeconds = 0
-
             while (connected) {
                 delay(1000)
                 elapsedSeconds++
@@ -266,11 +254,7 @@ private fun PrivateCallScreen(
         val remaining = seconds % 60
 
         return if (hours > 0) {
-            "%02d:%02d:%02d".format(
-                hours,
-                minutes,
-                remaining
-            )
+            "%02d:%02d:%02d".format(hours, minutes, remaining)
         } else {
             "%02d:%02d".format(minutes, remaining)
         }
@@ -300,7 +284,7 @@ private fun PrivateCallScreen(
         if (busy) return
 
         busy = true
-        status = "Finalizando llamada..."
+        status = "Finalizando llamada"
 
         LiraCallManager.disconnect {
             LiraPrivateCallApi.endCall(
@@ -357,7 +341,7 @@ private fun PrivateCallScreen(
             phase = "connecting"
         )
 
-        status = "Conectando llamada..."
+        status = "Conectando llamada"
         busy = true
 
         LiraCallManager.connect(
@@ -372,16 +356,10 @@ private fun PrivateCallScreen(
                     waitingForAcceptance = false
                     busy = false
                     status = "Llamada conectada"
-
                     microphoneEnabled =
                         LiraCallManager.isMicrophoneEnabled()
-
-                    cameraEnabled =
-                        LiraCallManager.isCameraEnabled()
-
-                    frontCamera =
-                        LiraCallManager.isFrontCamera()
-
+                    cameraEnabled = LiraCallManager.isCameraEnabled()
+                    frontCamera = LiraCallManager.isFrontCamera()
                     errorMessage = ""
                     refreshVideoTracks()
 
@@ -391,7 +369,7 @@ private fun PrivateCallScreen(
                             callId,
                             callType
                         )
-                    } catch (error: Exception) {
+                    } catch (_: Exception) {
                         errorMessage =
                             "La llamada está conectada, pero no se pudo iniciar la notificación persistente."
                     }
@@ -405,8 +383,7 @@ private fun PrivateCallScreen(
             )
         }
     }
-
-    fun restoreCall() {
+        fun restoreCall() {
         if (busy || callId.isBlank()) {
             if (callId.isBlank()) {
                 errorMessage = "No se encontró el identificador de llamada."
@@ -416,21 +393,13 @@ private fun PrivateCallScreen(
 
         if (LiraCallManager.isConnected()) {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-
             connected = true
             busy = false
             waitingForAcceptance = false
             status = "Llamada conectada"
-
-            microphoneEnabled =
-                LiraCallManager.isMicrophoneEnabled()
-
-            cameraEnabled =
-                LiraCallManager.isCameraEnabled()
-
-            frontCamera =
-                LiraCallManager.isFrontCamera()
-
+            microphoneEnabled = LiraCallManager.isMicrophoneEnabled()
+            cameraEnabled = LiraCallManager.isCameraEnabled()
+            frontCamera = LiraCallManager.isFrontCamera()
             speakerEnabled = audioManager.isSpeakerphoneOn
             errorMessage = ""
             refreshVideoTracks()
@@ -441,23 +410,22 @@ private fun PrivateCallScreen(
                     callId,
                     callType
                 )
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 errorMessage =
                     "La llamada continúa conectada, pero no se pudo actualizar la notificación."
             }
-
             return
         }
 
         if (LiraCallManager.isConnecting()) {
-            status = "Esperando a que termine la conexión..."
+            status = "Esperando a que termine la conexión"
             errorMessage =
                 "La conexión todavía está en curso. Intenta recuperar la pantalla nuevamente."
             return
         }
 
         busy = true
-        status = "Consultando llamada activa..."
+        status = "Consultando llamada activa"
         errorMessage = ""
 
         LiraPrivateCallService.saveActiveCall(
@@ -514,8 +482,7 @@ private fun PrivateCallScreen(
                         "ended" -> {
                             busy = false
                             status = "Llamada finalizada"
-                            errorMessage =
-                                "Esta llamada ya terminó."
+                            errorMessage = "Esta llamada ya terminó."
                             clearSavedCall()
                             stopCallService()
                         }
@@ -531,15 +498,13 @@ private fun PrivateCallScreen(
                 onFailure = { error ->
                     busy = false
                     status = "Error al recuperar la llamada"
-                    errorMessage =
-                        error.localizedMessage
-                            ?: "No se pudo consultar el estado de la llamada."
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo consultar el estado de la llamada."
                 }
             )
         }
     }
 
-    
     fun acceptIncomingCall() {
         if (busy || callId.isBlank()) return
 
@@ -552,7 +517,7 @@ private fun PrivateCallScreen(
 
         busy = true
         errorMessage = ""
-        status = "Aceptando llamada..."
+        status = "Aceptando llamada"
 
         LiraPrivateCallApi.acceptCall(callId) { result ->
             result.fold(
@@ -562,9 +527,8 @@ private fun PrivateCallScreen(
                 onFailure = { error ->
                     busy = false
                     status = "No se pudo aceptar"
-                    errorMessage =
-                        error.localizedMessage
-                            ?: "No se pudo aceptar la llamada."
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo aceptar la llamada."
                 }
             )
         }
@@ -577,7 +541,7 @@ private fun PrivateCallScreen(
         }
 
         busy = true
-        status = "Llamando..."
+        status = "Llamando"
         errorMessage = ""
 
         LiraPrivateCallApi.startCall(
@@ -595,16 +559,15 @@ private fun PrivateCallScreen(
                         phase = "ringing"
                     )
 
-                    status = "Esperando respuesta..."
+                    status = "Esperando respuesta"
                     busy = false
                     waitingForAcceptance = true
                 },
                 onFailure = { error ->
                     busy = false
                     status = "No se pudo iniciar"
-                    errorMessage =
-                        error.localizedMessage
-                            ?: "No se pudo iniciar la llamada."
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo iniciar la llamada."
                 }
             )
         }
@@ -615,7 +578,7 @@ private fun PrivateCallScreen(
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             speakerEnabled = !speakerEnabled
             audioManager.isSpeakerphoneOn = speakerEnabled
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             errorMessage = "No se pudo cambiar la salida de audio."
         }
     }
@@ -662,9 +625,8 @@ private fun PrivateCallScreen(
                     errorMessage = ""
                 },
                 onFailure = { error ->
-                    errorMessage =
-                        error.localizedMessage
-                            ?: "No se pudo cambiar de cámara."
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo cambiar de cámara."
                 }
             )
         }
@@ -767,7 +729,6 @@ private fun PrivateCallScreen(
         restoreCall()
     }
 
-    
     LaunchedEffect(waitingForAcceptance, callId) {
         if (!waitingForAcceptance || callId.isBlank()) {
             return@LaunchedEffect
@@ -830,360 +791,607 @@ private fun PrivateCallScreen(
     }
 
     val currentRoom = LiraCallManager.getRoom()
-
-    Column(
+        Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF08090B))
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .background(CallBackground)
     ) {
-        Text(
-            text = "LIRA",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = if (callType == "video") {
-                "Videollamada privada"
-            } else {
-                "Llamada privada"
-            },
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = if (connected) {
-                formatDuration(elapsedSeconds)
-            } else {
-                status
-            },
-            color = Color.LightGray,
-            fontSize = 15.sp
-        )
-
-        if (callType == "video") {
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Box(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    horizontal = 22.dp,
+                    vertical = 20.dp
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF17191D))
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (
-                    connected &&
-                    remoteTrack != null &&
-                    currentRoom != null
-                ) {
-                    VideoTrackView(
-                        room = currentRoom,
-                        track = remoteTrack!!,
-                        mirror = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = if (connected) {
-                                "Esperando vídeo de la otra persona"
-                            } else {
-                                "La cámara aparecerá aquí"
-                            },
-                            color = Color.LightGray,
-                            fontSize = 14.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
+                Text(
+                    text = "LIRA",
+                    color = CallText,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp
+                )
 
-                if (
-                    connected &&
-                    cameraEnabled &&
-                    localTrack != null &&
-                    currentRoom != null
+                Surface(
+                    shape = RoundedCornerShape(50.dp),
+                    color = CallSurface
                 ) {
-                    VideoTrackView(
-                        room = currentRoom,
-                        track = localTrack!!,
-                        mirror = frontCamera,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(12.dp)
-                            .width(112.dp)
-                            .aspectRatio(0.68f)
-                            .clip(RoundedCornerShape(16.dp))
+                    Text(
+                        text = if (callType == "video") {
+                            "VIDEOLLAMADA"
+                        } else {
+                            "LLAMADA DE VOZ"
+                        },
+                        modifier = Modifier.padding(
+                            horizontal = 12.dp,
+                            vertical = 7.dp
+                        ),
+                        color = CallMutedText,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp
                     )
-                } else if (connected && !cameraEnabled) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(12.dp)
-                            .size(112.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF292C32)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            if (callType == "video") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color(0xFF111318))
+                ) {
+                    if (
+                        connected &&
+                        remoteTrack != null &&
+                        currentRoom != null
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center
+                        VideoTrackView(
+                            room = currentRoom,
+                            track = remoteTrack!!,
+                            mirror = false,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
+                            CallAvatar(
+                                size = 112.dp,
+                                textSize = 48.sp
+                            )
+
+                            Spacer(modifier = Modifier.height(22.dp))
+
                             Text(
-                                text = "Cámara apagada",
-                                color = Color.White,
-                                fontSize = 11.sp,
+                                text = if (connected) {
+                                    "Esperando vídeo"
+                                } else {
+                                    "Videollamada"
+                                },
+                                color = CallText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Spacer(modifier = Modifier.height(7.dp))
+
+                            Text(
+                                text = if (connected) {
+                                    "La otra persona todavía no transmite vídeo"
+                                } else {
+                                    status
+                                },
+                                color = CallMutedText,
+                                fontSize = 13.sp,
                                 textAlign = TextAlign.Center
                             )
                         }
                     }
-                }
-            }
-        } else {
-            Spacer(modifier = Modifier.height(36.dp))
 
-            Surface(
-                modifier = Modifier.size(150.dp),
-                shape = CircleShape,
-                color = Color(0xFF25282E)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "L",
-                        color = Color.White,
-                        fontSize = 64.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(30.dp))
-        }
-
-        if (errorMessage.isNotBlank()) {
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = errorMessage,
-                color = Color(0xFFFF8585),
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        if (connected) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CallControlButton(
-                    label = if (microphoneEnabled) {
-                        "Micrófono"
-                    } else {
-                        "Silenciado"
-                    },
-                    active = microphoneEnabled,
-                    enabled = !busy,
-                    onClick = { toggleMicrophone() }
-                )
-
-                CallControlButton(
-                    label = if (speakerEnabled) {
-                        "Altavoz"
-                    } else {
-                        "Auricular"
-                    },
-                    active = speakerEnabled,
-                    enabled = !busy,
-                    onClick = { toggleSpeaker() }
-                )
-
-                if (callType == "video") {
-                    CallControlButton(
-                        label = if (cameraEnabled) {
-                            "Cámara"
-                        } else {
-                            "Cámara off"
-                        },
-                        active = cameraEnabled,
-                        enabled = !busy,
-                        onClick = { toggleCamera() }
-                    )
-                }
-            }
-
-            if (callType == "video" && cameraEnabled) {
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedButton(
-                    onClick = { switchCamera() },
-                    enabled = !busy,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        if (frontCamera) {
-                            "Cambiar a cámara trasera"
-                        } else {
-                            "Cambiar a cámara frontal"
+                    if (
+                        connected &&
+                        cameraEnabled &&
+                        localTrack != null &&
+                        currentRoom != null
+                    ) {
+                        VideoTrackView(
+                            room = currentRoom,
+                            track = localTrack!!,
+                            mirror = frontCamera,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .width(108.dp)
+                                .aspectRatio(0.68f)
+                                .clip(RoundedCornerShape(18.dp))
+                        )
+                    } else if (connected && !cameraEnabled) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .size(
+                                    width = 108.dp,
+                                    height = 150.dp
+                                ),
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFF252832)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Cámara apagada",
+                                    color = CallMutedText,
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
-                    )
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(14.dp),
+                        color = Color(0x99000000),
+                        shape = RoundedCornerShape(50.dp)
+                    ) {
+                        Text(
+                            text = if (connected) {
+                                formatDuration(elapsedSeconds)
+                            } else {
+                                status
+                            },
+                            modifier = Modifier.padding(
+                                horizontal = 13.dp,
+                                vertical = 8.dp
+                            ),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
-            }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Button(
-                onClick = { finishCall("end") },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFB3261E),
-                    contentColor = Color.White
+                CallAvatar(
+                    size = 154.dp,
+                    textSize = 68.sp
                 )
-            ) {
-                Text("Finalizar llamada")
-            }
-        } else if (rejoinRequested) {
-            Button(
-                onClick = { requestCallPermissions() },
-                enabled = !busy && callId.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black
-                )
-            ) {
-                Text("Recuperar llamada")
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(27.dp))
 
-            OutlinedButton(
-                onClick = { finishCall("end") },
-                enabled = !busy && callId.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
                 Text(
-                    "Finalizar llamada",
-                    color = Color.White
+                    text = "Llamada privada",
+                    color = CallText,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-            }
-        } else if (outgoing) {
-            Button(
-                onClick = { requestCallPermissions() },
-                enabled = !busy &&
-                    !waitingForAcceptance &&
-                    conversationId.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black
+
+                Spacer(modifier = Modifier.height(9.dp))
+
+                Text(
+                    text = if (connected) {
+                        formatDuration(elapsedSeconds)
+                    } else {
+                        status
+                    },
+                    color = CallMutedText,
+                    fontSize = 15.sp
                 )
-            ) {
-                Text("Iniciar llamada")
+
+                Spacer(modifier = Modifier.weight(1f))
             }
 
-            if (waitingForAcceptance) {
+            if (errorMessage.isNotBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedButton(
-                    onClick = { finishCall("cancel") },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        "Cancelar llamada",
-                        color = Color.White
-                    )
-                }
-            }
-        } else {
-            Button(
-                onClick = { requestCallPermissions() },
-                enabled = !busy && callId.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black
-                )
-            ) {
-                Text("Aceptar llamada")
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedButton(
-                onClick = { finishCall("reject") },
-                enabled = !busy && callId.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
                 Text(
-                    "Rechazar",
-                    color = Color.White
+                    text = errorMessage,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x332D171A))
+                        .padding(12.dp),
+                    color = Color(0xFFFF9297),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
                 )
             }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            if (connected) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CallControlButton(
+                        icon = if (microphoneEnabled) "♩" else "×",
+                        label = if (microphoneEnabled) {
+                            "Micrófono"
+                        } else {
+                            "Silenciado"
+                        },
+                        active = microphoneEnabled,
+                        enabled = !busy,
+                        onClick = { toggleMicrophone() }
+                    )
+
+                    CallControlButton(
+                        icon = if (speakerEnabled) "◖" else "◗",
+                        label = if (speakerEnabled) {
+                            "Altavoz"
+                        } else {
+                            "Auricular"
+                        },
+                        active = speakerEnabled,
+                        enabled = !busy,
+                        onClick = { toggleSpeaker() }
+                    )
+
+                    if (callType == "video") {
+                        CallControlButton(
+                            icon = if (cameraEnabled) "▣" else "×",
+                            label = if (cameraEnabled) {
+                                "Cámara"
+                            } else {
+                                "Cámara off"
+                            },
+                            active = cameraEnabled,
+                            enabled = !busy,
+                            onClick = { toggleCamera() }
+                        )
+                    }
+                }
+
+                if (callType == "video" && cameraEnabled) {
+                    Spacer(modifier = Modifier.height(15.dp))
+
+                    OutlinedButton(
+                        onClick = { switchCamera() },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(50.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = CallText
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            Color(0xFF454954)
+                        )
+                    ) {
+                        Text(
+                            text = if (frontCamera) {
+                                "↻  Cambiar a cámara trasera"
+                            } else {
+                                "↻  Cambiar a cámara frontal"
+                            },
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                HangUpButton(
+                    label = "Finalizar llamada",
+                    enabled = !busy,
+                    onClick = { finishCall("end") }
+                )
+            } else {
+                CallPendingActions(
+                    outgoing = outgoing,
+                    rejoinRequested = rejoinRequested,
+                    waitingForAcceptance = waitingForAcceptance,
+                    busy = busy,
+                    callId = callId,
+                    conversationId = conversationId,
+                    onPrimary = { requestCallPermissions() },
+                    onCancel = { finishCall("cancel") },
+                    onReject = { finishCall("reject") },
+                    onEnd = { finishCall("end") }
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun CallAvatar(
+    size: androidx.compose.ui.unit.Dp,
+    textSize: androidx.compose.ui.unit.TextUnit
+) {
+    Surface(
+        modifier = Modifier.size(size),
+        shape = CircleShape,
+        color = Color(0xFF282C35)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(5.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF343945)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "L",
+                color = Color.White,
+                fontSize = textSize,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
 
 @Composable
 private fun CallControlButton(
+    icon: String,
     label: String,
     active: Boolean,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Button(
             onClick = onClick,
             enabled = enabled,
+            modifier = Modifier.size(64.dp),
             shape = CircleShape,
-            modifier = Modifier.size(68.dp),
+            contentPadding = PaddingValues(0.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (active) {
-                    Color(0xFF343840)
+                    CallSurfaceActive
                 } else {
-                    Color(0xFF202329)
+                    Color(0xFF3A2529)
                 },
-                contentColor = Color.White
+                contentColor = if (active) {
+                    CallText
+                } else {
+                    Color(0xFFFFA0A4)
+                },
+                disabledContainerColor = CallSurface,
+                disabledContentColor = CallMutedText
             )
         ) {
             Text(
-                text = if (active) "ON" else "OFF",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
+                text = icon,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Medium
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = label,
-            color = Color.White,
-            fontSize = 11.sp
+            color = if (enabled) CallMutedText else Color(0xFF666A73),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center
         )
     }
 }
 
+@Composable
+private fun HangUpButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = CallRed,
+            contentColor = Color.White,
+            disabledContainerColor = Color(0xFF71383B),
+            disabledContentColor = Color(0xFFB8A0A1)
+        )
+    ) {
+        Text(
+            text = "✕",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun CallPendingActions(
+    outgoing: Boolean,
+    rejoinRequested: Boolean,
+    waitingForAcceptance: Boolean,
+    busy: Boolean,
+    callId: String,
+    conversationId: String,
+    onPrimary: () -> Unit,
+    onCancel: () -> Unit,
+    onReject: () -> Unit,
+    onEnd: () -> Unit
+) {
+    when {
+        rejoinRequested -> {
+            Button(
+                onClick = onPrimary,
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text(
+                    text = if (busy) {
+                        "Recuperando..."
+                    } else {
+                        "Recuperar llamada"
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onEnd,
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = Color(0xFFFFA0A4)
+                )
+            ) {
+                Text("Finalizar llamada")
+            }
+        }
+
+        outgoing && waitingForAcceptance -> {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = CallSurface
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Esperando respuesta",
+                        color = CallText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    Text(
+                        text = "La llamada se está notificando al contacto.",
+                        color = CallMutedText,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            HangUpButton(
+                label = "Cancelar llamada",
+                enabled = !busy,
+                onClick = onCancel
+            )
+        }
+
+        outgoing -> {
+            Button(
+                onClick = onPrimary,
+                enabled = !busy && conversationId.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text(
+                    text = if (busy) {
+                        "Iniciando..."
+                    } else {
+                        "Iniciar llamada"
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        else -> {
+            Button(
+                onClick = onPrimary,
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CallGreen,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = if (busy) {
+                        "Aceptando..."
+                    } else {
+                        "Aceptar llamada"
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onReject,
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = Color(0xFFFFA0A4)
+                )
+            ) {
+                Text(
+                    text = "Rechazar llamada",
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
 @Composable
 private fun VideoTrackView(
     room: Room,
