@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -51,6 +52,7 @@ fun PrivateChatsScreen(
     onOpenGroups: () -> Unit = {},
     onOpenProfile: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
 
     val themes = remember {
@@ -197,8 +199,7 @@ fun PrivateChatsScreen(
     LaunchedEffect(refreshCounter) {
         loadConversations()
     }
-
-    LaunchedEffect(
+        LaunchedEffect(
         selectedConversation?.conversationId,
         messageRefreshCounter
     ) {
@@ -397,8 +398,7 @@ fun PrivateChatsScreen(
             }
 
             Spacer(Modifier.height(12.dp))
-
-            HorizontalDivider(
+                        HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 18.dp),
                 color = ChatCharcoal.copy(alpha = 0.7f)
             )
@@ -598,16 +598,36 @@ fun PrivateChatsScreen(
                         fontSize = 11.sp
                     )
                 }
-
-                ChatCameraIcon(
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                                ChatCameraIcon(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            context.startActivity(
+                                PrivateCallActivity.createOutgoingIntent(
+                                    context,
+                                    contact.conversationId,
+                                    "video"
+                                )
+                            )
+                        }
+                        .padding(9.dp),
                     iconSize = 22.dp
                 )
 
-                Text(
-                    "☎",
-                    color = ChatWhite,
-                    fontSize = 22.sp
+                ChatPhoneIcon(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            context.startActivity(
+                                PrivateCallActivity.createOutgoingIntent(
+                                    context,
+                                    contact.conversationId,
+                                    "audio"
+                                )
+                            )
+                        }
+                        .padding(9.dp),
+                    iconSize = 22.dp
                 )
 
                 Text(
@@ -1002,7 +1022,7 @@ fun PrivateChatsScreen(
             }
         )
         }
-            if (showThemePicker && selectedConversation != null) {
+                    if (showThemePicker && selectedConversation != null) {
         val conversationId = selectedConversation!!.conversationId
 
         AlertDialog(
@@ -1319,7 +1339,6 @@ private fun PrivateMessageItem(
         receivedBubble = theme.receivedBubble
     )
 }
-
 @Composable
 private fun ChatGroupIcon() {
     Canvas(Modifier.size(21.dp)) {
@@ -1437,6 +1456,43 @@ private fun ChatCameraIcon(
     }
 }
 
+@Composable
+private fun ChatPhoneIcon(
+    modifier: Modifier = Modifier,
+    iconSize: androidx.compose.ui.unit.Dp = 22.dp
+) {
+    Canvas(modifier.size(iconSize)) {
+        val stroke = 2.dp.toPx()
+        val phone = Path().apply {
+            moveTo(size.width * 0.25f, size.height * 0.12f)
+            cubicTo(
+                size.width * 0.16f, size.height * 0.08f,
+                size.width * 0.09f, size.height * 0.17f,
+                size.width * 0.12f, size.height * 0.28f
+            )
+            cubicTo(
+                size.width * 0.22f, size.height * 0.58f,
+                size.width * 0.42f, size.height * 0.78f,
+                size.width * 0.72f, size.height * 0.88f
+            )
+            cubicTo(
+                size.width * 0.83f, size.height * 0.91f,
+                size.width * 0.92f, size.height * 0.84f,
+                size.width * 0.88f, size.height * 0.74f
+            )
+            lineTo(size.width * 0.72f, size.height * 0.61f)
+            lineTo(size.width * 0.58f, size.height * 0.72f)
+            cubicTo(
+                size.width * 0.43f, size.height * 0.65f,
+                size.width * 0.35f, size.height * 0.57f,
+                size.width * 0.28f, size.height * 0.42f
+            )
+            lineTo(size.width * 0.39f, size.height * 0.28f)
+            close()
+        }
+        drawPath(phone, ChatWhite, style = Stroke(stroke))
+    }
+}
 @Composable
 private fun ChatMicrophoneIcon(modifier: Modifier = Modifier) {
     Canvas(modifier.size(23.dp)) {
