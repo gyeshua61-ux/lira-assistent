@@ -1,8 +1,13 @@
 package com.lira.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,10 +37,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -60,6 +67,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LIRAApp() {
     val auth = remember { FirebaseAuth.getInstance() }
+    val context = LocalContext.current
 
     var currentUser by remember {
         mutableStateOf(auth.currentUser)
@@ -85,6 +93,43 @@ fun LIRAApp() {
 
     var profileCheckAttempt by remember {
         mutableStateOf(0)
+    }
+
+    var notificationPermissionRequestedForUser by rememberSaveable {
+        mutableStateOf("")
+    }
+
+    val notificationPermissionLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            // El permiso es opcional para continuar usando LIRA.
+            // Si se deniega, el usuario puede habilitarlo
+            // posteriormente desde los ajustes de Android.
+        }
+
+    LaunchedEffect(currentScreen, currentUser?.uid) {
+        val userId = currentUser?.uid
+
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            currentScreen == "home" &&
+            !userId.isNullOrBlank() &&
+            notificationPermissionRequestedForUser != userId
+        ) {
+            notificationPermissionRequestedForUser = userId
+
+            val permissionGranted =
+                context.checkSelfPermission(
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+
+            if (!permissionGranted) {
+                notificationPermissionLauncher.launch(
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+            }
+        }
     }
 
     DisposableEffect(auth) {
@@ -219,8 +264,7 @@ fun LIRAApp() {
                         currentScreen = "publicProfile"
                     }
                 )
-
-                "group" -> GroupScreen(
+                                "group" -> GroupScreen(
                     onBack = { currentScreen = "home" },
                     onOpenProjects = { currentScreen = "projects" }
                 )
@@ -372,6 +416,7 @@ fun WelcomeScreen(
         Spacer(modifier = Modifier.height(40.dp))
     }
 }
+
 @Composable
 fun ProfileCheckScreen(
     attempt: Int,
@@ -493,7 +538,6 @@ fun ProfileCheckErrorScreen(
         }
     }
 }
-
 @Composable
 fun CompleteProfileScreen(
     email: String,
@@ -661,6 +705,7 @@ fun CompleteProfileScreen(
         Spacer(modifier = Modifier.height(50.dp))
     }
 }
+
 @Composable
 fun AuthScreen(
     auth: FirebaseAuth,
@@ -835,8 +880,7 @@ fun AuthScreen(
         } else {
             Spacer(modifier = Modifier.height(14.dp))
         }
-
-        if (errorMessage.isNotBlank()) {
+                if (errorMessage.isNotBlank()) {
             Text(
                 text = errorMessage,
                 color = LiraError,
@@ -974,6 +1018,7 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(50.dp))
     }
 }
+
 @Composable
 fun PasswordRecoveryScreen(
     auth: FirebaseAuth,
@@ -1124,7 +1169,6 @@ fun PasswordRecoveryScreen(
         Spacer(modifier = Modifier.height(50.dp))
     }
 }
-
 @Composable
 fun ProfileScreen(
     email: String,
@@ -1192,6 +1236,7 @@ fun ProfileScreen(
         }
     }
 }
+
 @Composable
 fun PlaceholderScreen(
     title: String,
@@ -1232,7 +1277,6 @@ fun PlaceholderScreen(
         }
     }
 }
-
 @Composable
 fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = LiraWhite,
