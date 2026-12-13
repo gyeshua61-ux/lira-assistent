@@ -1,3 +1,4 @@
+
 'use strict';
 
 const test = require('node:test');
@@ -66,7 +67,21 @@ async function validInspection(file, options) {
     `artifacts-${options.jobId}`
   );
 
-  await fs.mkdir(directory, { recursive: true });
+  await fs.mkdir(directory, {
+    recursive: true,
+    mode: 0o700
+  });
+  await fs.chmod(directory, 0o700);
+
+  const snapshot = path.join(directory, 'source.media');
+  await fs.copyFile(file, snapshot);
+  await fs.chmod(snapshot, 0o600);
+
+  const frame = path.join(directory, 'frame-0001.jpg');
+  await fs.writeFile(frame, 'fotograma de prueba');
+  await fs.chmod(frame, 0o600);
+
+  const fileStat = await fs.stat(file);
 
   return {
     inspector: 'LIRA_TEST_INSPECTOR',
@@ -74,13 +89,19 @@ async function validInspection(file, options) {
     jobId: options.jobId,
     state: 'valid',
     sha256: await hashForTest(file),
-    fileSizeBytes: (await fs.stat(file)).size,
+    fileSizeBytes: fileStat.size,
     metadata: {
       durationSeconds: 2,
       videoStreams: [{ codec: 'h264' }],
       audioStreams: []
     },
-    artifacts: { directory },
+    artifacts: {
+      directory,
+      snapshot,
+      frames: [],
+      audioSegments: [],
+      extractedBytes: 0
+    },
     validation: {
       signatureVerified: true,
       metadataVerified: true,
@@ -91,7 +112,6 @@ async function validInspection(file, options) {
     }
   };
 }
-
 async function hashForTest(file) {
   const crypto = require('node:crypto');
   const content = await fs.readFile(file);
