@@ -1,0 +1,16 @@
+{
+  "name": "lira-sticker-moderation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Motor de moderación visual, sonora y contextual para stickers de LIRA",
+  "main": "moderation.js",
+  "type": "commonjs",
+  "scripts": {
+    "check": "node --check moderation.js && node --check test/moderation.test.js",
+    "test": "node --test test/moderation.test.js",
+    "test:ci": "npm run check && npm test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
