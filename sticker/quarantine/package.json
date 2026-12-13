@@ -1,3 +1,4 @@
+
 {
   "name": "lira-sticker-quarantine",
   "version": "1.0.0",
@@ -9,8 +10,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "check": "node --check quarantine.js && node --check test/quarantine.test.js",
+    "check": "node --check quarantine.js && node --check test/quarantine.test.js && node --check test/integration.test.js",
     "test": "node --test test/quarantine.test.js",
-    "test:ci": "npm run check && npm test"
+    "test:integration": "node --test test/integration.test.js",
+    "test:ci": "npm run check && npm test && npm run test:integration"
   }
 }
