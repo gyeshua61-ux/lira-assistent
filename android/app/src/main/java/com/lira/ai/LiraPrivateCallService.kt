@@ -31,6 +31,121 @@ class LiraPrivateCallService : Service() {
         private const val CONTENT_REQUEST_CODE = 7302
         private const val END_REQUEST_CODE = 7303
 
+        private const val PREFS_NAME = "lira_active_private_call"
+        private const val PREF_CALL_ID = "call_id"
+        private const val PREF_CALL_TYPE = "call_type"
+        private const val PREF_CALL_PHASE = "call_phase"
+
+        private const val PHASE_RINGING = "ringing"
+        private const val PHASE_CONNECTING = "connecting"
+        private const val PHASE_ACTIVE = "active"
+
+        private fun preferences(context: Context) =
+            context.applicationContext.getSharedPreferences(
+                PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+
+        /**
+         * Guarda la llamada antes de iniciar o aceptar la conexión.
+         * commit() se utiliza para que el dato quede escrito
+         * inmediatamente antes de que Android pueda destruir el proceso.
+         */
+        fun saveActiveCall(
+            context: Context,
+            callId: String,
+            callType: String,
+            phase: String = PHASE_ACTIVE
+        ) {
+            require(callId.isNotBlank()) {
+                "El identificador de llamada no puede estar vacío."
+            }
+
+            require(callType == "audio" || callType == "video") {
+                "Tipo de llamada no válido."
+            }
+
+            require(
+                phase in listOf(
+                    PHASE_RINGING,
+                    PHASE_CONNECTING,
+                    PHASE_ACTIVE
+                )
+            ) {
+                "Estado de llamada no válido."
+            }
+
+            preferences(context).edit()
+                .putString(PREF_CALL_ID, callId)
+                .putString(PREF_CALL_TYPE, callType)
+                .putString(PREF_CALL_PHASE, phase)
+                .commit()
+        }
+
+        /**
+         * Elimina la llamada guardada.
+         * Si se proporciona un ID, evita borrar una llamada
+         * distinta que pudiera haberse guardado posteriormente.
+         */
+        fun clearActiveCall(
+            context: Context,
+            callId: String? = null
+        ) {
+            val prefs = preferences(context)
+            val savedCallId = prefs.getString(PREF_CALL_ID, null)
+
+            if (
+                !callId.isNullOrBlank() &&
+                savedCallId != callId
+            ) {
+                return
+            }
+
+            prefs.edit()
+                .remove(PREF_CALL_ID)
+                .remove(PREF_CALL_TYPE)
+                .remove(PREF_CALL_PHASE)
+                .commit()
+        }
+
+        private data class SavedCall(
+            val callId: String,
+            val callType: String,
+            val phase: String
+        )
+
+        private fun readActiveCall(
+            context: Context
+        ): SavedCall? {
+            val prefs = preferences(context)
+            val callId = prefs.getString(PREF_CALL_ID, null)
+                ?: return null
+
+            val callType = prefs.getString(
+                PREF_CALL_TYPE,
+                "audio"
+            ) ?: "audio"
+
+            val phase = prefs.getString(
+                PREF_CALL_PHASE,
+                PHASE_ACTIVE
+            ) ?: PHASE_ACTIVE
+
+            if (
+                callId.isBlank() ||
+                callType !in listOf("audio", "video")
+            ) {
+                clearActiveCall(context)
+                return null
+            }
+
+            return SavedCall(
+                callId = callId,
+                callType = callType,
+                phase = phase
+            )
+        }
+
         fun start(
             context: Context,
             callId: String,
@@ -43,6 +158,13 @@ class LiraPrivateCallService : Service() {
             require(callType == "audio" || callType == "video") {
                 "Tipo de llamada no válido."
             }
+
+            saveActiveCall(
+                context = context,
+                callId = callId,
+                callType = callType,
+                phase = PHASE_ACTIVE
+            )
 
             val intent = Intent(
                 context,
@@ -114,7 +236,15 @@ class LiraPrivateCallService : Service() {
                 activeCallType = callType
                 finishing = false
 
-                startCallForeground()
+                saveActiveCall(
+                    this,
+                    callId,
+                    callType,
+                    PHASE_ACTIVE
+                )
+
+                startCallForeground(recovered = false)
+                return START_STICKY
             }
 
             ACTION_END -> {
@@ -123,31 +253,70 @@ class LiraPrivateCallService : Service() {
 
                 if (!requestedCallId.isNullOrBlank()) {
                     activeCallId = requestedCallId
+                } else if (activeCallId.isNullOrBlank()) {
+                    activeCallId =
+                        readActiveCall(this)?.callId
                 }
 
                 finishCall()
+                return START_NOT_STICKY
+            }
+
+            null -> {
+                /*
+                 * Android puede recrear el servicio con intent null
+                 * después de terminar el proceso de la aplicación.
+                 *
+                 * En ese caso solo se restaura la notificación.
+                 * La reconexión a LiveKit se realizará desde la
+                 * Activity, cuando el usuario vuelva a la llamada.
+                 */
+                val savedCall = readActiveCall(this)
+
+                if (savedCall == null) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+
+                activeCallId = savedCall.callId
+                activeCallType = savedCall.callType
+                finishing = false
+
+                startCallForeground(recovered = true)
+                return START_STICKY
             }
 
             else -> {
                 stopSelf(startId)
+                return START_NOT_STICKY
             }
         }
-
-        return START_NOT_STICKY
     }
 
-    private fun startCallForeground() {
-        val notification = buildNotification()
+    private fun startCallForeground(
+        recovered: Boolean
+    ) {
+        val notification = buildNotification(recovered)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            /*
+             * Al recuperar el servicio no se declaran los tipos
+             * microphone ni camera. Android no debe intentar
+             * reactivar esos recursos desde segundo plano.
+             */
             var serviceTypes =
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
 
-            if (activeCallType == "video") {
+            if (!recovered) {
                 serviceTypes =
                     serviceTypes or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+
+                if (activeCallType == "video") {
+                    serviceTypes =
+                        serviceTypes or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                }
             }
 
             startForeground(
@@ -169,7 +338,9 @@ class LiraPrivateCallService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(
+        recovered: Boolean
+    ): Notification {
         val callId = activeCallId.orEmpty()
 
         val returnIntent = Intent(
@@ -229,10 +400,16 @@ class LiraPrivateCallService : Service() {
             "Llamada privada"
         }
 
+        val message = if (recovered) {
+            "LIRA · Toca para recuperar la llamada"
+        } else {
+            "LIRA · Llamada en curso"
+        }
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle(title)
-            .setContentText("LIRA · Llamada en curso")
+            .setContentText(message)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
@@ -294,6 +471,15 @@ class LiraPrivateCallService : Service() {
     }
 
     private fun stopCallService() {
+        val callId = activeCallId
+
+        if (!callId.isNullOrBlank()) {
+            clearActiveCall(
+                context = this,
+                callId = callId
+            )
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -312,5 +498,3 @@ class LiraPrivateCallService : Service() {
         return null
     }
 }
-
-
