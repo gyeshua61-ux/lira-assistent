@@ -1,5 +1,7 @@
-package com.lira.ai
 
+
+package com.lira.ai
+import androidx.lifecycle.lifecycleScope
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -50,6 +52,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
+private data class PrivateCallLaunch(
+    val callId: String,
+    val callType: String,
+    val conversationId: String,
+    val outgoing: Boolean,
+    val rejoin: Boolean,
+    val revision: Int
+)
+
 class PrivateCallActivity : ComponentActivity() {
 
     companion object {
@@ -57,6 +68,7 @@ class PrivateCallActivity : ComponentActivity() {
         const val EXTRA_CALL_TYPE = "call_type"
         const val EXTRA_CONVERSATION_ID = "conversation_id"
         const val EXTRA_OUTGOING = "outgoing"
+        const val EXTRA_REJOIN = "rejoin_call"
 
         fun createOutgoingIntent(
             context: Context,
@@ -89,25 +101,58 @@ class PrivateCallActivity : ComponentActivity() {
         }
     }
 
+    private lateinit var launchState: MutableState<PrivateCallLaunch>
+
+    private fun readLaunch(
+        source: Intent,
+        revision: Int
+    ): PrivateCallLaunch {
+        val type = source.getStringExtra(EXTRA_CALL_TYPE)
+            ?: "audio"
+
+        return PrivateCallLaunch(
+            callId = source.getStringExtra(EXTRA_CALL_ID) ?: "",
+            callType = if (type == "video") "video" else "audio",
+            conversationId =
+                source.getStringExtra(EXTRA_CONVERSATION_ID) ?: "",
+            outgoing = source.getBooleanExtra(EXTRA_OUTGOING, false),
+            rejoin = source.getBooleanExtra(EXTRA_REJOIN, false),
+            revision = revision
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val callId = intent.getStringExtra(EXTRA_CALL_ID) ?: ""
-        val callType = intent.getStringExtra(EXTRA_CALL_TYPE) ?: "audio"
-        val conversationId =
-            intent.getStringExtra(EXTRA_CONVERSATION_ID) ?: ""
-        val outgoing = intent.getBooleanExtra(EXTRA_OUTGOING, false)
+        launchState = mutableStateOf(readLaunch(intent, 0))
 
         setContent {
+            val launch = launchState.value
+
             MaterialTheme {
-                PrivateCallScreen(
-                    activity = this,
-                    initialCallId = callId,
-                    conversationId = conversationId,
-                    callType = callType,
-                    outgoing = outgoing
-                )
+                key(launch.revision) {
+                    PrivateCallScreen(
+                        activity = this,
+                        initialCallId = launch.callId,
+                        conversationId = launch.conversationId,
+                        callType = launch.callType,
+                        outgoing = launch.outgoing,
+                        rejoinRequested = launch.rejoin
+                    )
+                }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+
+        if (::launchState.isInitialized) {
+            launchState.value = readLaunch(
+                source = intent,
+                revision = launchState.value.revision + 1
+            )
         }
     }
 }
@@ -129,15 +174,21 @@ private fun PrivateCallScreen(
     initialCallId: String,
     conversationId: String,
     callType: String,
-    outgoing: Boolean
+    outgoing: Boolean,
+    rejoinRequested: Boolean
 ) {
     var callId by remember { mutableStateOf(initialCallId) }
+
     var status by remember {
         mutableStateOf(
-            if (outgoing) "Preparando llamada..."
-            else "Llamada entrante"
+            when {
+                rejoinRequested -> "Recuperando llamada..."
+                outgoing -> "Preparando llamada..."
+                else -> "Llamada entrante"
+            }
         )
     }
+
     var busy by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
     var waitingForAcceptance by remember { mutableStateOf(false) }
@@ -153,9 +204,8 @@ private fun PrivateCallScreen(
     val audioManager = remember {
         activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
-    val previousAudioMode = remember {
-        audioManager.mode
-    }
+
+    val previousAudioMode = remember { audioManager.mode }
     val previousSpeakerState = remember {
         audioManager.isSpeakerphoneOn
     }
@@ -186,6 +236,7 @@ private fun PrivateCallScreen(
     LaunchedEffect(connected) {
         if (connected) {
             elapsedSeconds = 0
+
             while (connected) {
                 delay(1000)
                 elapsedSeconds++
@@ -208,12 +259,10 @@ private fun PrivateCallScreen(
             "%02d:%02d".format(minutes, remaining)
         }
     }
-        fun stopCallService() {
+
+    fun stopCallService() {
         activity.stopService(
-            Intent(
-                activity,
-                LiraPrivateCallService::class.java
-            )
+            Intent(activity, LiraPrivateCallService::class.java)
         )
     }
 
@@ -284,14 +333,17 @@ private fun PrivateCallScreen(
                     waitingForAcceptance = false
                     busy = false
                     status = "Llamada conectada"
+
                     microphoneEnabled =
                         LiraCallManager.isMicrophoneEnabled()
+
                     cameraEnabled =
                         LiraCallManager.isCameraEnabled()
+
                     frontCamera =
                         LiraCallManager.isFrontCamera()
-                    errorMessage = ""
 
+                    errorMessage = ""
                     refreshVideoTracks()
 
                     try {
@@ -310,6 +362,121 @@ private fun PrivateCallScreen(
                         error.localizedMessage
                             ?: "No se pudo conectar la llamada."
                     )
+                }
+            )
+        }
+    }
+
+    fun restoreCall() {
+        if (busy || callId.isBlank()) {
+            if (callId.isBlank()) {
+                errorMessage = "No se encontró el identificador de llamada."
+            }
+            return
+        }
+
+        if (LiraCallManager.isConnected()) {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+            connected = true
+            busy = false
+            waitingForAcceptance = false
+            status = "Llamada conectada"
+
+            microphoneEnabled =
+                LiraCallManager.isMicrophoneEnabled()
+
+            cameraEnabled =
+                LiraCallManager.isCameraEnabled()
+
+            frontCamera =
+                LiraCallManager.isFrontCamera()
+
+            speakerEnabled = audioManager.isSpeakerphoneOn
+            errorMessage = ""
+            refreshVideoTracks()
+
+            try {
+                LiraPrivateCallService.start(
+                    activity,
+                    callId,
+                    callType
+                )
+            } catch (error: Exception) {
+                errorMessage =
+                    "La llamada continúa conectada, pero no se pudo actualizar la notificación."
+            }
+
+            return
+        }
+
+        if (LiraCallManager.isConnecting()) {
+            status = "Esperando a que termine la conexión..."
+            errorMessage =
+                "La conexión todavía está en curso. Intenta recuperar la pantalla nuevamente."
+            return
+        }
+
+        busy = true
+        status = "Consultando llamada activa..."
+        errorMessage = ""
+
+        activity.lifecycleScope.launch {
+            val result = getCallSession(callId)
+
+            result.fold(
+                onSuccess = { session ->
+                    when (session.status) {
+                        "accepted" -> {
+                            if (
+                                session.callType.isNotBlank() &&
+                                session.callType != callType
+                            ) {
+                                busy = false
+                                status = "Tipo de llamada incompatible"
+                                errorMessage =
+                                    "El tipo de llamada recibido no coincide con esta pantalla."
+                            } else {
+                                connectToSession(session)
+                            }
+                        }
+
+                        "ringing" -> {
+                            busy = false
+                            waitingForAcceptance = true
+                            status = "La llamada todavía está sonando"
+                            errorMessage =
+                                "La otra persona aún no ha aceptado la llamada."
+                        }
+
+                        "rejected" -> {
+                            busy = false
+                            status = "Llamada rechazada"
+                            errorMessage =
+                                "La otra persona rechazó la llamada."
+                        }
+
+                        "ended" -> {
+                            busy = false
+                            status = "Llamada finalizada"
+                            errorMessage =
+                                "Esta llamada ya terminó."
+                        }
+
+                        else -> {
+                            busy = false
+                            status = "No se pudo recuperar la llamada"
+                            errorMessage =
+                                "El servidor devolvió un estado de llamada desconocido."
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    busy = false
+                    status = "Error al recuperar la llamada"
+                    errorMessage =
+                        error.localizedMessage
+                            ?: "No se pudo consultar el estado de la llamada."
                 }
             )
         }
@@ -395,7 +562,8 @@ private fun PrivateCallScreen(
             )
         }
     }
-       fun toggleCamera() {
+
+    fun toggleCamera() {
         val newValue = !cameraEnabled
 
         LiraCallManager.setCameraEnabled(newValue) { result ->
@@ -441,7 +609,9 @@ private fun PrivateCallScreen(
                 return@rememberLauncherForActivityResult
             }
 
-            if (outgoing && callId.isBlank()) {
+            if (rejoinRequested) {
+                restoreCall()
+            } else if (outgoing && callId.isBlank()) {
                 startOutgoingCall()
             } else {
                 acceptIncomingCall()
@@ -465,7 +635,9 @@ private fun PrivateCallScreen(
         }
 
         if (missing.isEmpty()) {
-            if (outgoing && callId.isBlank()) {
+            if (rejoinRequested) {
+                restoreCall()
+            } else if (outgoing && callId.isBlank()) {
                 startOutgoingCall()
             } else {
                 acceptIncomingCall()
@@ -473,6 +645,43 @@ private fun PrivateCallScreen(
         } else {
             permissionLauncher.launch(missing.toTypedArray())
         }
+    }
+
+    LaunchedEffect(rejoinRequested, initialCallId) {
+        if (!rejoinRequested || initialCallId.isBlank()) {
+            return@LaunchedEffect
+        }
+
+        val required = mutableListOf(
+            Manifest.permission.RECORD_AUDIO
+        )
+
+        if (callType == "video") {
+            required.add(Manifest.permission.CAMERA)
+        }
+
+        val permissionsGranted = required.all {
+            ContextCompat.checkSelfPermission(
+                activity,
+                it
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        if (!permissionsGranted) {
+            status = "Se necesitan permisos para recuperar la llamada"
+            errorMessage =
+                "Permite el micrófono y la cámara para volver a conectarte."
+            return@LaunchedEffect
+        }
+
+        repeat(40) {
+            if (!LiraCallManager.isConnecting()) {
+                return@repeat
+            }
+            delay(500)
+        }
+
+        restoreCall()
     }
 
     LaunchedEffect(waitingForAcceptance, callId) {
@@ -521,8 +730,7 @@ private fun PrivateCallScreen(
                     }
                 },
                 onFailure = {
-                    // Un fallo temporal de consulta no finaliza
-                    // inmediatamente el intento de llamada.
+                    // Un fallo temporal no cancela inmediatamente la llamada.
                 }
             )
         }
@@ -584,7 +792,11 @@ private fun PrivateCallScreen(
                     .clip(RoundedCornerShape(24.dp))
                     .background(Color(0xFF17191D))
             ) {
-                if (connected && remoteTrack != null && currentRoom != null) {
+                if (
+                    connected &&
+                    remoteTrack != null &&
+                    currentRoom != null
+                ) {
                     VideoTrackView(
                         room = currentRoom,
                         track = remoteTrack!!,
@@ -611,7 +823,8 @@ private fun PrivateCallScreen(
                         )
                     }
                 }
-                                if (
+
+                if (
                     connected &&
                     cameraEnabled &&
                     localTrack != null &&
@@ -658,9 +871,7 @@ private fun PrivateCallScreen(
                 shape = CircleShape,
                 color = Color(0xFF25282E)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = "L",
                         color = Color.White,
@@ -761,65 +972,89 @@ private fun PrivateCallScreen(
             ) {
                 Text("Finalizar llamada")
             }
-        } else {
-            if (outgoing) {
-                Button(
-                    onClick = { requestCallPermissions() },
-                    enabled = !busy &&
-                        !waitingForAcceptance &&
-                        conversationId.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Text("Iniciar llamada")
-                }
+        } else if (rejoinRequested) {
+            Button(
+                onClick = { requestCallPermissions() },
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("Recuperar llamada")
+            }
 
-                if (waitingForAcceptance) {
-                    Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-                    OutlinedButton(
-                        onClick = { finishCall("cancel") },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "Cancelar llamada",
-                            color = Color.White
-                        )
-                    }
-                }
-            } else {
-                Button(
-                    onClick = { requestCallPermissions() },
-                    enabled = !busy && callId.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black
-                    )
-                ) {
-                    Text("Aceptar llamada")
-                }
+            OutlinedButton(
+                onClick = { finishCall("end") },
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Finalizar llamada",
+                    color = Color.White
+                )
+            }
+        } else if (outgoing) {
+            Button(
+                onClick = { requestCallPermissions() },
+                enabled = !busy &&
+                    !waitingForAcceptance &&
+                    conversationId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("Iniciar llamada")
+            }
 
+            if (waitingForAcceptance) {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 OutlinedButton(
-                    onClick = { finishCall("reject") },
-                    enabled = !busy && callId.isNotBlank(),
+                    onClick = { finishCall("cancel") },
+                    enabled = !busy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "Rechazar",
+                        "Cancelar llamada",
                         color = Color.White
                     )
                 }
             }
+        } else {
+            Button(
+                onClick = { requestCallPermissions() },
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("Aceptar llamada")
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = { finishCall("reject") },
+                enabled = !busy && callId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Rechazar",
+                    color = Color.White
+                )
+            }
         }
     }
 }
+
 @Composable
 private fun CallControlButton(
     label: String,
