@@ -38,6 +38,9 @@ object LiraCallManager {
     private var connecting = false
 
     @Volatile
+    private var disconnecting = false
+
+    @Volatile
     private var microphoneEnabled = true
 
     @Volatile
@@ -151,11 +154,11 @@ object LiraCallManager {
             return
         }
 
-        if (connecting || currentRoom != null) {
+        if (connecting || disconnecting || currentRoom != null) {
             callback(
                 Result.failure(
                     IllegalStateException(
-                        "Ya existe una conexión de llamada activa."
+                        "Ya existe una conexión de llamada activa o en proceso de desconexión."
                     )
                 )
             )
@@ -272,7 +275,8 @@ object LiraCallManager {
         connectionJob = job
         job.start()
     }
-        fun setMicrophoneEnabled(
+
+    fun setMicrophoneEnabled(
         enabled: Boolean,
         callback: (Result<Unit>) -> Unit
     ) {
@@ -404,12 +408,24 @@ object LiraCallManager {
             }
         }
     }
-
-    fun disconnect(
+        fun disconnect(
         callback: (Result<Unit>) -> Unit = {}
     ) {
+        if (disconnecting) {
+            callback(
+                Result.failure(
+                    IllegalStateException(
+                        "La llamada ya se está desconectando."
+                    )
+                )
+            )
+            return
+        }
+
         val job = connectionJob
-        val room = currentRoom
+        val connectedRoom = currentRoom
+
+        disconnecting = true
 
         // Invalidar cualquier intento de conexión anterior.
         connectionAttemptId++
@@ -425,6 +441,10 @@ object LiraCallManager {
                 try {
                     // Esperar a que termine la limpieza de connect().
                     job.cancelAndJoin()
+
+                    // La conexión pudo completarse justo antes
+                    // de que se solicitara la desconexión.
+                    connectedRoom?.disconnect()
 
                 } catch (error: Exception) {
                     result = Result.failure(error)
@@ -443,6 +463,7 @@ object LiraCallManager {
                     cameraEnabled = false
                     cameraPosition = CameraPosition.FRONT
                     connecting = false
+                    disconnecting = false
 
                     notifyVideoTrackListeners()
                 }
@@ -453,7 +474,7 @@ object LiraCallManager {
             return
         }
 
-        if (room == null) {
+        if (connectedRoom == null) {
             roomEventsJob?.cancel()
             roomEventsJob = null
 
@@ -462,6 +483,7 @@ object LiraCallManager {
             cameraEnabled = false
             cameraPosition = CameraPosition.FRONT
             connecting = false
+            disconnecting = false
 
             notifyVideoTrackListeners()
             callback(Result.success(Unit))
@@ -472,7 +494,7 @@ object LiraCallManager {
             var result: Result<Unit> = Result.success(Unit)
 
             try {
-                room.disconnect()
+                connectedRoom.disconnect()
 
             } catch (error: Exception) {
                 result = Result.failure(error)
@@ -487,6 +509,7 @@ object LiraCallManager {
                 cameraEnabled = false
                 cameraPosition = CameraPosition.FRONT
                 connecting = false
+                disconnecting = false
 
                 notifyVideoTrackListeners()
             }
