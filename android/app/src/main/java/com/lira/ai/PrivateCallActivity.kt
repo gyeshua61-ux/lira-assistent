@@ -1,7 +1,7 @@
-
-
 package com.lira.ai
+
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -306,8 +306,7 @@ private fun PrivateCallScreen(
             }
         }
     }
-
-    fun connectToSession(session: LiraPrivateCallSession) {
+        fun connectToSession(session: LiraPrivateCallSession) {
         val serverUrl = session.serverUrl
         val token = session.participantToken
 
@@ -596,8 +595,7 @@ private fun PrivateCallScreen(
             )
         }
     }
-
-    val permissionLauncher =
+        val permissionLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
         ) { permissions ->
@@ -674,11 +672,23 @@ private fun PrivateCallScreen(
             return@LaunchedEffect
         }
 
-        repeat(40) {
-            if (!LiraCallManager.isConnecting()) {
-                return@repeat
-            }
+        // Esperar como máximo 20 segundos a que termine
+        // una conexión que ya estuviera en curso.
+        var attempts = 0
+
+        while (
+            LiraCallManager.isConnecting() &&
+            attempts < 40
+        ) {
             delay(500)
+            attempts++
+        }
+
+        if (LiraCallManager.isConnecting()) {
+            status = "La conexión sigue en curso"
+            errorMessage =
+                "No se pudo recuperar la llamada porque la conexión anterior no terminó."
+            return@LaunchedEffect
         }
 
         restoreCall()
@@ -883,8 +893,7 @@ private fun PrivateCallScreen(
 
             Spacer(modifier = Modifier.height(30.dp))
         }
-
-        if (errorMessage.isNotBlank()) {
+                if (errorMessage.isNotBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
