@@ -1,0 +1,42 @@
+name: Sticker Quarantine CI
+
+on:
+  push:
+    paths:
+      - "sticker/quarantine/**"
+      - ".github/workflows/sticker-quarantine.yml"
+  pull_request:
+    paths:
+      - "sticker/quarantine/**"
+      - ".github/workflows/sticker-quarantine.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sticker-quarantine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quarantine-tests:
+    name: Validate quarantine module
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify module syntax
+        working-directory: sticker/quarantine
+        run: npm run check
+
+      - name: Run quarantine tests
+        working-directory: sticker/quarantine
+        run: npm test
