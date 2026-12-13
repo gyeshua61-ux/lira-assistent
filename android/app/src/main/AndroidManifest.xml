@@ -1,19 +1,28 @@
+
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Conectividad -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Audio y vídeo -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Llamadas privadas y servicio en primer plano -->
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
 
+    <!-- Notificaciones y pantalla de llamada -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- Hardware opcional -->
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -28,6 +37,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.LIRA">
 
+        <!-- Actividad principal -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -38,7 +48,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Retorno de la autorización de GitHub. -->
+            <!-- Retorno de la autorización de GitHub -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -53,7 +63,7 @@
 
         </activity>
 
-        <!-- Pantalla de llamadas privadas. -->
+        <!-- Pantalla de llamadas privadas -->
         <activity
             android:name=".PrivateCallActivity"
             android:exported="false"
@@ -61,13 +71,13 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
-        <!-- Servicio persistente de llamadas. -->
+        <!-- Servicio persistente de llamadas -->
         <service
             android:name=".LiraPrivateCallService"
             android:exported="false"
-            android:foregroundServiceType="phoneCall" />
+            android:foregroundServiceType="phoneCall|microphone|camera" />
 
-        <!-- Recepción de invitaciones mediante Firebase. -->
+        <!-- Recepción de invitaciones mediante Firebase -->
         <service
             android:name=".LiraMessagingService"
             android:exported="false">
@@ -78,7 +88,7 @@
 
         </service>
 
-        <!-- Acceso seguro a archivos multimedia compartidos. -->
+        <!-- Acceso seguro a archivos multimedia compartidos -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
