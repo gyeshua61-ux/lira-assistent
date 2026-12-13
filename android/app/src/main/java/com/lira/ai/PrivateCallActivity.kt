@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.Manifest
@@ -209,8 +208,7 @@ private fun PrivateCallScreen(
             "%02d:%02d".format(minutes, remaining)
         }
     }
-
-    fun stopCallService() {
+        fun stopCallService() {
         activity.stopService(
             Intent(
                 activity,
@@ -397,8 +395,7 @@ private fun PrivateCallScreen(
             )
         }
     }
-
-    fun toggleCamera() {
+       fun toggleCamera() {
         val newValue = !cameraEnabled
 
         LiraCallManager.setCameraEnabled(newValue) { result ->
@@ -614,8 +611,7 @@ private fun PrivateCallScreen(
                         )
                     }
                 }
-
-                if (
+                                if (
                     connected &&
                     cameraEnabled &&
                     localTrack != null &&
@@ -824,7 +820,6 @@ private fun PrivateCallScreen(
         }
     }
 }
-
 @Composable
 private fun CallControlButton(
     label: String,
@@ -897,6 +892,11 @@ private fun VideoTrackView(
 
         onDispose {
             track.removeRenderer(renderer)
+        }
+    }
+
+    DisposableEffect(room, renderer) {
+        onDispose {
             renderer.release()
         }
     }
