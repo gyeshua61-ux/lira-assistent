@@ -20,11 +20,12 @@ const HARD_LIMITS = Object.freeze({
   extractionTimeoutMs: 120_000,
   maxProbeOutputBytes: 4 * 1024 * 1024,
   maxStderrBytes: 64 * 1024,
-  maxFrames: 60,
-  frameIntervalSeconds: 5,
+  maxFrames: 1200,
+  framesPerSecond: 4,
+  maxFrameBytes: 128 * 1024,
   maxAudioSegments: 30,
   audioSegmentSeconds: 10,
-  maxExtractedBytes: 256 * 1024 * 1024,
+  maxExtractedBytes: 384 * 1024 * 1024,
   maxAllocationBytes: 256 * 1024 * 1024
 });
 
@@ -52,7 +53,7 @@ function getLimits(overrides = {}) {
     'maxFileBytes', 'maxDurationSeconds', 'maxWidth', 'maxHeight',
     'maxPixels', 'maxFps', 'maxStreams', 'probeTimeoutMs',
     'decodeTimeoutMs', 'extractionTimeoutMs', 'maxFrames',
-    'frameIntervalSeconds', 'maxAudioSegments', 'audioSegmentSeconds'
+    'framesPerSecond', 'maxFrameBytes', 'maxAudioSegments', 'audioSegmentSeconds'
   ];
   const limits = {};
   for (const key of keys) {
@@ -197,7 +198,7 @@ function runBinary(binary, args, options = {}) {
     let stderr = Buffer.alloc(0);
     let timedOut = false;
     let overflow = false;
-    let settled = false;
+        let settled = false;
         let timer;
     let child;
 
@@ -397,7 +398,7 @@ function validateMetadata(metadata, container, limits) {
       throw new InspectorError('invalid', 'FRAME_RATE_LIMIT', 'La frecuencia de fotogramas supera el límite.');
     }
     return {
-      index: stream.index,
+            index: stream.index,
             codec: stream.codec_name || null,
       width,
       height,
@@ -515,7 +516,8 @@ async function enforceOutputSize(directory, maximumBytes) {
 }
 
 async function extractFrames(
-  filePath, outputDirectory, options, limits, streamIndex
+  filePath, outputDirectory, options, limits, streamIndex, frameBudget,
+  sourceFps
 ) {
   const binary = options.ffmpegPath ||
     process.env.FFMPEG_PATH || 'ffmpeg';
@@ -527,11 +529,14 @@ async function extractFrames(
 
   const pattern = path.join(streamDirectory, 'frame-%03d.jpg');
 
-  // Extrae el primer fotograma y después uno cada intervalo configurado.
+  // Muestreo uniforme hasta 4 fps, sin inventar fotogramas en vídeos lentos.
   // yuvj420p y strict unofficial permiten codificación JPEG/MJPEG.
+  const samplingFps = sourceFps > 0
+    ? Math.min(limits.framesPerSecond, sourceFps)
+    : limits.framesPerSecond;
   const frameFilter =
-    `select='isnan(prev_selected_t)+gte(t,prev_selected_t+${limits.frameIntervalSeconds})'` +
-    ',scale=512:512:force_original_aspect_ratio=decrease,format=yuvj420p';
+    `fps=${samplingFps},` +
+    'scale=512:512:force_original_aspect_ratio=decrease,format=yuvj420p';
 
   await runBinary(binary, [
     '-nostdin', '-hide_banner', '-v', 'error', '-xerror',
@@ -540,7 +545,7 @@ async function extractFrames(
     '-map', `0:${streamIndex}`,
     '-vf', frameFilter,
     '-vsync', '0',
-    '-frames:v', String(limits.maxFrames),
+    '-frames:v', String(frameBudget),
     '-threads:v', '1',
     '-strict', 'unofficial',
     '-q:v', '4',
@@ -554,7 +559,7 @@ async function extractFrames(
 
   const frames = await listOutputFiles(
     streamDirectory, 'frame-', '.jpg',
-    limits.maxFrames, 512 * 1024
+    frameBudget, limits.maxFrameBytes
   );
 
   if (!frames.length) {
@@ -593,7 +598,7 @@ async function extractAudio(
     pattern
   ], {
     cwd: streamDirectory,
-    timeoutMs: limits.extractionTimeoutMs,
+        timeoutMs: limits.extractionTimeoutMs,
     maxOutputBytes: 1024
   });
 
@@ -712,9 +717,25 @@ async function inspectMediaFile(filePath, options = {}) {
     );
 
     const frames = [];
-    for (const stream of metadataDetails.videoStreams) {
+    // El presupuesto de 1.200 fotogramas es global para el trabajo, no por pista.
+    // Si hay varias pistas de vídeo, se reparte para evitar multiplicar el coste.
+    if (limits.maxFrames < metadataDetails.videoStreams.length) {
+      throw new InspectorError(
+        'failed', 'FRAME_BUDGET_TOO_SMALL',
+        'El presupuesto de fotogramas no alcanza para inspeccionar todas las pistas de vídeo.'
+      );
+    }
+    const baseFrameBudget = Math.floor(
+      limits.maxFrames / metadataDetails.videoStreams.length
+    );
+    const extraFrameBudgets =
+      limits.maxFrames % metadataDetails.videoStreams.length;
+    for (const [streamPosition, stream] of metadataDetails.videoStreams.entries()) {
+      const frameBudget = baseFrameBudget +
+        (streamPosition < extraFrameBudgets ? 1 : 0);
       frames.push(await extractFrames(
-        snapshotPath, jobDirectory, options, limits, stream.index
+        snapshotPath, jobDirectory, options, limits, stream.index,
+        frameBudget, stream.fps
       ));
       await enforceOutputSize(
         jobDirectory, HARD_LIMITS.maxExtractedBytes
@@ -777,7 +798,7 @@ async function inspectMediaFile(filePath, options = {}) {
   } catch (error) {
     const state = error instanceof InspectorError
       ? error.state
-      : 'failed';
+            : 'failed';
 
     return createReport(jobId, state, {
       sha256: originalHash,
