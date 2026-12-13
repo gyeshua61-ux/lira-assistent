@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -174,7 +175,7 @@ private fun loadPrivateChatImage(
         inJustDecodeBounds = true
     }
 
-    openPrivateMediaConnection(mediaUrl).use { connection ->
+    withPrivateMediaConnection(mediaUrl) { connection ->
         connection.inputStream.use { stream ->
             BitmapFactory.decodeStream(
                 stream,
@@ -201,7 +202,7 @@ private fun loadPrivateChatImage(
         inSampleSize = sampleSize
     }
 
-    val bitmap = openPrivateMediaConnection(mediaUrl).use { connection ->
+    val bitmap = withPrivateMediaConnection(mediaUrl) { connection ->
         connection.inputStream.use { stream ->
             BitmapFactory.decodeStream(
                 stream,
@@ -227,6 +228,19 @@ private fun openPrivateMediaConnection(
 
     return connection
 }
+
+private inline fun <T> withPrivateMediaConnection(
+    mediaUrl: String,
+    block: (HttpURLConnection) -> T
+): T {
+    val connection = openPrivateMediaConnection(mediaUrl)
+
+    return try {
+        block(connection)
+    } finally {
+        connection.disconnect()
+    }
+}
 @Composable
 private fun LiraPrivateVideoMessage(
     mediaUrl: String,
@@ -244,21 +258,18 @@ private fun LiraPrivateVideoMessage(
 
     val player = remember(mediaUrl) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(
-                MediaItem.fromUri(Uri.parse(mediaUrl))
-            )
             playWhenReady = false
-            prepare()
         }
     }
 
-    DisposableEffect(player) {
+    DisposableEffect(player, mediaUrl) {
         val listener = object : Player.Listener {
 
             override fun onPlaybackStateChanged(
                 playbackState: Int
             ) {
-                isLoading = playbackState == Player.STATE_BUFFERING ||
+                isLoading =
+                    playbackState == Player.STATE_BUFFERING ||
                     playbackState == Player.STATE_IDLE
             }
 
@@ -266,11 +277,18 @@ private fun LiraPrivateVideoMessage(
                 error: PlaybackException
             ) {
                 isLoading = false
-                playbackError = "No se pudo reproducir este vídeo."
+                playbackError =
+                    "No se pudo reproducir este vídeo."
             }
         }
 
         player.addListener(listener)
+
+        player.setMediaItem(
+            MediaItem.fromUri(Uri.parse(mediaUrl))
+        )
+
+        player.prepare()
 
         onDispose {
             player.removeListener(listener)
@@ -288,7 +306,8 @@ private fun LiraPrivateVideoMessage(
         AndroidView(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 150.dp, max = 320.dp),
+                .aspectRatio(16f / 9f)
+                .heightIn(max = 320.dp),
             factory = { viewContext ->
                 PlayerView(viewContext).apply {
                     this.player = player
