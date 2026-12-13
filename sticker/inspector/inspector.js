@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
@@ -10,27 +11,18 @@ const HARD_LIMITS = Object.freeze({
   maxDurationSeconds: 300,
   maxWidth: 4096,
   maxHeight: 4096,
-  maxPixels: 16777216,
+  maxPixels: 16_777_216,
   maxFps: 60,
   maxStreams: 8,
-  probeTimeoutMs: 15000,
-  decodeTimeoutMs: 120000,
+  probeTimeoutMs: 15_000,
+  decodeTimeoutMs: 120_000,
   maxProbeOutputBytes: 4 * 1024 * 1024,
   maxStderrBytes: 64 * 1024,
   maxAllocationBytes: 256 * 1024 * 1024
 });
 
-const ISO_BMFF_FORMATS = new Set([
-  'mov',
-  'mp4',
-  '3gp',
-  '3g2'
-]);
-
-const EBML_FORMATS = new Set([
-  'matroska',
-  'webm'
-]);
+const ISO_BMFF_FORMATS = new Set(['mov', 'mp4', '3gp', '3g2']);
+const EBML_FORMATS = new Set(['matroska', 'webm']);
 
 class InspectorError extends Error {
   constructor(state, code, message) {
@@ -41,14 +33,12 @@ class InspectorError extends Error {
   }
 }
 
-function positiveLimit(value, fallback, hardMaximum) {
+function positiveLimit(value, fallback, maximum) {
   const number = Number(value);
 
-  if (!Number.isSafeInteger(number) || number <= 0) {
-    return fallback;
-  }
-
-  return Math.min(number, hardMaximum);
+  return Number.isSafeInteger(number) && number > 0
+    ? Math.min(number, maximum)
+    : fallback;
 }
 
 function getLimits(overrides = {}) {
@@ -165,7 +155,13 @@ async function detectContainer(filePath) {
 
   try {
     const buffer = Buffer.alloc(16);
-    const result = await handle.read(buffer, 0, buffer.length, 0);
+    const result = await handle.read(
+      buffer,
+      0,
+      buffer.length,
+      0
+    );
+
     const header = buffer.subarray(0, result.bytesRead);
 
     if (
@@ -177,10 +173,10 @@ async function detectContainer(filePath) {
 
     if (
       header.length >= 4 &&
-      header[0] === 0x1A &&
+      header[0] === 0x1a &&
       header[1] === 0x45 &&
-      header[2] === 0xDF &&
-      header[3] === 0xA3
+      header[2] === 0xdf &&
+      header[3] === 0xa3
     ) {
       return 'ebml';
     }
@@ -195,21 +191,21 @@ async function detectContainer(filePath) {
   }
 }
 
-async function calculateSha256(filePath) {
+function calculateSha256(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
-    const input = fs.createReadStream(filePath);
+    const input = createReadStream(filePath);
 
     input.on('data', chunk => hash.update(chunk));
-    input.on('error', reject);
-    input.on('end', () => resolve(hash.digest('hex')));
+    input.once('error', reject);
+    input.once('end', () => resolve(hash.digest('hex')));
   });
 }
 
 function runBinary(binary, args, options = {}) {
-  const timeoutMs = options.timeoutMs || 15000;
-  const maxOutputBytes = options.maxOutputBytes || 1024 * 1024;
-  const maxStderrBytes = options.maxStderrBytes ||
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const maxOutputBytes = options.maxOutputBytes ?? 1024 * 1024;
+  const maxStderrBytes = options.maxStderrBytes ??
     HARD_LIMITS.maxStderrBytes;
 
   return new Promise((resolve, reject) => {
@@ -218,31 +214,45 @@ function runBinary(binary, args, options = {}) {
     let timedOut = false;
     let overflow = false;
     let settled = false;
+    let timer;
+    let child;
 
-    const child = spawn(binary, args, {
-      shell: false,
-      windowsHide: true,
-      cwd: options.cwd,
-      env: {
-        PATH: process.env.PATH || '/usr/bin:/bin',
-        LANG: 'C',
-        LC_ALL: 'C'
-      },
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGKILL');
-    }, timeoutMs);
-
-    function fail(error) {
+    const finishError = error => {
       if (settled) return;
 
       settled = true;
-      clearTimeout(timer);
+
+      if (timer) clearTimeout(timer);
+
       reject(error);
+    };
+
+    try {
+      child = spawn(binary, args, {
+        shell: false,
+        windowsHide: true,
+        cwd: options.cwd,
+        env: {
+          PATH: process.env.PATH || '/usr/bin:/bin',
+          LANG: 'C',
+          LC_ALL: 'C'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    } catch (error) {
+      finishError(new InspectorError(
+        'failed',
+        'PROCESS_START_FAILED',
+        `No se pudo iniciar el proceso: ${error.message}`
+      ));
+
+      return;
     }
+
+    timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
 
     child.stdout.on('data', chunk => {
       if (stdout.length + chunk.length > maxOutputBytes) {
@@ -265,46 +275,44 @@ function runBinary(binary, args, options = {}) {
       }
     });
 
-    child.on('error', error => {
-      fail(new InspectorError(
+    child.once('error', error => {
+      finishError(new InspectorError(
         'failed',
         'PROCESS_START_FAILED',
-        `No se pudo iniciar ${binary}: ${error.message}`
+        `No se pudo iniciar el proceso: ${error.message}`
       ));
     });
 
-    child.on('close', code => {
+    child.once('close', code => {
       if (settled) return;
 
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
 
       if (timedOut) {
-        fail(new InspectorError(
+        return finishError(new InspectorError(
           'timeout',
           'PROCESS_TIMEOUT',
           'El procesamiento superó el tiempo permitido.'
         ));
-        return;
       }
 
       if (overflow) {
-        fail(new InspectorError(
+        return finishError(new InspectorError(
           'failed',
           'OUTPUT_LIMIT',
           'El proceso superó el límite de salida permitido.'
         ));
-        return;
       }
 
       if (code !== 0) {
         const diagnostic = stderr.toString('utf8').trim();
 
-        fail(new InspectorError(
+        return finishError(new InspectorError(
           'corrupted',
           'DECODE_FAILED',
-          diagnostic || 'El archivo no pudo procesarse completamente.'
+          diagnostic ||
+            'El archivo no pudo procesarse completamente.'
         ));
-        return;
       }
 
       settled = true;
@@ -330,7 +338,7 @@ function parseFrameRate(value) {
   if (
     !Number.isFinite(numerator) ||
     !Number.isFinite(denominator) ||
-    denominator === 0
+    denominator <= 0
   ) {
     return 0;
   }
@@ -338,29 +346,25 @@ function parseFrameRate(value) {
   return numerator / denominator;
 }
 
-function getAllowedFormats(container, formatName) {
-  const detected = new Set(
+function isAllowedFormat(container, formatName) {
+  const names = new Set(
     String(formatName || '')
       .split(',')
       .map(value => value.trim().toLowerCase())
   );
 
-  if (container === 'iso-bmff') {
-    return [...detected].some(value =>
-      ISO_BMFF_FORMATS.has(value)
-    );
-  }
+  const allowed = container === 'iso-bmff'
+    ? ISO_BMFF_FORMATS
+    : container === 'ebml'
+      ? EBML_FORMATS
+      : new Set();
 
-  if (container === 'ebml') {
-    return [...detected].some(value =>
-      EBML_FORMATS.has(value)
-    );
-  }
-
-  return false;
+  return [...names].some(name => allowed.has(name));
       }
 async function readMetadata(filePath, options, limits) {
-  const binary = options.ffprobePath || process.env.FFPROBE_PATH || 'ffprobe';
+  const binary = options.ffprobePath ||
+    process.env.FFPROBE_PATH ||
+    'ffprobe';
 
   const result = await runBinary(binary, [
     '-v', 'error',
@@ -388,11 +392,7 @@ async function readMetadata(filePath, options, limits) {
     );
   }
 
-  if (
-    !metadata ||
-    !metadata.format ||
-    !Array.isArray(metadata.streams)
-  ) {
+  if (!metadata?.format || !Array.isArray(metadata.streams)) {
     throw new InspectorError(
       'corrupted',
       'INCOMPLETE_METADATA',
@@ -414,7 +414,7 @@ function validateMetadata(metadata, container, limits) {
     );
   }
 
-  if (!getAllowedFormats(container, metadata.format.format_name)) {
+  if (!isAllowedFormat(container, metadata.format.format_name)) {
     throw new InspectorError(
       'unsupported',
       'UNSUPPORTED_FORMAT',
@@ -438,12 +438,12 @@ function validateMetadata(metadata, container, limits) {
     );
   }
 
-  const durationValues = [
+  const durationCandidates = [
     Number(metadata.format.duration),
     ...streams.map(stream => Number(stream.duration))
   ].filter(value => Number.isFinite(value) && value > 0);
 
-  if (durationValues.length === 0) {
+  if (durationCandidates.length === 0) {
     throw new InspectorError(
       'corrupted',
       'DURATION_UNAVAILABLE',
@@ -451,7 +451,7 @@ function validateMetadata(metadata, container, limits) {
     );
   }
 
-  const duration = Math.max(...durationValues);
+  const duration = Math.max(...durationCandidates);
 
   if (duration > limits.maxDurationSeconds) {
     throw new InspectorError(
@@ -490,9 +490,10 @@ function validateMetadata(metadata, container, limits) {
       );
     }
 
-    const averageFps = parseFrameRate(stream.avg_frame_rate);
-    const realFps = parseFrameRate(stream.r_frame_rate);
-    const fps = Math.max(averageFps, realFps);
+    const fps = Math.max(
+      parseFrameRate(stream.avg_frame_rate),
+      parseFrameRate(stream.r_frame_rate)
+    );
 
     if (fps > limits.maxFps) {
       throw new InspectorError(
@@ -529,7 +530,9 @@ function validateMetadata(metadata, container, limits) {
 }
 
 async function decodeEntireFile(filePath, options, limits) {
-  const binary = options.ffmpegPath || process.env.FFMPEG_PATH || 'ffmpeg';
+  const binary = options.ffmpegPath ||
+    process.env.FFMPEG_PATH ||
+    'ffmpeg';
 
   await runBinary(binary, [
     '-nostdin',
@@ -560,28 +563,29 @@ function createReport(jobId, state, details = {}) {
     state,
     inspectedAt: new Date().toISOString(),
     sha256: details.sha256 || null,
-    fileSizeBytes: details.fileSizeBytes || null,
+    fileSizeBytes: details.fileSizeBytes ?? null,
     metadata: details.metadata || null,
+
     validation: {
       signatureVerified: details.signatureVerified === true,
       metadataVerified: details.metadataVerified === true,
       decodingVerified: details.decodingVerified === true,
       integrityVerified: details.integrityVerified === true
     },
+
     error: details.error || null
   };
 }
 
 async function inspectMediaFile(filePath, options = {}) {
   const jobId = options.jobId || null;
-  const startedAt = Date.now();
 
-  let fileInfo;
-  let originalHash;
-  let metadataDetails;
+  let fileInfo = null;
+  let originalHash = null;
+  let metadataDetails = null;
 
   try {
-    const limits = getLimits(options.limits);
+    const limits = getLimits(options.limits || {});
 
     const inputRoot = options.inputRoot ||
       process.env.STICKER_INSPECTOR_INPUT_DIR;
@@ -655,8 +659,7 @@ async function inspectMediaFile(filePath, options = {}) {
       signatureVerified: true,
       metadataVerified: true,
       decodingVerified: true,
-      integrityVerified: true,
-      elapsedMs: Date.now() - startedAt
+      integrityVerified: true
     });
 
   } catch (error) {
@@ -666,11 +669,13 @@ async function inspectMediaFile(filePath, options = {}) {
 
     return createReport(jobId, state, {
       sha256: originalHash,
-      fileSizeBytes: fileInfo?.stat?.size || null,
-      metadata: metadataDetails || null,
+      fileSizeBytes: fileInfo?.stat?.size ?? null,
+      metadata: metadataDetails,
+
       error: {
         code: error.code || 'INTERNAL_ERROR',
-        message: error.message || 'Error interno del inspector.'
+        message: error.message ||
+          'Error interno del inspector.'
       }
     });
   }
