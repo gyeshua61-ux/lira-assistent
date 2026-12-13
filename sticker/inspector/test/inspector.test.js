@@ -1,4 +1,3 @@
-
 'use strict';
 
 const test = require('node:test');
@@ -198,7 +197,28 @@ test('9. rechaza una duración superior al límite configurado', async t => {
     ...h.options,
     limits: { maxDurationSeconds: 1 }
   });
-
-  assert.equal(report.state, 'invalid');
+    assert.equal(report.state, 'invalid');
   assert.equal(report.error.code, 'DURATION_LIMIT');
+});
+
+test('10. extrae hasta cuatro fotogramas por segundo en una pista de vídeo', async t => {
+  const h = await createHarness(t);
+  const input = await createSilentVideo(h, 'four-fps.mp4', 3);
+  const report = await inspectMediaFile(input, h.options);
+
+  assert.equal(report.state, 'valid', JSON.stringify(report.error));
+  assert.equal(report.artifacts.frames.length, 1);
+  assert.equal(report.artifacts.frames[0].files.length, 12);
+});
+
+test('11. limita el presupuesto de fotogramas por trabajo', async t => {
+  const h = await createHarness(t);
+  const input = await createSilentVideo(h, 'budget.mp4', 3);
+  const report = await inspectMediaFile(input, {
+    ...h.options,
+    limits: { maxFrames: 5 }
+  });
+
+  assert.equal(report.state, 'valid', JSON.stringify(report.error));
+  assert.equal(report.artifacts.frames[0].files.length, 5);
 });
