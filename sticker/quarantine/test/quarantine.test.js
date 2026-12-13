@@ -145,6 +145,27 @@ test('init crea los directorios privados requeridos', async t => {
   }
 });
 
+test('init rechaza un directorio raíz existente con permisos amplios sin modificarlos', async t => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'lira-quarantine-permissions-'));
+  t.after(async () => {
+    await fs.rm(base, { recursive: true, force: true });
+  });
+
+  const rootDir = path.join(base, 'quarantine');
+  await fs.mkdir(rootDir);
+  await fs.chmod(rootDir, 0o755);
+
+  const quarantine = createQuarantine({ rootDir });
+
+  await assert.rejects(
+    quarantine.init(),
+    error => error.code === 'UNSAFE_DIRECTORY_PERMISSIONS'
+  );
+
+  const mode = (await fs.stat(rootDir)).mode & 0o777;
+  assert.equal(mode, 0o755);
+});
+
 test('init puede ejecutarse más de una vez', async t => {
   const h = await harness(t);
 
@@ -166,7 +187,6 @@ test('receiveFile guarda el archivo y calcula SHA-256', async t => {
   assert.match(job.sha256, /^[a-f0-9]{64}$/);
   assert.equal(stored.toString(), content);
 });
-
 test('receiveFile no devuelve ownerId en el registro público', async t => {
   const h = await harness(t);
   const job = await receive(h);
@@ -316,6 +336,20 @@ test('runInspection falla de forma cerrada ante una excepción', async t => {
   assert.equal(result.error.code, 'INSPECTOR_EXCEPTION');
 });
 
+test('runInspection no cambia permisos amplios del directorio de salida', async t => {
+  const h = await harness(t);
+  const job = await receive(h);
+
+  await fs.mkdir(h.outputRoot);
+  await fs.chmod(h.outputRoot, 0o755);
+
+  const result = await inspectJob(h, job);
+
+  assert.equal(result.state, STATES.FAILED);
+  assert.equal(result.error.code, 'UNSAFE_DIRECTORY_PERMISSIONS');
+  assert.equal((await fs.stat(h.outputRoot)).mode & 0o777, 0o755);
+});
+
 test('runInspection falla si falta el directorio de salida', async t => {
   const h = await harness(t);
   const job = await receive(h);
@@ -327,7 +361,6 @@ test('runInspection falla si falta el directorio de salida', async t => {
   assert.equal(result.state, STATES.FAILED);
   assert.equal(result.error.code, 'INSPECTOR_OUTPUT_CONFIG_REQUIRED');
 });
-
 test('runInspection rechaza informes sin extracción de audio verificada', async t => {
   const h = await harness(t);
   const job = await receive(h);
@@ -365,6 +398,28 @@ test('beginModeration solo acepta trabajos INSPECTED', async t => {
     h.quarantine.beginModeration(job.id),
     error => error.code === 'INVALID_MODERATION_STATE'
   );
+});
+
+test('beginModeration falla si un artefacto de inspección fue modificado', async t => {
+  const h = await harness(t);
+  const job = await receive(h);
+  let artifactPath;
+
+  const inspected = await inspectJob(h, job, async (file, options) => {
+    const report = await validInspection(file, options);
+    artifactPath = path.join(report.artifacts.directory, 'frame-0001.jpg');
+    await fs.writeFile(artifactPath, 'fotograma original');
+    return report;
+  });
+
+  assert.equal(inspected.state, STATES.INSPECTED);
+
+  await fs.writeFile(artifactPath, 'fotograma sustituido');
+
+  const result = await h.quarantine.beginModeration(job.id);
+
+  assert.equal(result.state, STATES.FAILED);
+  assert.equal(result.error.code, 'INSPECTION_ARTIFACT_CHANGED');
 });
 
 test('beginModeration inicia la moderación tras verificar integridad', async t => {
@@ -499,7 +554,6 @@ test('releaseApproved exige un destino absoluto', async t => {
     error => error.code === 'INVALID_DESTINATION'
   );
 });
-
 test('releaseApproved publica el archivo conservando su SHA-256', async t => {
   const h = await harness(t);
   const content = 'archivo aprobado para publicación';
@@ -632,6 +686,41 @@ test('purgeExpired elimina trabajos vencidos y conserva tombstones', async t => 
   );
 
   assert.equal(record.state, STATES.DELETED);
+});
+
+test('purgeExpired recupera un trabajo DELETING tras una interrupción', async t => {
+  const h = await harness(t);
+  const job = await receive(h);
+  let artifactsDirectory;
+
+  const inspected = await inspectJob(h, job, async (file, options) => {
+    const report = await validInspection(file, options);
+    artifactsDirectory = report.artifacts.directory;
+    await fs.writeFile(path.join(artifactsDirectory, 'frame-0001.jpg'), 'fotograma');
+    return report;
+  });
+
+  assert.equal(inspected.state, STATES.INSPECTED);
+
+  const recordPath = path.join(h.rootDir, 'records', job.id + '.json');
+  const record = JSON.parse(await fs.readFile(recordPath, 'utf8'));
+  record.state = STATES.DELETING;
+  record.history.push({
+    state: STATES.DELETING,
+    at: new Date().toISOString()
+  });
+  await fs.writeFile(recordPath, JSON.stringify(record, null, 2) + '\n');
+
+  // Simula un proceso interrumpido después de borrar el original.
+  await fs.rm(path.join(h.rootDir, 'incoming', job.id + '.media'), { force: true });
+
+  const results = await h.quarantine.purgeExpired();
+    assert.equal(results.length, 1);
+  assert.equal(results[0].state, STATES.DELETED);
+  await assert.rejects(fs.stat(artifactsDirectory), error => error.code === 'ENOENT');
+
+  const tombstone = await h.quarantine.getJob(job.id, 'user-test-001');
+  assert.equal(tombstone.state, STATES.DELETED);
 });
 
 test('purgeExpired no elimina trabajos cuya retención sigue vigente', async t => {
