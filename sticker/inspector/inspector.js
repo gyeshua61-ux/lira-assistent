@@ -53,97 +53,211 @@ function getLimits(overrides = {}) {
     'maxFileBytes', 'maxDurationSeconds', 'maxWidth', 'maxHeight',
     'maxPixels', 'maxFps', 'maxStreams', 'probeTimeoutMs',
     'decodeTimeoutMs', 'extractionTimeoutMs', 'maxFrames',
-    'framesPerSecond', 'maxFrameBytes', 'maxAudioSegments', 'audioSegmentSeconds'
+    'framesPerSecond', 'maxFrameBytes', 'maxAudioSegments',
+    'audioSegmentSeconds'
   ];
+
   const limits = {};
+
   for (const key of keys) {
     limits[key] = positiveLimit(
-      overrides[key], HARD_LIMITS[key], HARD_LIMITS[key]
+      overrides[key],
+      HARD_LIMITS[key],
+      HARD_LIMITS[key]
     );
   }
+
   return limits;
 }
 
 function isInsideDirectory(root, target) {
   const relative = path.relative(root, target);
+
   return relative === '' ||
-    (!relative.startsWith(`..${path.sep}`) && relative !== '..' &&
+    (!relative.startsWith(`..${path.sep}`) &&
+      relative !== '..' &&
       !path.isAbsolute(relative));
 }
 
 async function resolveInputFile(filePath, inputRoot, maxFileBytes) {
-  if (typeof filePath !== 'string' || typeof inputRoot !== 'string' ||
-      !path.isAbsolute(filePath) || !path.isAbsolute(inputRoot)) {
-    throw new InspectorError('invalid', 'INVALID_PATH', 'La ruta del archivo no es válida.');
+  if (
+    typeof filePath !== 'string' ||
+    typeof inputRoot !== 'string' ||
+    !path.isAbsolute(filePath) ||
+    !path.isAbsolute(inputRoot)
+  ) {
+    throw new InspectorError(
+      'invalid',
+      'INVALID_PATH',
+      'La ruta del archivo no es válida.'
+    );
   }
+
   const rootReal = await fs.realpath(inputRoot);
   const candidate = path.resolve(filePath);
+
   if (!isInsideDirectory(rootReal, candidate)) {
-    throw new InspectorError('invalid', 'PATH_OUTSIDE_ROOT', 'El archivo está fuera del directorio autorizado.');
+    throw new InspectorError(
+      'invalid',
+      'PATH_OUTSIDE_ROOT',
+      'El archivo está fuera del directorio autorizado.'
+    );
   }
+
   const lst = await fs.lstat(candidate);
+
   if (lst.isSymbolicLink() || !lst.isFile()) {
-    throw new InspectorError('invalid', 'UNSAFE_FILE', 'El elemento recibido no es un archivo regular.');
+    throw new InspectorError(
+      'invalid',
+      'UNSAFE_FILE',
+      'El elemento recibido no es un archivo regular.'
+    );
   }
+
   const real = await fs.realpath(candidate);
+
   if (!isInsideDirectory(rootReal, real)) {
-    throw new InspectorError('invalid', 'PATH_OUTSIDE_ROOT', 'El archivo está fuera del directorio autorizado.');
+    throw new InspectorError(
+      'invalid',
+      'PATH_OUTSIDE_ROOT',
+      'El archivo está fuera del directorio autorizado.'
+    );
   }
+
   const stat = await fs.stat(real);
+
   if (!stat.isFile() || stat.size <= 0) {
-    throw new InspectorError('invalid', 'EMPTY_FILE', 'El archivo está vacío o no es válido.');
+    throw new InspectorError(
+      'invalid',
+      'EMPTY_FILE',
+      'El archivo está vacío o no es válido.'
+    );
   }
+
   if (stat.size > maxFileBytes) {
-    throw new InspectorError('invalid', 'FILE_SIZE_LIMIT', 'El archivo supera el tamaño máximo permitido.');
+    throw new InspectorError(
+      'invalid',
+      'FILE_SIZE_LIMIT',
+      'El archivo supera el tamaño máximo permitido.'
+    );
   }
-  return { path: real, root: rootReal, stat };
+
+  return {
+    path: real,
+    root: rootReal,
+    stat
+  };
 }
 
-async function copyStableSnapshot(sourcePath, destinationPath, initialStat) {
+async function copyStableSnapshot(
+  sourcePath,
+  destinationPath,
+  initialStat
+) {
   let sourceHandle;
   let destinationHandle;
+
   try {
     const noFollow = fsNative.constants.O_NOFOLLOW || 0;
-    sourceHandle = await fs.open(sourcePath, fsNative.constants.O_RDONLY | noFollow);
+
+    sourceHandle = await fs.open(
+      sourcePath,
+      fsNative.constants.O_RDONLY | noFollow
+    );
+
     const before = await sourceHandle.stat();
-    if (!before.isFile() || before.size !== initialStat.size ||
-        before.ino !== initialStat.ino || before.dev !== initialStat.dev) {
-      throw new InspectorError('invalid', 'INPUT_CHANGED', 'El archivo cambió antes de crear la copia privada.');
+
+    if (
+      !before.isFile() ||
+      before.size !== initialStat.size ||
+      before.ino !== initialStat.ino ||
+      before.dev !== initialStat.dev
+    ) {
+      throw new InspectorError(
+        'invalid',
+        'INPUT_CHANGED',
+        'El archivo cambió antes de crear la copia privada.'
+      );
     }
-    destinationHandle = await fs.open(destinationPath, 'wx', 0o600);
+
+    destinationHandle = await fs.open(
+      destinationPath,
+      'wx',
+      0o600
+    );
+
     const buffer = Buffer.allocUnsafe(1024 * 1024);
     const snapshotHash = crypto.createHash('sha256');
     let position = 0;
+
     while (position < before.size) {
       const { bytesRead } = await sourceHandle.read(
-        buffer, 0, Math.min(buffer.length, before.size - position), position
+        buffer,
+        0,
+        Math.min(buffer.length, before.size - position),
+        position
       );
+
       if (bytesRead <= 0) {
-        throw new InspectorError('corrupted', 'SNAPSHOT_TRUNCATED', 'El archivo terminó inesperadamente durante la copia.');
+        throw new InspectorError(
+          'corrupted',
+          'SNAPSHOT_TRUNCATED',
+          'El archivo terminó inesperadamente durante la copia.'
+        );
       }
+
       snapshotHash.update(buffer.subarray(0, bytesRead));
+
       let written = 0;
+
       while (written < bytesRead) {
         const result = await destinationHandle.write(
-          buffer, written, bytesRead - written, position + written
+          buffer,
+          written,
+          bytesRead - written,
+          position + written
         );
+
         if (result.bytesWritten <= 0) {
-          throw new InspectorError('failed', 'SNAPSHOT_WRITE_FAILED', 'No se pudo completar la copia privada.');
+          throw new InspectorError(
+            'failed',
+            'SNAPSHOT_WRITE_FAILED',
+            'No se pudo completar la copia privada.'
+          );
         }
+
         written += result.bytesWritten;
       }
+
       position += bytesRead;
     }
+
     await destinationHandle.sync();
+
     const after = await sourceHandle.stat();
-    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs ||
-        after.ino !== before.ino) {
-      throw new InspectorError('invalid', 'INPUT_CHANGED', 'El archivo original cambió durante la copia privada.');
+
+    if (
+      after.size !== before.size ||
+      after.mtimeMs !== before.mtimeMs ||
+      after.ino !== before.ino
+    ) {
+      throw new InspectorError(
+        'invalid',
+        'INPUT_CHANGED',
+        'El archivo original cambió durante la copia privada.'
+      );
     }
+
     const copied = await destinationHandle.stat();
+
     if (copied.size !== before.size) {
-      throw new InspectorError('corrupted', 'SNAPSHOT_SIZE_MISMATCH', 'La copia privada no coincide con el tamaño original.');
+      throw new InspectorError(
+        'corrupted',
+        'SNAPSHOT_SIZE_MISMATCH',
+        'La copia privada no coincide con el tamaño original.'
+      );
     }
+
     return {
       size: copied.size,
       mtimeMs: copied.mtimeMs,
@@ -157,18 +271,40 @@ async function copyStableSnapshot(sourcePath, destinationPath, initialStat) {
 
 async function detectContainer(filePath) {
   const handle = await fs.open(filePath, 'r');
+
   try {
     const buffer = Buffer.alloc(16);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const { bytesRead } = await handle.read(
+      buffer,
+      0,
+      buffer.length,
+      0
+    );
+
     const header = buffer.subarray(0, bytesRead);
-    if (header.length >= 8 && header.toString('ascii', 4, 8) === 'ftyp') {
+
+    if (
+      header.length >= 8 &&
+      header.toString('ascii', 4, 8) === 'ftyp'
+    ) {
       return 'iso-bmff';
     }
-    if (header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 &&
-        header[2] === 0xdf && header[3] === 0xa3) {
+
+    if (
+      header.length >= 4 &&
+      header[0] === 0x1a &&
+      header[1] === 0x45 &&
+      header[2] === 0xdf &&
+      header[3] === 0xa3
+    ) {
       return 'ebml';
     }
-    throw new InspectorError('unsupported', 'UNKNOWN_CONTAINER', 'El formato multimedia no está admitido.');
+
+    throw new InspectorError(
+      'unsupported',
+      'UNKNOWN_CONTAINER',
+      'El formato multimedia no está admitido.'
+    );
   } finally {
     await handle.close();
   }
@@ -176,6 +312,7 @@ async function detectContainer(filePath) {
 
 async function calculateSha256(filePath) {
   const hash = crypto.createHash('sha256');
+
   await pipeline(
     fsNative.createReadStream(filePath),
     new (require('node:stream').Writable)({
@@ -185,9 +322,9 @@ async function calculateSha256(filePath) {
       }
     })
   );
+
   return hash.digest('hex');
 }
-
 function runBinary(binary, args, options = {}) {
   const timeoutMs = options.timeoutMs ?? 15_000;
   const maxOutputBytes = options.maxOutputBytes ?? 1024 * 1024;
@@ -198,12 +335,13 @@ function runBinary(binary, args, options = {}) {
     let stderr = Buffer.alloc(0);
     let timedOut = false;
     let overflow = false;
-        let settled = false;
-        let timer;
+    let settled = false;
+    let timer;
     let child;
 
     const killTree = () => {
       if (!child?.pid) return;
+
       try {
         if (process.platform !== 'win32') {
           process.kill(-child.pid, 'SIGKILL');
@@ -211,7 +349,9 @@ function runBinary(binary, args, options = {}) {
           child.kill('SIGKILL');
         }
       } catch {
-        try { child.kill('SIGKILL'); } catch {}
+        try {
+          child.kill('SIGKILL');
+        } catch {}
       }
     };
 
@@ -237,7 +377,8 @@ function runBinary(binary, args, options = {}) {
       });
     } catch (error) {
       fail(new InspectorError(
-        'failed', 'PROCESS_START_FAILED',
+        'failed',
+        'PROCESS_START_FAILED',
         `No se pudo iniciar el proceso: ${error.message}`
       ));
       return;
@@ -261,37 +402,48 @@ function runBinary(binary, args, options = {}) {
     child.stderr.on('data', chunk => {
       const remaining = maxStderrBytes - stderr.length;
       if (remaining > 0) {
-        stderr = Buffer.concat([stderr, chunk.subarray(0, remaining)]);
+        stderr = Buffer.concat([
+          stderr,
+          chunk.subarray(0, remaining)
+        ]);
       }
     });
 
     child.once('error', error => fail(new InspectorError(
-      'failed', 'PROCESS_START_FAILED',
+      'failed',
+      'PROCESS_START_FAILED',
       `No se pudo iniciar el proceso: ${error.message}`
     )));
 
     child.once('close', code => {
       if (settled) return;
       if (timer) clearTimeout(timer);
+
       if (timedOut) {
         return fail(new InspectorError(
-          'timeout', 'PROCESS_TIMEOUT',
+          'timeout',
+          'PROCESS_TIMEOUT',
           'El procesamiento superó el tiempo permitido.'
         ));
       }
+
       if (overflow) {
         return fail(new InspectorError(
-          'failed', 'OUTPUT_LIMIT',
+          'failed',
+          'OUTPUT_LIMIT',
           'El proceso superó el límite de salida permitido.'
         ));
       }
+
       if (code !== 0) {
         const diagnostic = stderr.toString('utf8').trim().slice(0, 2000);
         return fail(new InspectorError(
-          'corrupted', 'DECODE_FAILED',
+          'corrupted',
+          'DECODE_FAILED',
           diagnostic || 'El archivo no pudo procesarse completamente.'
         ));
       }
+
       settled = true;
       resolve({
         stdout: stdout.toString('utf8'),
@@ -303,29 +455,50 @@ function runBinary(binary, args, options = {}) {
 
 function parseFrameRate(value) {
   if (typeof value !== 'string') return 0;
+
   const [numerator, denominator, ...extra] = value.split('/').map(Number);
-  if (extra.length || !Number.isFinite(numerator) ||
-      !Number.isFinite(denominator) || denominator <= 0) return 0;
+
+  if (
+    extra.length ||
+    !Number.isFinite(numerator) ||
+    !Number.isFinite(denominator) ||
+    denominator <= 0
+  ) {
+    return 0;
+  }
+
   return numerator / denominator;
 }
 
 function isAllowedFormat(container, formatName) {
   const names = new Set(
-    String(formatName || '').split(',').map(v => v.trim().toLowerCase())
+    String(formatName || '')
+      .split(',')
+      .map(value => value.trim().toLowerCase())
   );
+
   const allowed = container === 'iso-bmff'
     ? ISO_BMFF_FORMATS
-    : container === 'ebml' ? EBML_FORMATS : new Set();
+    : container === 'ebml'
+      ? EBML_FORMATS
+      : new Set();
+
   return [...names].some(name => allowed.has(name));
 }
 
 async function readMetadata(filePath, options, limits) {
-  const binary = options.ffprobePath || process.env.FFPROBE_PATH || 'ffprobe';
+  const binary =
+    options.ffprobePath ||
+    process.env.FFPROBE_PATH ||
+    'ffprobe';
+
   const result = await runBinary(binary, [
     '-v', 'error',
     '-protocol_whitelist', 'file,pipe',
-    '-show_format', '-show_streams',
-    '-of', 'json', '-i', filePath
+    '-show_format',
+    '-show_streams',
+    '-of', 'json',
+    '-i', filePath
   ], {
     cwd: options.cwd,
     timeoutMs: limits.probeTimeoutMs,
@@ -333,73 +506,138 @@ async function readMetadata(filePath, options, limits) {
   });
 
   let metadata;
+
   try {
     metadata = JSON.parse(result.stdout);
   } catch {
-    throw new InspectorError('corrupted', 'INVALID_PROBE_RESULT', 'FFprobe devolvió metadatos inválidos.');
+    throw new InspectorError(
+      'corrupted',
+      'INVALID_PROBE_RESULT',
+      'FFprobe devolvió metadatos inválidos.'
+    );
   }
+
   if (!metadata?.format || !Array.isArray(metadata.streams)) {
-    throw new InspectorError('corrupted', 'INCOMPLETE_METADATA', 'No se pudieron obtener todos los metadatos.');
+    throw new InspectorError(
+      'corrupted',
+      'INCOMPLETE_METADATA',
+      'No se pudieron obtener todos los metadatos.'
+    );
   }
+
   return metadata;
 }
 
 function validateMetadata(metadata, container, limits) {
   const streams = metadata.streams;
+
   if (!streams.length || streams.length > limits.maxStreams) {
-    throw new InspectorError('invalid', 'STREAM_COUNT_LIMIT', 'La cantidad de pistas no está permitida.');
-  }
-  if (!isAllowedFormat(container, metadata.format.format_name)) {
-    throw new InspectorError('unsupported', 'UNSUPPORTED_FORMAT', 'El contenedor detectado no está admitido.');
-  }
-  if (streams.some(s =>
-    !['video', 'audio'].includes(s.codec_type) ||
-    !Number.isSafeInteger(Number(s.index)) || Number(s.index) < 0
-  )) {
-    throw new InspectorError('unsupported', 'UNSUPPORTED_STREAM', 'El archivo contiene una pista multimedia no admitida.');
+    throw new InspectorError(
+      'invalid',
+      'STREAM_COUNT_LIMIT',
+      'La cantidad de pistas no está permitida.'
+    );
   }
 
-  const video = streams.filter(s => s.codec_type === 'video');
-  const audio = streams.filter(s => s.codec_type === 'audio');
+  if (!isAllowedFormat(container, metadata.format.format_name)) {
+    throw new InspectorError(
+      'unsupported',
+      'UNSUPPORTED_FORMAT',
+      'El contenedor detectado no está admitido.'
+    );
+  }
+
+  if (streams.some(stream =>
+    !['video', 'audio'].includes(stream.codec_type) ||
+    !Number.isSafeInteger(Number(stream.index)) ||
+    Number(stream.index) < 0
+  )) {
+    throw new InspectorError(
+      'unsupported',
+      'UNSUPPORTED_STREAM',
+      'El archivo contiene una pista multimedia no admitida.'
+    );
+  }
+
+  const video = streams.filter(stream => stream.codec_type === 'video');
+  const audio = streams.filter(stream => stream.codec_type === 'audio');
+
   if (!video.length) {
-    throw new InspectorError('invalid', 'VIDEO_TRACK_MISSING', 'El archivo no contiene una pista de vídeo.');
+    throw new InspectorError(
+      'invalid',
+      'VIDEO_TRACK_MISSING',
+      'El archivo no contiene una pista de vídeo.'
+    );
   }
 
   const durations = [
     Number(metadata.format.duration),
-    ...streams.map(s => Number(s.duration))
-  ].filter(n => Number.isFinite(n) && n > 0);
+    ...streams.map(stream => Number(stream.duration))
+  ].filter(value => Number.isFinite(value) && value > 0);
 
   if (!durations.length) {
-    throw new InspectorError('corrupted', 'DURATION_UNAVAILABLE', 'No se pudo determinar la duración real.');
+    throw new InspectorError(
+      'corrupted',
+      'DURATION_UNAVAILABLE',
+      'No se pudo determinar la duración real.'
+    );
   }
 
   const duration = Math.max(...durations);
+
   if (duration > limits.maxDurationSeconds) {
-    throw new InspectorError('invalid', 'DURATION_LIMIT', 'El vídeo supera la duración máxima permitida.');
+    throw new InspectorError(
+      'invalid',
+      'DURATION_LIMIT',
+      'El vídeo supera la duración máxima permitida.'
+    );
   }
 
   const videoDetails = video.map(stream => {
     const width = Number(stream.width);
     const height = Number(stream.height);
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
-        width <= 0 || height <= 0) {
-      throw new InspectorError('corrupted', 'INVALID_VIDEO_DIMENSIONS', 'Una pista de vídeo tiene dimensiones inválidas.');
+
+    if (
+      !Number.isSafeInteger(width) ||
+      !Number.isSafeInteger(height) ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      throw new InspectorError(
+        'corrupted',
+        'INVALID_VIDEO_DIMENSIONS',
+        'Una pista de vídeo tiene dimensiones inválidas.'
+      );
     }
-    if (width > limits.maxWidth || height > limits.maxHeight ||
-        width * height > limits.maxPixels) {
-      throw new InspectorError('invalid', 'RESOLUTION_LIMIT', 'La resolución supera los límites permitidos.');
+
+    if (
+      width > limits.maxWidth ||
+      height > limits.maxHeight ||
+      width * height > limits.maxPixels
+    ) {
+      throw new InspectorError(
+        'invalid',
+        'RESOLUTION_LIMIT',
+        'La resolución supera los límites permitidos.'
+      );
     }
+
     const fps = Math.max(
       parseFrameRate(stream.avg_frame_rate),
       parseFrameRate(stream.r_frame_rate)
     );
+
     if (fps > limits.maxFps) {
-      throw new InspectorError('invalid', 'FRAME_RATE_LIMIT', 'La frecuencia de fotogramas supera el límite.');
+      throw new InspectorError(
+        'invalid',
+        'FRAME_RATE_LIMIT',
+        'La frecuencia de fotogramas supera el límite.'
+      );
     }
+
     return {
-            index: stream.index,
-            codec: stream.codec_name || null,
+      index: stream.index,
+      codec: stream.codec_name || null,
       width,
       height,
       fps: Number(fps.toFixed(3))
@@ -421,25 +659,36 @@ function validateMetadata(metadata, container, limits) {
     audioStreams: audioDetails,
     streamCount: streams.length
   };
-}
-
+    }
 async function decodeEntireFile(filePath, options, limits) {
-  const binary = options.ffmpegPath || process.env.FFMPEG_PATH || 'ffmpeg';
+  const binary =
+    options.ffmpegPath ||
+    process.env.FFMPEG_PATH ||
+    'ffmpeg';
+
   await runBinary(binary, [
     '-nostdin', '-hide_banner', '-v', 'error', '-xerror',
     '-protocol_whitelist', 'file,pipe',
     '-max_alloc', String(HARD_LIMITS.maxAllocationBytes),
-    '-threads', '2', '-i', filePath,
-    '-map', '0:v', '-map', '0:a?',
-    '-f', 'null', '-'
+    '-threads', '2',
+    '-i', filePath,
+    '-map', '0:v',
+    '-map', '0:a?',
+    '-f', 'null',
+    '-'
   ], {
     cwd: options.cwd,
     timeoutMs: limits.decodeTimeoutMs,
     maxOutputBytes: 1024
   });
-      }
+}
+
 async function listOutputFiles(
-  directory, prefix, extension, maximum, maxFileBytes
+  directory,
+  prefix,
+  extension,
+  maximum,
+  maxFileBytes
 ) {
   const names = (await fs.readdir(directory))
     .filter(name => name.startsWith(prefix) && name.endsWith(extension))
@@ -447,20 +696,27 @@ async function listOutputFiles(
 
   if (names.length > maximum) {
     throw new InspectorError(
-      'failed', 'EXTRACTION_COUNT_LIMIT',
+      'failed',
+      'EXTRACTION_COUNT_LIMIT',
       'La extracción superó el número máximo de archivos.'
     );
   }
 
   const files = [];
+
   for (const name of names) {
     const fullPath = path.join(directory, name);
     const stat = await fs.lstat(fullPath);
 
-    if (!stat.isFile() || stat.isSymbolicLink() ||
-        stat.size <= 0 || stat.size > maxFileBytes) {
+    if (
+      !stat.isFile() ||
+      stat.isSymbolicLink() ||
+      stat.size <= 0 ||
+      stat.size > maxFileBytes
+    ) {
       throw new InspectorError(
-        'failed', 'INVALID_EXTRACTION_OUTPUT',
+        'failed',
+        'INVALID_EXTRACTION_OUTPUT',
         'FFmpeg produjo un archivo de extracción inválido.'
       );
     }
@@ -472,6 +728,7 @@ async function listOutputFiles(
       sha256: await calculateSha256(fullPath)
     });
   }
+
   return files;
 }
 
@@ -479,7 +736,9 @@ async function enforceOutputSize(directory, maximumBytes) {
   let total = 0;
 
   async function walk(current) {
-    const entries = await fs.readdir(current, { withFileTypes: true });
+    const entries = await fs.readdir(current, {
+      withFileTypes: true
+    });
 
     for (const entry of entries) {
       const fullPath = path.join(current, entry.name);
@@ -487,7 +746,8 @@ async function enforceOutputSize(directory, maximumBytes) {
 
       if (stat.isSymbolicLink()) {
         throw new InspectorError(
-          'failed', 'UNSAFE_EXTRACTION_OUTPUT',
+          'failed',
+          'UNSAFE_EXTRACTION_OUTPUT',
           'Se detectó un enlace simbólico en los resultados extraídos.'
         );
       }
@@ -496,15 +756,18 @@ async function enforceOutputSize(directory, maximumBytes) {
         await walk(fullPath);
       } else if (stat.isFile()) {
         total += stat.size;
+
         if (total > maximumBytes) {
           throw new InspectorError(
-            'failed', 'EXTRACTED_SIZE_LIMIT',
+            'failed',
+            'EXTRACTED_SIZE_LIMIT',
             'Los archivos extraídos superan el tamaño permitido.'
           );
         }
       } else {
         throw new InspectorError(
-          'failed', 'UNSAFE_EXTRACTION_OUTPUT',
+          'failed',
+          'UNSAFE_EXTRACTION_OUTPUT',
           'Se detectó un elemento no permitido en los resultados extraídos.'
         );
       }
@@ -516,24 +779,34 @@ async function enforceOutputSize(directory, maximumBytes) {
 }
 
 async function extractFrames(
-  filePath, outputDirectory, options, limits, streamIndex, frameBudget,
+  filePath,
+  outputDirectory,
+  options,
+  limits,
+  streamIndex,
+  frameBudget,
   sourceFps
 ) {
-  const binary = options.ffmpegPath ||
-    process.env.FFMPEG_PATH || 'ffmpeg';
+  const binary =
+    options.ffmpegPath ||
+    process.env.FFMPEG_PATH ||
+    'ffmpeg';
 
   const streamDirectory = path.join(
-    outputDirectory, `video-stream-${streamIndex}`
+    outputDirectory,
+    `video-stream-${streamIndex}`
   );
+
   await fs.mkdir(streamDirectory, { mode: 0o700 });
 
   const pattern = path.join(streamDirectory, 'frame-%03d.jpg');
 
-  // Muestreo uniforme hasta 4 fps, sin inventar fotogramas en vídeos lentos.
-  // yuvj420p y strict unofficial permiten codificación JPEG/MJPEG.
+  // Muestreo uniforme hasta 4 fps, sin inventar fotogramas
+  // en vídeos lentos.
   const samplingFps = sourceFps > 0
     ? Math.min(limits.framesPerSecond, sourceFps)
     : limits.framesPerSecond;
+
   const frameFilter =
     `fps=${samplingFps},` +
     'scale=512:512:force_original_aspect_ratio=decrease,format=yuvj420p';
@@ -541,7 +814,8 @@ async function extractFrames(
   await runBinary(binary, [
     '-nostdin', '-hide_banner', '-v', 'error', '-xerror',
     '-protocol_whitelist', 'file,pipe',
-    '-threads', '2', '-i', filePath,
+    '-threads', '2',
+    '-i', filePath,
     '-map', `0:${streamIndex}`,
     '-vf', frameFilter,
     '-vsync', '0',
@@ -558,29 +832,44 @@ async function extractFrames(
   });
 
   const frames = await listOutputFiles(
-    streamDirectory, 'frame-', '.jpg',
-    frameBudget, limits.maxFrameBytes
+    streamDirectory,
+    'frame-',
+    '.jpg',
+    frameBudget,
+    limits.maxFrameBytes
   );
 
   if (!frames.length) {
     throw new InspectorError(
-      'failed', 'FRAME_EXTRACTION_EMPTY',
+      'failed',
+      'FRAME_EXTRACTION_EMPTY',
       `No se pudieron extraer fotogramas de la pista ${streamIndex}.`
     );
   }
 
-  return { streamIndex, files: frames };
+  return {
+    streamIndex,
+    files: frames
+  };
 }
 
 async function extractAudio(
-  filePath, outputDirectory, options, limits, streamIndex
+  filePath,
+  outputDirectory,
+  options,
+  limits,
+  streamIndex
 ) {
-  const binary = options.ffmpegPath ||
-    process.env.FFMPEG_PATH || 'ffmpeg';
+  const binary =
+    options.ffmpegPath ||
+    process.env.FFMPEG_PATH ||
+    'ffmpeg';
 
   const streamDirectory = path.join(
-    outputDirectory, `audio-stream-${streamIndex}`
+    outputDirectory,
+    `audio-stream-${streamIndex}`
   );
+
   await fs.mkdir(streamDirectory, { mode: 0o700 });
 
   const pattern = path.join(streamDirectory, 'audio-%03d.wav');
@@ -588,9 +877,12 @@ async function extractAudio(
   await runBinary(binary, [
     '-nostdin', '-hide_banner', '-v', 'error', '-xerror',
     '-protocol_whitelist', 'file,pipe',
-    '-threads', '2', '-i', filePath,
+    '-threads', '2',
+    '-i', filePath,
     '-map', `0:${streamIndex}`,
-    '-vn', '-ac', '1', '-ar', '16000',
+    '-vn',
+    '-ac', '1',
+    '-ar', '16000',
     '-c:a', 'pcm_s16le',
     '-f', 'segment',
     '-segment_time', String(limits.audioSegmentSeconds),
@@ -598,25 +890,31 @@ async function extractAudio(
     pattern
   ], {
     cwd: streamDirectory,
-        timeoutMs: limits.extractionTimeoutMs,
+    timeoutMs: limits.extractionTimeoutMs,
     maxOutputBytes: 1024
   });
 
   const files = await listOutputFiles(
-        streamDirectory, 'audio-', '.wav',
-    limits.maxAudioSegments, 1024 * 1024
+    streamDirectory,
+    'audio-',
+    '.wav',
+    limits.maxAudioSegments,
+    1024 * 1024
   );
 
   if (!files.length) {
     throw new InspectorError(
-      'failed', 'AUDIO_EXTRACTION_EMPTY',
+      'failed',
+      'AUDIO_EXTRACTION_EMPTY',
       `No se pudo extraer audio de la pista ${streamIndex}.`
     );
   }
 
-  return { streamIndex, files };
+  return {
+    streamIndex,
+    files
+  };
 }
-
 function createReport(jobId, state, details = {}) {
   return {
     inspector: 'LIRA_MEDIA_INSPECTOR',
@@ -657,13 +955,16 @@ async function inspectMediaFile(filePath, options = {}) {
 
     if (!inputRoot || !outputRoot) {
       throw new InspectorError(
-        'failed', 'DIRECTORY_CONFIG_MISSING',
+        'failed',
+        'DIRECTORY_CONFIG_MISSING',
         'No se configuraron los directorios privados de entrada y salida.'
       );
     }
 
     inputInfo = await resolveInputFile(
-      filePath, inputRoot, limits.maxFileBytes
+      filePath,
+      inputRoot,
+      limits.maxFileBytes
     );
 
     const outputRootReal = await fs.realpath(outputRoot);
@@ -673,15 +974,18 @@ async function inspectMediaFile(filePath, options = {}) {
       isInsideDirectory(outputRootReal, inputInfo.root)
     ) {
       throw new InspectorError(
-        'failed', 'DIRECTORIES_OVERLAP',
+        'failed',
+        'DIRECTORIES_OVERLAP',
         'Los directorios privados de entrada y salida deben estar separados.'
       );
     }
 
     const outputStat = await fs.stat(outputRootReal);
+
     if (!outputStat.isDirectory()) {
       throw new InspectorError(
-        'failed', 'OUTPUT_ROOT_INVALID',
+        'failed',
+        'OUTPUT_ROOT_INVALID',
         'El directorio privado de salida no es válido.'
       );
     }
@@ -689,71 +993,108 @@ async function inspectMediaFile(filePath, options = {}) {
     jobDirectory = await fs.mkdtemp(
       path.join(outputRootReal, 'lira-inspect-')
     );
+
     await fs.chmod(jobDirectory, 0o700);
 
     const snapshotPath = path.join(jobDirectory, 'source.media');
+
     const snapshotStat = await copyStableSnapshot(
-      inputInfo.path, snapshotPath, inputInfo.stat
+      inputInfo.path,
+      snapshotPath,
+      inputInfo.stat
     );
 
     originalHash = await calculateSha256(snapshotPath);
 
     if (originalHash !== snapshotStat.sha256) {
       throw new InspectorError(
-        'corrupted', 'SNAPSHOT_HASH_MISMATCH',
+        'corrupted',
+        'SNAPSHOT_HASH_MISMATCH',
         'La copia privada no superó la verificación SHA-256.'
       );
     }
 
     const container = await detectContainer(snapshotPath);
+
     const metadata = await readMetadata(
-      snapshotPath, { ...options, cwd: jobDirectory }, limits
+      snapshotPath,
+      { ...options, cwd: jobDirectory },
+      limits
     );
 
-    metadataDetails = validateMetadata(metadata, container, limits);
+    metadataDetails = validateMetadata(
+      metadata,
+      container,
+      limits
+    );
 
     await decodeEntireFile(
-      snapshotPath, { ...options, cwd: jobDirectory }, limits
+      snapshotPath,
+      { ...options, cwd: jobDirectory },
+      limits
     );
 
     const frames = [];
-    // El presupuesto de 1.200 fotogramas es global para el trabajo, no por pista.
-    // Si hay varias pistas de vídeo, se reparte para evitar multiplicar el coste.
+
+    // El presupuesto de 1.200 fotogramas es global para el trabajo,
+    // no por pista. Se reparte entre todas las pistas de vídeo.
     if (limits.maxFrames < metadataDetails.videoStreams.length) {
       throw new InspectorError(
-        'failed', 'FRAME_BUDGET_TOO_SMALL',
+        'failed',
+        'FRAME_BUDGET_TOO_SMALL',
         'El presupuesto de fotogramas no alcanza para inspeccionar todas las pistas de vídeo.'
       );
     }
+
     const baseFrameBudget = Math.floor(
       limits.maxFrames / metadataDetails.videoStreams.length
     );
+
     const extraFrameBudgets =
       limits.maxFrames % metadataDetails.videoStreams.length;
-    for (const [streamPosition, stream] of metadataDetails.videoStreams.entries()) {
+
+    for (
+      const [streamPosition, stream]
+      of metadataDetails.videoStreams.entries()
+    ) {
       const frameBudget = baseFrameBudget +
         (streamPosition < extraFrameBudgets ? 1 : 0);
+
       frames.push(await extractFrames(
-        snapshotPath, jobDirectory, options, limits, stream.index,
-        frameBudget, stream.fps
+        snapshotPath,
+        jobDirectory,
+        options,
+        limits,
+        stream.index,
+        frameBudget,
+        stream.fps
       ));
+
       await enforceOutputSize(
-        jobDirectory, HARD_LIMITS.maxExtractedBytes
+        jobDirectory,
+        HARD_LIMITS.maxExtractedBytes
       );
     }
+        const audio = [];
 
-    const audio = [];
     for (const stream of metadataDetails.audioStreams) {
       audio.push(await extractAudio(
-        snapshotPath, jobDirectory, options, limits, stream.index
+        snapshotPath,
+        jobDirectory,
+        options,
+        limits,
+        stream.index
       ));
+
       await enforceOutputSize(
-        jobDirectory, HARD_LIMITS.maxExtractedBytes
+        jobDirectory,
+        HARD_LIMITS.maxExtractedBytes
       );
     }
 
     const extractedBytes = await enforceOutputSize(
-      jobDirectory, HARD_LIMITS.maxExtractedBytes
+      jobDirectory,
+      HARD_LIMITS.maxExtractedBytes
     );
 
     const snapshotFinal = await fs.stat(snapshotPath);
@@ -765,7 +1106,8 @@ async function inspectMediaFile(filePath, options = {}) {
       snapshotHash !== originalHash
     ) {
       throw new InspectorError(
-        'corrupted', 'SNAPSHOT_CHANGED',
+        'corrupted',
+        'SNAPSHOT_CHANGED',
         'La copia privada cambió durante la inspección.'
       );
     }
@@ -798,7 +1140,7 @@ async function inspectMediaFile(filePath, options = {}) {
   } catch (error) {
     const state = error instanceof InspectorError
       ? error.state
-            : 'failed';
+      : 'failed';
 
     return createReport(jobId, state, {
       sha256: originalHash,
@@ -818,6 +1160,7 @@ async function inspectMediaFile(filePath, options = {}) {
     }
   }
 }
+
 module.exports = {
   inspectMediaFile,
   InspectorError,
