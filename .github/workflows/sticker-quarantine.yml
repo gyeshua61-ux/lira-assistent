@@ -1,14 +1,19 @@
+
 name: Sticker Quarantine CI
 
 on:
   push:
     paths:
       - "sticker/quarantine/**"
+      - "sticker/inspector/**"
       - ".github/workflows/sticker-quarantine.yml"
+      - ".github/workflows/sticker-inspector.yml"
   pull_request:
     paths:
       - "sticker/quarantine/**"
+      - "sticker/inspector/**"
       - ".github/workflows/sticker-quarantine.yml"
+      - ".github/workflows/sticker-inspector.yml"
   workflow_dispatch:
 
 permissions:
@@ -20,9 +25,9 @@ concurrency:
 
 jobs:
   quarantine-tests:
-    name: Validate quarantine module
+    name: Validate quarantine and real inspector integration
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -33,10 +38,24 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install FFmpeg and FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
+
+      - name: Verify FFmpeg installation
+        run: |
+          ffmpeg -version
+          ffprobe -version
+
       - name: Verify module syntax
         working-directory: sticker/quarantine
         run: npm run check
 
-      - name: Run quarantine tests
+      - name: Run quarantine unit tests
         working-directory: sticker/quarantine
         run: npm test
+
+      - name: Run real inspector integration test
+        working-directory: sticker/quarantine
+        run: npm run test:integration
