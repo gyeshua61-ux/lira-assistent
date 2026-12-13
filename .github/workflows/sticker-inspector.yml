@@ -1,3 +1,4 @@
+
 name: LIRA Sticker Inspector
 
 on:
@@ -22,7 +23,7 @@ jobs:
   inspector-tests:
     name: Validar inspector multimedia
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - name: Descargar repositorio
@@ -32,6 +33,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Instalar FFmpeg y FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
+
+      - name: Verificar herramientas multimedia
+        run: |
+          ffmpeg -version
+          ffprobe -version
 
       - name: Comprobar sintaxis del inspector
         run: node --check sticker/inspector/inspector.js
