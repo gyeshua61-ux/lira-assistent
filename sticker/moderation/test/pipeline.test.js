@@ -8,16 +8,16 @@ const {
   createStickerModerationPipeline
 } = require('../pipeline');
 
-const {
-  STATES
-} = require('../../quarantine/quarantine');
+const { STATES } = require('../../quarantine/quarantine');
 
 const HASH = 'a'.repeat(64);
 const OUTPUT_ROOT = path.resolve('/tmp/lira-inspector-output');
+const JOB_ID = '123e4567-e89b-42d3-a456-426614174000';
 
 function createHarness(options = {}) {
   const calls = [];
   let storedResult = null;
+  let moderationCalls = 0;
 
   const quarantine = {
     async runInspection(jobId, runOptions) {
@@ -57,10 +57,7 @@ function createHarness(options = {}) {
         result.sha256 !== HASH ||
         !['approved', 'rejected'].includes(result.decision)
       ) {
-        return {
-          id: jobId,
-          state: STATES.FAILED
-        };
+        return { id: jobId, state: STATES.FAILED };
       }
 
       return {
@@ -81,6 +78,8 @@ function createHarness(options = {}) {
 
   const moderationEngine = {
     async moderate() {
+      moderationCalls++;
+
       if (options.moderationThrows) {
         throw new Error('Simulated analyzer failure');
       }
@@ -105,13 +104,20 @@ function createHarness(options = {}) {
     quarantine,
     moderationEngine,
     inspectorOutputRoot: OUTPUT_ROOT,
-    inspector: async () => inspectionReport
+
+    inspector: async (_filePath, runtimeOptions) => ({
+      ...inspectionReport,
+      jobId: options.wrongReportJobId
+        ? '123e4567-e89b-42d3-a456-426614174001'
+        : runtimeOptions.jobId
+    })
   });
 
   return {
     pipeline,
     calls,
-    getStoredResult: () => storedResult
+    getStoredResult: () => storedResult,
+    getModerationCalls: () => moderationCalls
   };
 }
 
@@ -129,21 +135,18 @@ test('rechaza dependencias incompletas', () => {
 test('procesa inspección y moderación hasta aprobación', async () => {
   const harness = createHarness();
 
-  const result = await harness.pipeline.process(
-    '123e4567-e89b-42d3-a456-426614174000'
-  );
+  const result = await harness.pipeline.process(JOB_ID);
 
   assert.equal(result.state, STATES.APPROVED);
+
   assert.deepEqual(harness.calls, [
     'inspection',
     'beginModeration',
     'recordModeration'
   ]);
 
-  assert.equal(
-    harness.getStoredResult().decision,
-    'approved'
-  );
+  assert.equal(harness.getStoredResult().decision, 'approved');
+  assert.equal(harness.getModerationCalls(), 1);
 });
 
 test('detiene el flujo cuando la inspección falla', async () => {
@@ -151,36 +154,38 @@ test('detiene el flujo cuando la inspección falla', async () => {
     inspectionState: STATES.FAILED
   });
 
-  const result = await harness.pipeline.process(
-    '123e4567-e89b-42d3-a456-426614174000'
-  );
+  const result = await harness.pipeline.process(JOB_ID);
 
   assert.equal(result.state, STATES.FAILED);
   assert.equal(result.stage, 'inspection');
-
   assert.deepEqual(harness.calls, ['inspection']);
   assert.equal(harness.getStoredResult(), null);
+  assert.equal(harness.getModerationCalls(), 0);
 });
 
-test('no aprueba si no se captura el informe completo', async () => {
+test('no aprueba si no se captura el informe', async () => {
   const harness = createHarness({
     captureReport: false
   });
 
-  const result = await harness.pipeline.process(
-    '123e4567-e89b-42d3-a456-426614174000'
-  );
+  const result = await harness.pipeline.process(JOB_ID);
 
   assert.equal(result.state, STATES.FAILED);
-  assert.equal(
-    harness.getStoredResult().complete,
-    false
-  );
+  assert.equal(harness.getStoredResult().complete, false);
+  assert.notEqual(harness.getStoredResult().decision, 'approved');
+  assert.equal(harness.getModerationCalls(), 0);
+});
 
-  assert.notEqual(
-    harness.getStoredResult().decision,
-    'approved'
-  );
+test('no usa informes pertenecientes a otro trabajo', async () => {
+  const harness = createHarness({
+    wrongReportJobId: true
+  });
+
+  const result = await harness.pipeline.process(JOB_ID);
+
+  assert.equal(result.state, STATES.FAILED);
+  assert.equal(harness.getStoredResult().complete, false);
+  assert.equal(harness.getModerationCalls(), 0);
 });
 
 test('un error del motor nunca produce aprobación', async () => {
@@ -188,23 +193,15 @@ test('un error del motor nunca produce aprobación', async () => {
     moderationThrows: true
   });
 
-  const result = await harness.pipeline.process(
-    '123e4567-e89b-42d3-a456-426614174000'
-  );
+  const result = await harness.pipeline.process(JOB_ID);
 
   assert.equal(result.state, STATES.FAILED);
-  assert.equal(
-    harness.getStoredResult().complete,
-    false
-  );
-
-  assert.notEqual(
-    harness.getStoredResult().decision,
-    'approved'
-  );
+  assert.equal(harness.getStoredResult().complete, false);
+  assert.notEqual(harness.getStoredResult().decision, 'approved');
+  assert.equal(harness.getModerationCalls(), 1);
 });
 
-test('rechaza identificadores de trabajo inválidos', async () => {
+test('rechaza identificadores que no son UUID', async () => {
   const harness = createHarness();
 
   await assert.rejects(
