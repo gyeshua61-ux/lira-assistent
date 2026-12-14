@@ -1,4 +1,3 @@
-
 'use strict';
 
 const test = require('node:test');
@@ -202,7 +201,6 @@ test('aprueba cuando todas las comprobaciones pasan', async () => {
     await removeFixture(fixture);
   }
 });
-
 test('analiza todos los segmentos de audio', async () => {
   const fixture = await createFixture({
     withAudio: true
@@ -277,7 +275,9 @@ test('un resultado incierto nunca se aprueba', async () => {
 });
 
 test('la ausencia de un analizador obliga a revisión', async () => {
-  const fixture = await createFixture();
+  const fixture = await createFixture({
+    withAudio: true
+  });
 
   try {
     const engine = createModerationEngine({
@@ -285,6 +285,7 @@ test('la ausencia de un analizador obliga a revisión', async () => {
         status: 'passed',
         categories: []
       }),
+
       contextAnalyzer: async () => ({
         status: 'passed',
         categories: []
@@ -296,7 +297,7 @@ test('la ausencia de un analizador obliga a revisión', async () => {
     );
 
     assert.equal(result.decision, 'review_required');
-    assert.equal(result.checks.audio, 'not_applicable');
+    assert.equal(result.checks.audio, 'review');
   } finally {
     await removeFixture(fixture);
   }
