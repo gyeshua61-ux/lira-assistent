@@ -6,8 +6,8 @@
   "main": "pipeline.js",
   "type": "commonjs",
   "scripts": {
-    "check": "node --check moderation.js && node --check pipeline.js && node --check openshield.js && node --check test/moderation.test.js && node --check test/pipeline.test.js",
-    "test": "node --test test/moderation.test.js test/pipeline.test.js",
+    "check": "node --check moderation.js && node --check pipeline.js && node --check openshield.js && node --check cloudflare-whisper.js && node --check test/moderation.test.js && node --check test/pipeline.test.js && node --check test/cloudflare-whisper.test.js",
+    "test": "node --test test/moderation.test.js test/pipeline.test.js test/cloudflare-whisper.test.js",
     "test:ci": "npm run check && npm test"
   },
   "engines": {
