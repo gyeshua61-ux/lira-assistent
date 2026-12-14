@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('node:fs/promises');
@@ -6,19 +5,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const ANALYZER_NAME = 'LIRA_OPENSHIELD';
-const ANALYZER_VERSION = '1.0.0';
+const ANALYZER_VERSION = '1.1.0';
 
 const DEFAULT_BASE_URL = 'https://api.openshield.dev';
 const DEFAULT_TIMEOUT_MS = 15000;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
-
-class OpenShieldError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.name = 'OpenShieldError';
-    this.code = code;
-  }
-}
 
 function isObject(value) {
   return Boolean(value) &&
@@ -40,6 +31,47 @@ function getReasonIds(reasons) {
     .filter(isObject)
     .map(reason => String(reason.id || 'UNKNOWN'))
     .slice(0, 30);
+}
+
+function detectImageMime(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) {
+    return null;
+  }
+
+  if (
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff
+  ) {
+    return 'image/jpeg';
+  }
+
+  if (
+    buffer.subarray(0, 8).equals(
+      Buffer.from([
+        0x89, 0x50, 0x4e, 0x47,
+        0x0d, 0x0a, 0x1a, 0x0a
+      ])
+    )
+  ) {
+    return 'image/png';
+  }
+
+  if (
+    buffer.toString('ascii', 0, 4) === 'RIFF' &&
+    buffer.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+
+  if (
+    buffer.toString('ascii', 0, 6) === 'GIF87a' ||
+    buffer.toString('ascii', 0, 6) === 'GIF89a'
+  ) {
+    return 'image/gif';
+  }
+
+  return null;
 }
 
 function mapOpenShieldResponse(payload) {
@@ -76,34 +108,27 @@ function mapOpenShieldResponse(payload) {
 
   const categories = [];
 
-  const blockedCategories = {
+  const mappedCategories = {
     nudity: 'EXPLICIT_SEXUAL_CONTENT',
-    gore: 'GRAPHIC_VIOLENCE'
-  };
-
-  const reviewCategories = {
+    gore: 'GRAPHIC_VIOLENCE',
     suggestive: 'SUGGESTIVE_CONTENT_REVIEW',
     minor: 'POSSIBLE_MINOR_CONTENT_REVIEW',
     violence: 'VIOLENCE_REQUIRES_REVIEW',
-    self_harm: 'SELF_HARM_REQUIRES_REVIEW'
+    self_harm: 'SELF_HARM_REQUIRES_REVIEW',
+    weapons: 'WEAPONS_REQUIRES_REVIEW',
+    drugs: 'DRUGS_REQUIRES_REVIEW',
+    hate_symbols: 'HATE_SYMBOLS_REQUIRES_REVIEW'
   };
 
   for (const id of allReasons) {
-    if (blockedCategories[id]) {
-      categories.push(blockedCategories[id]);
-    } else if (reviewCategories[id]) {
-      categories.push(reviewCategories[id]);
-    } else {
-      categories.push(
-        `OPENSHIELD_UNMAPPED_${id.toUpperCase()}`
-      );
-    }
+    categories.push(
+      mappedCategories[id] ||
+      `OPENSHIELD_UNMAPPED_${id.toUpperCase()}`
+    );
   }
 
   const minorScore = Number(payload.scores?.minor);
 
-  // No enviar imágenes con posible presencia de menores
-  // al segundo proveedor visual.
   if (
     Number.isFinite(minorScore) &&
     minorScore >= 0.5
@@ -117,23 +142,19 @@ function mapOpenShieldResponse(payload) {
     ...new Set(categories)
   ].slice(0, 30);
 
-  if (
-    rejected.some(id =>
-      Object.prototype.hasOwnProperty.call(
-        blockedCategories,
-        id
-      )
-    )
-  ) {
+  // La acción reject del proveedor es autoritativa.
+  // No se limita el rechazo a una lista parcial de categorías.
+  if (action === 'reject') {
     return {
       status: 'failed',
-      categories: uniqueCategories
+      categories: uniqueCategories.length
+        ? uniqueCategories
+        : ['OPENSHIELD_REJECTED_CONTENT']
     };
   }
 
   if (
     action === 'review' ||
-    action === 'reject' ||
     uniqueCategories.length > 0
   ) {
     return {
@@ -155,7 +176,6 @@ function mapOpenShieldResponse(payload) {
     'OPENSHIELD_DECISION_INCOMPLETE'
   );
 }
-
 function createOpenShieldAnalyzer(options = {}) {
   const env = options.env || process.env;
 
@@ -183,7 +203,10 @@ function createOpenShieldAnalyzer(options = {}) {
   const fetchImpl = options.fetch || globalThis.fetch;
 
   async function analyze(imagePath, context = {}) {
-    if (!apiKey.trim()) {
+    if (
+      typeof apiKey !== 'string' ||
+      !apiKey.trim()
+    ) {
       return reviewResult(
         'OPENSHIELD_API_KEY_MISSING'
       );
@@ -225,6 +248,12 @@ function createOpenShieldAnalyzer(options = {}) {
       if (imageBuffer.length !== stat.size) {
         return reviewResult(
           'OPENSHIELD_IMAGE_CHANGED'
+        );
+      }
+
+      if (!detectImageMime(imageBuffer)) {
+        return reviewResult(
+          'OPENSHIELD_IMAGE_FORMAT_UNSUPPORTED'
         );
       }
     } catch {
@@ -311,7 +340,7 @@ function createOpenShieldAnalyzer(options = {}) {
 module.exports = {
   createOpenShieldAnalyzer,
   mapOpenShieldResponse,
-  OpenShieldError,
+  detectImageMime,
   ANALYZER_NAME,
   ANALYZER_VERSION
 };
