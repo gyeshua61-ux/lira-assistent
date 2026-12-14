@@ -4,8 +4,6 @@ Objetivo
 
 Analizar el contenido visual, sonoro y contextual de los archivos multimedia antes de permitir su publicación en LIRA.
 
-Este módulo es independiente de WhatsApp y no utiliza sistemas de transporte de terceros.
-
 Responsabilidades
 
 1. Analizar los fotogramas extraídos por el inspector.
@@ -50,9 +48,7 @@ Cuando no exista pista de audio, se utilizará "not_applicable".
 
 Integridad
 
-Cada resultado debe estar asociado al SHA-256 del archivo recibido.
-
-No se aceptarán resultados correspondientes a otro archivo, artefactos modificados o análisis incompletos.
+Cada resultado debe estar asociado al SHA-256 del archivo recibido. No se aceptarán resultados correspondientes a otro archivo, artefactos modificados o análisis incompletos.
 
 Seguridad
 
@@ -63,24 +59,26 @@ Seguridad
 - Mantener los originales en cuarentena privada.
 - No desplegar este módulo en producción hasta completar las pruebas y la integración.
 
-Contrato con cuarentena
+Cloudflare Workers AI — integración auxiliar de audio
 
-El resultado debe proporcionar:
+Archivo: cloudflare-whisper.js
+Modelo: @cf/openai/whisper-large-v3-turbo
+Endpoint REST: https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/openai/whisper-large-v3-turbo
 
-- "sha256"
-- "complete"
-- "decision"
-- "engine"
-- "engineVersion"
-- "checks.visual"
-- "checks.audio"
-- "checks.context"
-- "categories"
+Variables privadas necesarias en Railway:
+- CLOUDFLARE_ACCOUNT_ID
+- CLOUDFLARE_API_TOKEN
 
-La cuarentena conservará la autoridad final sobre la transición de estados y la publicación.
+El token necesita el permiso Workers AI Read. No se requiere instalar un paquete npm adicional.
+
+El inspector extrae segmentos WAV mono de 16 kHz, de hasta 10 segundos y 1 MB. El adaptador valida el WAV y lo envía codificado en Base64. No guarda ni registra el texto transcrito.
+
+IMPORTANTE: Whisper es reconocimiento de voz (ASR), no un clasificador de gemidos ni de sonidos sexuales no verbales. Por eso el adaptador devuelve "review" incluso cuando la transcripción funciona; una transcripción vacía tampoco equivale a audio seguro. Esta integración no cierra la fase 6/21 ni autoriza la publicación de audio.
+
+El código no reintenta solicitudes. Ante cuota agotada devuelve revisión y no intenta pagar ni cambiar de plan. Mantener Workers Free; no activar Workers Paid, tarjeta ni recargas automáticas.
+
+La factoría createDefaultModerationEngine conecta el adaptador automáticamente cuando no se proporciona un audioAnalyzer personalizado.
 
 Estado
 
-Etapa 4/21 — Motor de moderación.
-
-Implementación en desarrollo.
+Fase 6/21 — integración auxiliar de Cloudflare preparada; detector acústico no verbal todavía pendiente de validación.
