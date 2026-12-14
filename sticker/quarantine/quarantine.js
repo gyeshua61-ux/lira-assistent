@@ -198,7 +198,7 @@ async function hashFile(filePath) {
 
     const after = await handle.stat();
     if (
-      before.size !== after.size ||
+            before.size !== after.size ||
       before.ino !== after.ino ||
       before.dev !== after.dev ||
       before.mtimeMs !== after.mtimeMs
@@ -215,6 +215,7 @@ async function hashFile(filePath) {
     await handle.close().catch(() => {});
   }
 }
+
 /*
  * Inventario privado de todos los archivos producidos por el inspector.
  * Detecta enlaces simbólicos, archivos especiales, cambios durante el hash,
@@ -398,8 +399,7 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
         409
       );
     }
-
-    if (
+        if (
       path.basename(file.name) !== file.name ||
       !file.name.startsWith(expectedPrefix) ||
       !file.name.endsWith(expectedExtension) ||
@@ -491,8 +491,10 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       );
     }
 
-    if (artifacts.frames.length !== metadata.videoStreams.length ||
-        artifacts.audioSegments.length !== metadata.audioStreams.length) {
+    if (
+      artifacts.frames.length !== metadata.videoStreams.length ||
+      artifacts.audioSegments.length !== metadata.audioStreams.length
+    ) {
       throw new QuarantineError(
         'INSPECTION_STREAM_COUNT_MISMATCH',
         'El número de extracciones no coincide con las pistas detectadas.',
@@ -556,8 +558,7 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       }
     }
   }
-
-  if (report.inspector === 'LIRA_MEDIA_INSPECTOR') {
+    if (report.inspector === 'LIRA_MEDIA_INSPECTOR') {
     validateGroups(artifacts.frames, metadata.videoStreams, 'video');
     validateGroups(artifacts.audioSegments, metadata.audioStreams, 'audio');
 
@@ -604,6 +605,7 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
 
   return collected.files;
 }
+
 async function verifyInspectionArtifacts(record) {
   const inspection = record.inspection;
   if (
@@ -799,9 +801,8 @@ function createQuarantine(options = {}) {
       await fs.rm(temporary, { force: true }).catch(() => {});
       throw error;
     }
-  }
-
-  // Los bloqueos abandonados nunca se roban automáticamente. El worker debe operar
+    }
+    // Los bloqueos abandonados nunca se roban automáticamente. El worker debe operar
   // como escritor único por volumen y un operador debe revisar cualquier bloqueo obsoleto.
   async function withLock(id, operation) {
     assertInitialized();
@@ -816,7 +817,7 @@ function createQuarantine(options = {}) {
       lockHandle = await fs.open(lockPath, 'wx', 0o600);
       await lockHandle.writeFile(JSON.stringify({ pid: process.pid, createdAt: now() }));
       await lockHandle.sync();
-          } catch (error) {
+    } catch (error) {
       await lockHandle?.close().catch(() => {});
       if (error.code === 'EEXIST') {
         throw new QuarantineError(
@@ -1216,14 +1217,12 @@ function createQuarantine(options = {}) {
         }
 
         if (report.inspector === 'LIRA_MEDIA_INSPECTOR') {
-                   artifactManifest = await validateInspectorArtifactReport(
+          artifactManifest = await validateInspectorArtifactReport(
             report,
             record,
             artifactsDirectory
           );
         } else {
-          // Compatibilidad con inspectores de prueba y adaptadores internos.
-          // El inventario se sigue calculando y se vuelve a comprobar después.
           const collected = await collectInspectionArtifactManifest(artifactsDirectory);
           artifactManifest = collected.files;
         }
@@ -1259,8 +1258,7 @@ function createQuarantine(options = {}) {
       return sanitizeRecord(record);
     });
   }
-
-  async function beginModeration(id) {
+    async function beginModeration(id) {
     return withLock(id, async () => {
       let record = await readRecord(id);
 
@@ -1419,10 +1417,6 @@ function createQuarantine(options = {}) {
           }
         });
         return sanitizeRecord(record);
-          }
-                }
-        });
-        return sanitizeRecord(record);
       }
 
       record = await transitionLocked(
@@ -1451,8 +1445,7 @@ function createQuarantine(options = {}) {
       return sanitizeRecord(record);
     });
   }
-
-  async function releaseApproved(id, destinationRoot) {
+    async function releaseApproved(id, destinationRoot) {
     assertInitialized();
 
     if (typeof destinationRoot !== 'string' || !path.isAbsolute(destinationRoot)) {
@@ -1622,7 +1615,7 @@ function createQuarantine(options = {}) {
       } finally {
         await input?.close().catch(() => {});
         await output?.close().catch(() => {});
-              }
+      }
 
       record = {
         ...record,
@@ -1643,9 +1636,8 @@ function createQuarantine(options = {}) {
 
       return sanitizeRecord(record);
     });
-  }
-
-  async function removeInspectionArtifacts(record, configuredRoot) {
+    }
+    async function removeInspectionArtifacts(record, configuredRoot) {
     const artifactsPath = record.inspection?.artifactsDirectory;
     const rootSetting = configuredRoot ||
       record.inspection?.artifactsRoot ||
@@ -1756,6 +1748,7 @@ function createQuarantine(options = {}) {
 
     return results;
   }
+
   return Object.freeze({
     init,
     receiveFile,
