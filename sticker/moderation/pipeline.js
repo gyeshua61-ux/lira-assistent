@@ -9,6 +9,10 @@ const {
   ENGINE_VERSION
 } = require('./moderation');
 
+const {
+  createGoogleCloudVisionAnalyzer
+} = require('./google-cloud-vision');
+
 const { inspectMediaFile } = require('../inspector/inspector');
 const { STATES } = require('../quarantine/quarantine');
 
@@ -38,6 +42,7 @@ function failureResult(sha256, category) {
     engineVersion: ENGINE_VERSION,
     checks: {
       visual: 'review',
+      secondaryVisual: 'review',
       audio: 'review',
       context: 'review'
     },
@@ -212,9 +217,8 @@ function createStickerModerationPipeline(options = {}) {
           String(error?.code || 'MODERATION_EXCEPTION').slice(0, 100)
         );
       }
-    }
-
-    let quarantineResult;
+        }
+        let quarantineResult;
 
     try {
       quarantineResult = convertResult(moderationResult);
@@ -258,8 +262,45 @@ function createStickerModerationPipeline(options = {}) {
   return Object.freeze({ process });
 }
 
+/**
+ * Crea el motor con Google Cloud Vision como segundo analizador visual.
+ *
+ * Precedencia:
+ * 1. Si se proporciona secondaryVisualAnalyzer, se respeta.
+ * 2. Si no se proporciona, se crea el analizador de Google Vision.
+ *
+ * googleCloudVisionOptions permite inyectar un cliente simulado
+ * durante las pruebas sin modificar el analizador de producción.
+ */
 function createDefaultModerationEngine(analyzers = {}) {
-  return createModerationEngine(analyzers);
+  if (!isObject(analyzers)) {
+    throw new StickerPipelineError(
+      'INVALID_ANALYZERS',
+      'La configuración de analizadores no es válida.'
+    );
+  }
+
+  const {
+    googleCloudVisionOptions,
+    ...engineAnalyzers
+  } = analyzers;
+
+  const hasCustomSecondaryAnalyzer =
+    Object.prototype.hasOwnProperty.call(
+      analyzers,
+      'secondaryVisualAnalyzer'
+    );
+
+  if (!hasCustomSecondaryAnalyzer) {
+    engineAnalyzers.secondaryVisualAnalyzer =
+      createGoogleCloudVisionAnalyzer(
+        isObject(googleCloudVisionOptions)
+          ? googleCloudVisionOptions
+          : {}
+      );
+  }
+
+  return createModerationEngine(engineAnalyzers);
 }
 
 module.exports = {
@@ -267,3 +308,4 @@ module.exports = {
   createDefaultModerationEngine,
   StickerPipelineError
 };
+
