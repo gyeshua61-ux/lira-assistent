@@ -1,213 +1,369 @@
+
 'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const {
-  createStickerModerationPipeline
-} = require('../pipeline');
+  createModerationEngine,
+  verifyInspectionReport,
+  toQuarantineResult
+} = require('../moderation');
 
-const { STATES } = require('../../quarantine/quarantine');
+async function createFixture(options = {}) {
+  const root = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'lira-moderation-')
+  );
 
-const HASH = 'a'.repeat(64);
-const OUTPUT_ROOT = path.resolve('/tmp/lira-inspector-output');
-const JOB_ID = '123e4567-e89b-42d3-a456-426614174000';
+  const videoDirectory = path.join(
+    root,
+    'video-stream-0'
+  );
 
-function createHarness(options = {}) {
-  const calls = [];
-  let storedResult = null;
-  let moderationCalls = 0;
+  await fs.mkdir(videoDirectory);
 
-  const quarantine = {
-    async runInspection(jobId, runOptions) {
-      calls.push('inspection');
+  const frameCount = options.frameCount || 1;
+  const frames = [];
 
-      if (options.captureReport !== false) {
-        await runOptions.inspect('/tmp/input.media', {
-          jobId,
-          inputRoot: '/tmp/input',
-          outputRoot: OUTPUT_ROOT
-        });
-      }
+  for (let index = 0; index < frameCount; index++) {
+    const name = `frame-${String(index + 1).padStart(3, '0')}.jpg`;
+    const filePath = path.join(videoDirectory, name);
+    const content = Buffer.from(`frame-${index + 1}`);
 
-      return {
-        id: jobId,
-        sha256: HASH,
-        state: options.inspectionState || STATES.INSPECTED
-      };
-    },
+    await fs.writeFile(filePath, content);
 
-    async beginModeration(jobId) {
-      calls.push('beginModeration');
+    frames.push({
+      name,
+      path: filePath,
+      sizeBytes: content.length,
+      sha256: crypto.createHash('sha256')
+        .update(content)
+        .digest('hex')
+    });
+  }
 
-      return {
-        id: jobId,
-        sha256: HASH,
-        state: STATES.MODERATING
-      };
-    },
+  const audioStreams = [];
+  const audioSegments = [];
 
-    async recordModeration(jobId, result) {
-      calls.push('recordModeration');
-      storedResult = result;
+  if (options.withAudio) {
+    const audioDirectory = path.join(
+      root,
+      'audio-stream-1'
+    );
 
-      if (
-        result.complete !== true ||
-        result.sha256 !== HASH ||
-        !['approved', 'rejected'].includes(result.decision)
-      ) {
-        return { id: jobId, state: STATES.FAILED };
-      }
+    await fs.mkdir(audioDirectory);
 
-      return {
-        id: jobId,
-        state: result.decision === 'approved'
-          ? STATES.APPROVED
-          : STATES.REJECTED
-      };
+    const audioFiles = [];
+
+    for (let index = 0; index < 2; index++) {
+      const name = `audio-${String(index + 1).padStart(3, '0')}.wav`;
+      const filePath = path.join(audioDirectory, name);
+      const content = Buffer.from(`audio-${index + 1}`);
+
+      await fs.writeFile(filePath, content);
+
+      audioFiles.push({
+        name,
+        path: filePath,
+        sizeBytes: content.length,
+        sha256: crypto.createHash('sha256')
+          .update(content)
+          .digest('hex')
+      });
     }
-  };
 
-  const inspectionReport = {
+    audioStreams.push({ index: 1 });
+
+    audioSegments.push({
+      streamIndex: 1,
+      files: audioFiles
+    });
+  }
+
+  const report = {
     inspector: 'LIRA_MEDIA_INSPECTOR',
     version: 2,
+    jobId: '123e4567-e89b-42d3-a456-426614174000',
     state: 'valid',
-    sha256: HASH
-  };
-
-  const moderationEngine = {
-    async moderate() {
-      moderationCalls++;
-
-      if (options.moderationThrows) {
-        throw new Error('Simulated analyzer failure');
-      }
-
-      return options.moderationResult || {
-        sha256: HASH,
-        complete: true,
-        decision: 'approved',
-        engine: 'TEST_ENGINE',
-        engineVersion: '1.0.0',
-        checks: {
-          visual: 'passed',
-          audio: 'not_applicable',
-          context: 'passed'
-        },
-        categories: []
-      };
+    sha256: 'a'.repeat(64),
+    metadata: {
+      videoStreams: [{ index: 0 }],
+      audioStreams
+    },
+    artifacts: {
+      directory: root,
+      frames: [{
+        streamIndex: 0,
+        files: frames
+      }],
+      audioSegments
+    },
+    validation: {
+      signatureVerified: true,
+      metadataVerified: true,
+      decodingVerified: true,
+      integrityVerified: true,
+      framesExtracted: true,
+      audioExtracted: true
     }
   };
 
-  const pipeline = createStickerModerationPipeline({
-    quarantine,
-    moderationEngine,
-    inspectorOutputRoot: OUTPUT_ROOT,
-
-    inspector: async (_filePath, runtimeOptions) => ({
-      ...inspectionReport,
-      jobId: options.wrongReportJobId
-        ? '123e4567-e89b-42d3-a456-426614174001'
-        : runtimeOptions.jobId
-    })
-  });
-
   return {
-    pipeline,
-    calls,
-    getStoredResult: () => storedResult,
-    getModerationCalls: () => moderationCalls
+    root,
+    report,
+    frames,
+    audioSegments
   };
 }
 
-test('rechaza dependencias incompletas', () => {
-  assert.throws(
-    () => createStickerModerationPipeline({
-      quarantine: {},
-      moderationEngine: {},
-      inspectorOutputRoot: OUTPUT_ROOT
-    }),
-    { code: 'QUARANTINE_METHOD_MISSING' }
-  );
+async function removeFixture(fixture) {
+  await fs.rm(fixture.root, {
+    recursive: true,
+    force: true
+  });
+}
+
+function passingAnalyzers(calls = {}) {
+  return {
+    visualAnalyzer: async () => {
+      calls.visual = (calls.visual || 0) + 1;
+      return { status: 'passed', categories: [] };
+    },
+
+    audioAnalyzer: async () => {
+      calls.audio = (calls.audio || 0) + 1;
+      return { status: 'passed', categories: [] };
+    },
+
+    contextAnalyzer: async () => {
+      calls.context = (calls.context || 0) + 1;
+      return { status: 'passed', categories: [] };
+    }
+  };
+}
+
+test('verifica un informe íntegro del inspector', async () => {
+  const fixture = await createFixture();
+
+  try {
+    const result = await verifyInspectionReport(
+      fixture.report
+    );
+
+    assert.equal(result.allArtifacts.length, 1);
+    assert.equal(result.allArtifacts[0].kind, 'visual');
+  } finally {
+    await removeFixture(fixture);
+  }
 });
 
-test('procesa inspección y moderación hasta aprobación', async () => {
-  const harness = createHarness();
-
-  const result = await harness.pipeline.process(JOB_ID);
-
-  assert.equal(result.state, STATES.APPROVED);
-
-  assert.deepEqual(harness.calls, [
-    'inspection',
-    'beginModeration',
-    'recordModeration'
-  ]);
-
-  assert.equal(harness.getStoredResult().decision, 'approved');
-  assert.equal(harness.getModerationCalls(), 1);
-});
-
-test('detiene el flujo cuando la inspección falla', async () => {
-  const harness = createHarness({
-    inspectionState: STATES.FAILED
+test('acepta el límite real de 301 fotogramas', async () => {
+  const fixture = await createFixture({
+    frameCount: 301
   });
 
-  const result = await harness.pipeline.process(JOB_ID);
+  try {
+    const result = await verifyInspectionReport(
+      fixture.report
+    );
 
-  assert.equal(result.state, STATES.FAILED);
-  assert.equal(result.stage, 'inspection');
-  assert.deepEqual(harness.calls, ['inspection']);
-  assert.equal(harness.getStoredResult(), null);
-  assert.equal(harness.getModerationCalls(), 0);
+    assert.equal(result.allArtifacts.length, 301);
+  } finally {
+    await removeFixture(fixture);
+  }
 });
 
-test('no aprueba si no se captura el informe', async () => {
-  const harness = createHarness({
-    captureReport: false
+test('aprueba cuando todas las comprobaciones pasan', async () => {
+  const fixture = await createFixture();
+  const calls = {};
+
+  try {
+    const engine = createModerationEngine(
+      passingAnalyzers(calls)
+    );
+
+    const result = await engine.moderate(
+      fixture.report
+    );
+
+    assert.equal(result.complete, true);
+    assert.equal(result.decision, 'approved');
+    assert.equal(result.checks.visual, 'passed');
+    assert.equal(result.checks.audio, 'not_applicable');
+    assert.equal(result.checks.context, 'passed');
+
+    assert.equal(calls.visual, 1);
+    assert.equal(calls.context, 1);
+  } finally {
+    await removeFixture(fixture);
+  }
+});
+
+test('analiza todos los segmentos de audio', async () => {
+  const fixture = await createFixture({
+    withAudio: true
   });
 
-  const result = await harness.pipeline.process(JOB_ID);
+  const calls = {};
 
-  assert.equal(result.state, STATES.FAILED);
-  assert.equal(harness.getStoredResult().complete, false);
-  assert.notEqual(harness.getStoredResult().decision, 'approved');
-  assert.equal(harness.getModerationCalls(), 0);
+  try {
+    const engine = createModerationEngine(
+      passingAnalyzers(calls)
+    );
+
+    const result = await engine.moderate(
+      fixture.report
+    );
+
+    assert.equal(result.decision, 'approved');
+    assert.equal(result.checks.audio, 'passed');
+    assert.equal(calls.audio, 2);
+  } finally {
+    await removeFixture(fixture);
+  }
 });
 
-test('no usa informes pertenecientes a otro trabajo', async () => {
-  const harness = createHarness({
-    wrongReportJobId: true
+test('rechaza contenido marcado por el analizador visual', async () => {
+  const fixture = await createFixture();
+
+  try {
+    const engine = createModerationEngine({
+      ...passingAnalyzers(),
+      visualAnalyzer: async () => ({
+        status: 'failed',
+        categories: ['GRAPHIC_VIOLENCE']
+      })
+    });
+
+    const result = await engine.moderate(
+      fixture.report
+    );
+
+    assert.equal(result.complete, true);
+    assert.equal(result.decision, 'rejected');
+    assert.ok(
+      result.categories.includes('GRAPHIC_VIOLENCE')
+    );
+  } finally {
+    await removeFixture(fixture);
+  }
+});
+
+test('un resultado incierto nunca se aprueba', async () => {
+  const fixture = await createFixture();
+
+  try {
+    const engine = createModerationEngine({
+      ...passingAnalyzers(),
+      visualAnalyzer: async () => ({
+        status: 'review',
+        categories: ['VISUAL_UNCERTAIN']
+      })
+    });
+
+    const result = await engine.moderate(
+      fixture.report
+    );
+
+    assert.equal(result.complete, true);
+    assert.equal(result.decision, 'review_required');
+  } finally {
+    await removeFixture(fixture);
+  }
+});
+
+test('la ausencia de un analizador obliga a revisión', async () => {
+  const fixture = await createFixture();
+
+  try {
+    const engine = createModerationEngine({
+      visualAnalyzer: async () => ({
+        status: 'passed',
+        categories: []
+      }),
+      contextAnalyzer: async () => ({
+        status: 'passed',
+        categories: []
+      })
+    });
+
+    const result = await engine.moderate(
+      fixture.report
+    );
+
+    assert.equal(result.decision, 'review_required');
+    assert.equal(result.checks.audio, 'not_applicable');
+  } finally {
+    await removeFixture(fixture);
+  }
+});
+
+test('un error del analizador nunca produce aprobación', async () => {
+  const fixture = await createFixture();
+
+  try {
+    const engine = createModerationEngine({
+      ...passingAnalyzers(),
+      visualAnalyzer: async () => {
+        throw new Error('Analyzer unavailable');
+      }
+    });
+
+    const result = await engine.moderate(
+      fixture.report
+    );
+
+    assert.equal(result.complete, false);
+    assert.equal(result.decision, 'review_required');
+  } finally {
+    await removeFixture(fixture);
+  }
+});
+
+test('detecta un artefacto modificado', async () => {
+  const fixture = await createFixture();
+
+  try {
+    await fs.writeFile(
+      fixture.frames[0].path,
+      'modified-frame'
+    );
+
+    const engine = createModerationEngine(
+      passingAnalyzers()
+    );
+
+    const result = await engine.moderate(
+      fixture.report
+    );
+
+    assert.equal(result.complete, false);
+    assert.equal(result.decision, 'review_required');
+  } finally {
+    await removeFixture(fixture);
+  }
+});
+
+test('la revisión pendiente no se convierte en aprobación', () => {
+  const result = toQuarantineResult({
+    sha256: 'a'.repeat(64),
+    complete: true,
+    decision: 'review_required',
+    engine: 'TEST_ENGINE',
+    engineVersion: '1.0.0',
+    checks: {
+      visual: 'review',
+      audio: 'not_applicable',
+      context: 'passed'
+    },
+    categories: ['VISUAL_UNCERTAIN']
   });
 
-  const result = await harness.pipeline.process(JOB_ID);
-
-  assert.equal(result.state, STATES.FAILED);
-  assert.equal(harness.getStoredResult().complete, false);
-  assert.equal(harness.getModerationCalls(), 0);
-});
-
-test('un error del motor nunca produce aprobación', async () => {
-  const harness = createHarness({
-    moderationThrows: true
-  });
-
-  const result = await harness.pipeline.process(JOB_ID);
-
-  assert.equal(result.state, STATES.FAILED);
-  assert.equal(harness.getStoredResult().complete, false);
-  assert.notEqual(harness.getStoredResult().decision, 'approved');
-  assert.equal(harness.getModerationCalls(), 1);
-});
-
-test('rechaza identificadores que no son UUID', async () => {
-  const harness = createHarness();
-
-  await assert.rejects(
-    () => harness.pipeline.process('../invalid'),
-    { code: 'INVALID_JOB_ID' }
-  );
-
-  assert.deepEqual(harness.calls, []);
+  assert.equal(result.decision, 'rejected');
+  assert.equal(result.complete, true);
+  assert.equal(result.checks.visual, 'review');
 });
