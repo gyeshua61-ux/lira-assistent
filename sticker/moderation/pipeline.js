@@ -9,10 +9,6 @@ const {
   ENGINE_VERSION
 } = require('./moderation');
 
-const {
-  createGoogleCloudVisionAnalyzer
-} = require('./google-cloud-vision');
-
 const { inspectMediaFile } = require('../inspector/inspector');
 const { STATES } = require('../quarantine/quarantine');
 
@@ -217,7 +213,7 @@ function createStickerModerationPipeline(options = {}) {
           String(error?.code || 'MODERATION_EXCEPTION').slice(0, 100)
         );
       }
-        }
+    }
         let quarantineResult;
 
     try {
@@ -263,14 +259,11 @@ function createStickerModerationPipeline(options = {}) {
 }
 
 /**
- * Crea el motor con Google Cloud Vision como segundo analizador visual.
+ * Crea el motor de moderación.
  *
- * Precedencia:
- * 1. Si se proporciona secondaryVisualAnalyzer, se respeta.
- * 2. Si no se proporciona, se crea el analizador de Google Vision.
- *
- * googleCloudVisionOptions permite inyectar un cliente simulado
- * durante las pruebas sin modificar el analizador de producción.
+ * Los proveedores se inyectan explícitamente.
+ * No se activa Google Cloud Vision ni ningún proveedor
+ * externo de forma automática.
  */
 function createDefaultModerationEngine(analyzers = {}) {
   if (!isObject(analyzers)) {
@@ -280,27 +273,7 @@ function createDefaultModerationEngine(analyzers = {}) {
     );
   }
 
-  const {
-    googleCloudVisionOptions,
-    ...engineAnalyzers
-  } = analyzers;
-
-  const hasCustomSecondaryAnalyzer =
-    Object.prototype.hasOwnProperty.call(
-      analyzers,
-      'secondaryVisualAnalyzer'
-    );
-
-  if (!hasCustomSecondaryAnalyzer) {
-    engineAnalyzers.secondaryVisualAnalyzer =
-      createGoogleCloudVisionAnalyzer(
-        isObject(googleCloudVisionOptions)
-          ? googleCloudVisionOptions
-          : {}
-      );
-  }
-
-  return createModerationEngine(engineAnalyzers);
+  return createModerationEngine(analyzers);
 }
 
 module.exports = {
@@ -308,4 +281,3 @@ module.exports = {
   createDefaultModerationEngine,
   StickerPipelineError
 };
-
