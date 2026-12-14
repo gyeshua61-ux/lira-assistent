@@ -1,5 +1,7 @@
 'use strict';
 
+const path = require('node:path');
+
 const {
   createModerationEngine,
   toQuarantineResult,
@@ -7,13 +9,11 @@ const {
   ENGINE_VERSION
 } = require('./moderation');
 
-const {
-  inspectMediaFile
-} = require('../inspector/inspector');
+const { inspectMediaFile } = require('../inspector/inspector');
+const { STATES } = require('../quarantine/quarantine');
 
-const {
-  STATES
-} = require('../quarantine/quarantine');
+const JOB_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 class StickerPipelineError extends Error {
   constructor(code, message) {
@@ -29,7 +29,30 @@ function isObject(value) {
     !Array.isArray(value);
 }
 
+function failureResult(sha256, category) {
+  return {
+    sha256,
+    complete: false,
+    decision: 'rejected',
+    engine: ENGINE_NAME,
+    engineVersion: ENGINE_VERSION,
+    checks: {
+      visual: 'review',
+      audio: 'review',
+      context: 'review'
+    },
+    categories: [category]
+  };
+}
+
 function validateDependencies(options) {
+  if (!isObject(options)) {
+    throw new StickerPipelineError(
+      'INVALID_OPTIONS',
+      'La configuración del pipeline no es válida.'
+    );
+  }
+
   const quarantine = options.quarantine;
   const engine = options.moderationEngine;
 
@@ -62,7 +85,7 @@ function validateDependencies(options) {
 
   if (
     typeof options.inspectorOutputRoot !== 'string' ||
-    !require('node:path').isAbsolute(options.inspectorOutputRoot)
+    !path.isAbsolute(options.inspectorOutputRoot)
   ) {
     throw new StickerPipelineError(
       'INSPECTOR_OUTPUT_REQUIRED',
@@ -78,6 +101,7 @@ function createStickerModerationPipeline(options = {}) {
   const moderationEngine = options.moderationEngine;
   const inspector = options.inspector || inspectMediaFile;
   const inspectorOutputRoot = options.inspectorOutputRoot;
+
   const inspectorOptions = isObject(options.inspectorOptions)
     ? options.inspectorOptions
     : {};
@@ -102,12 +126,11 @@ function createStickerModerationPipeline(options = {}) {
   async function process(jobId) {
     if (
       typeof jobId !== 'string' ||
-      !jobId.trim() ||
-      jobId.length > 128
+      !JOB_ID_PATTERN.test(jobId)
     ) {
       throw new StickerPipelineError(
         'INVALID_JOB_ID',
-        'El identificador del trabajo no es válido.'
+        'El identificador debe ser un UUID válido.'
       );
     }
 
@@ -167,45 +190,27 @@ function createStickerModerationPipeline(options = {}) {
 
     let moderationResult;
 
-    if (
-      !isObject(inspectionReport) ||
-      inspectionReport.state !== 'valid' ||
-      inspectionReport.sha256 !== moderationRecord.sha256
-    ) {
-      moderationResult = {
-        sha256: moderationRecord.sha256,
-        complete: false,
-        decision: 'review_required',
-        engine: ENGINE_NAME,
-        engineVersion: ENGINE_VERSION,
-        checks: {
-          visual: 'review',
-          audio: 'review',
-          context: 'review'
-        },
-        categories: ['INSPECTION_REPORT_UNAVAILABLE']
-      };
+    const reportMatchesJob =
+      isObject(inspectionReport) &&
+      inspectionReport.jobId === jobId &&
+      inspectionReport.state === 'valid' &&
+      inspectionReport.sha256 === moderationRecord.sha256;
+
+    if (!reportMatchesJob) {
+      moderationResult = failureResult(
+        moderationRecord.sha256,
+        'INSPECTION_REPORT_UNAVAILABLE_OR_MISMATCHED'
+      );
     } else {
       try {
         moderationResult = await moderationEngine.moderate(
           inspectionReport
         );
       } catch (error) {
-        moderationResult = {
-          sha256: moderationRecord.sha256,
-          complete: false,
-          decision: 'review_required',
-          engine: ENGINE_NAME,
-          engineVersion: ENGINE_VERSION,
-          checks: {
-            visual: 'review',
-            audio: 'review',
-            context: 'review'
-          },
-          categories: [
-            String(error?.code || 'MODERATION_EXCEPTION').slice(0, 100)
-          ]
-        };
+        moderationResult = failureResult(
+          moderationRecord.sha256,
+          String(error?.code || 'MODERATION_EXCEPTION').slice(0, 100)
+        );
       }
     }
 
@@ -214,38 +219,20 @@ function createStickerModerationPipeline(options = {}) {
     try {
       quarantineResult = convertResult(moderationResult);
     } catch {
-      quarantineResult = {
-        sha256: moderationRecord.sha256,
-        complete: false,
-        decision: 'rejected',
-        engine: ENGINE_NAME,
-        engineVersion: ENGINE_VERSION,
-        checks: {
-          visual: 'review',
-          audio: 'review',
-          context: 'review'
-        },
-        categories: ['MODERATION_RESULT_CONVERSION_FAILED']
-      };
+      quarantineResult = failureResult(
+        moderationRecord.sha256,
+        'MODERATION_RESULT_CONVERSION_FAILED'
+      );
     }
 
     if (
       !isObject(quarantineResult) ||
       quarantineResult.sha256 !== moderationRecord.sha256
     ) {
-      quarantineResult = {
-        sha256: moderationRecord.sha256,
-        complete: false,
-        decision: 'rejected',
-        engine: ENGINE_NAME,
-        engineVersion: ENGINE_VERSION,
-        checks: {
-          visual: 'review',
-          audio: 'review',
-          context: 'review'
-        },
-        categories: ['MODERATION_RESULT_INVALID']
-      };
+      quarantineResult = failureResult(
+        moderationRecord.sha256,
+        'MODERATION_RESULT_INVALID'
+      );
     }
 
     const finalRecord = await quarantine.recordModeration(
@@ -268,9 +255,7 @@ function createStickerModerationPipeline(options = {}) {
     });
   }
 
-  return Object.freeze({
-    process
-  });
+  return Object.freeze({ process });
 }
 
 function createDefaultModerationEngine(analyzers = {}) {
