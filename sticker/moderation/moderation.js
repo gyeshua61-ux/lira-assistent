@@ -1,4 +1,203 @@
-  if (!requiredFlags.every(key =>
+'use strict';
+
+const fs = require('node:fs/promises');
+const fsNative = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const ENGINE_NAME = 'LIRA_STICKER_MODERATION';
+const ENGINE_VERSION = '1.1.0';
+const HASH_PATTERN = /^[a-f0-9]{64}$/i;
+const MAX_VISUAL_FILES_PER_STREAM = 1200;
+const MAX_AUDIO_FILES_PER_STREAM = 30;
+const MAX_CATEGORIES = 50;
+const MAX_CATEGORY_LENGTH = 100;
+
+class ModerationError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'ModerationError';
+    this.code = code;
+  }
+}
+
+function isObject(value) {
+  return Boolean(value) &&
+    typeof value === 'object' &&
+    !Array.isArray(value);
+}
+
+function isHash(value) {
+  return typeof value === 'string' &&
+    HASH_PATTERN.test(value);
+}
+
+function isInside(parent, candidate) {
+  const relative = path.relative(parent, candidate);
+
+  return relative !== '' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    relative !== '..' &&
+    !path.isAbsolute(relative);
+}
+
+function normalizeAnalyzerResult(result, label) {
+  if (
+    !isObject(result) ||
+    !['passed', 'failed', 'review'].includes(result.status)
+  ) {
+    throw new ModerationError(
+      'ANALYZER_RESULT_INVALID',
+      `El analizador ${label} devolvió un resultado inválido.`
+    );
+  }
+
+  const categories = Array.isArray(result.categories)
+    ? result.categories
+        .slice(0, MAX_CATEGORIES)
+        .map(value =>
+          String(value).slice(0, MAX_CATEGORY_LENGTH)
+        )
+    : [];
+
+  return Object.freeze({
+    status: result.status,
+    categories
+  });
+}
+
+function combineResults(results) {
+  if (!results.length) return 'review';
+
+  if (results.some(result => result.status === 'failed')) {
+    return 'failed';
+  }
+
+  if (results.some(result => result.status === 'review')) {
+    return 'review';
+  }
+
+  return 'passed';
+}
+
+function getAnalyzerFunction(analyzer) {
+  if (typeof analyzer === 'function') {
+    return analyzer;
+  }
+
+  if (
+    isObject(analyzer) &&
+    typeof analyzer.analyze === 'function'
+  ) {
+    return analyzer.analyze.bind(analyzer);
+  }
+
+  return null;
+}
+
+async function sha256File(filePath) {
+  const hash = crypto.createHash('sha256');
+
+  const stream = fsNative.createReadStream(filePath, {
+    flags: 'r'
+  });
+
+  for await (const chunk of stream) {
+    hash.update(chunk);
+  }
+
+  return hash.digest('hex');
+}
+
+async function verifyArtifact(
+  file,
+  expectedDirectory,
+  expectedPrefix,
+  expectedExtension
+) {
+  if (
+    !isObject(file) ||
+    typeof file.name !== 'string' ||
+    typeof file.path !== 'string' ||
+    !path.isAbsolute(file.path) ||
+    !Number.isSafeInteger(file.sizeBytes) ||
+    file.sizeBytes <= 0 ||
+    !isHash(file.sha256)
+  ) {
+    throw new ModerationError(
+      'ARTIFACT_REPORT_INVALID',
+      'Un artefacto no tiene metadatos válidos.'
+    );
+  }
+
+  if (
+    path.basename(file.name) !== file.name ||
+    !file.name.startsWith(expectedPrefix) ||
+    !file.name.endsWith(expectedExtension) ||
+    path.resolve(file.path) !==
+      path.resolve(expectedDirectory, file.name)
+  ) {
+    throw new ModerationError(
+      'ARTIFACT_PATH_INVALID',
+      'La ruta de un artefacto no coincide con su grupo.'
+    );
+  }
+
+  const stat = await fs.lstat(file.path);
+
+  if (
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    stat.size !== file.sizeBytes
+  ) {
+    throw new ModerationError(
+      'ARTIFACT_FILE_INVALID',
+      'Un artefacto no es un archivo regular íntegro.'
+    );
+  }
+
+  const actualHash = await sha256File(file.path);
+
+  if (actualHash !== file.sha256) {
+    throw new ModerationError(
+      'ARTIFACT_HASH_MISMATCH',
+      'El hash de un artefacto no coincide con el informe.'
+    );
+  }
+
+  return Object.freeze({
+    path: file.path,
+    sha256: actualHash,
+    sizeBytes: stat.size
+  });
+}
+
+async function verifyInspectionReport(report) {
+  if (
+    !isObject(report) ||
+    report.inspector !== 'LIRA_MEDIA_INSPECTOR' ||
+    report.version !== 2 ||
+    report.state !== 'valid' ||
+    !isHash(report.sha256) ||
+    !isObject(report.metadata) ||
+    !isObject(report.artifacts) ||
+    !isObject(report.validation)
+  ) {
+    throw new ModerationError(
+      'INSPECTION_REPORT_INVALID',
+      'El informe del inspector no es válido.'
+    );
+  }
+
+  const requiredFlags = [
+    'signatureVerified',
+    'metadataVerified',
+    'decodingVerified',
+    'integrityVerified',
+    'framesExtracted',
+    'audioExtracted'
+  ];
+    if (!requiredFlags.every(key =>
     report.validation[key] === true
   )) {
     throw new ModerationError(
@@ -201,7 +400,7 @@ function createModerationEngine(options = {}) {
     options.engineVersion.trim()
       ? options.engineVersion.trim().slice(0, 80)
       : ENGINE_VERSION;
-  async function runVisual(files, report) {
+    async function runVisual(files, report) {
     const visualFiles = files.filter(
       entry => entry.kind === 'visual'
     );
@@ -395,8 +594,7 @@ function createModerationEngine(options = {}) {
       );
 
       let context;
-
-      if (!contextAnalyzer) {
+            if (!contextAnalyzer) {
         context = {
           status: 'review',
           categories: ['CONTEXT_ANALYZER_NOT_CONFIGURED']
@@ -474,7 +672,7 @@ function createModerationEngine(options = {}) {
         categories: Object.freeze(categories),
         completedAt: new Date().toISOString()
       });
-        } catch (error) {
+    } catch (error) {
       return makeIncompleteResult(
         report,
         error,
@@ -606,4 +804,4 @@ module.exports = {
   ModerationError,
   ENGINE_NAME,
   ENGINE_VERSION
-};  
+};
