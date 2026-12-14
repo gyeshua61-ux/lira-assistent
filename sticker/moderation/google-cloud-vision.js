@@ -4,8 +4,10 @@
 const path = require('node:path');
 
 const ANALYZER_NAME = 'LIRA_GOOGLE_CLOUD_VISION';
-const ANALYZER_VERSION = '1.0.0';
+const ANALYZER_VERSION = '1.0.1';
+
 const DEFAULT_TIMEOUT_MS = 10000;
+const MIN_TIMEOUT_MS = 1000;
 const MAX_TIMEOUT_MS = 60000;
 
 const LIKELIHOOD_SCORE = Object.freeze({
@@ -46,21 +48,39 @@ function normalizeLikelihood(value) {
   return Object.prototype.hasOwnProperty.call(
     LIKELIHOOD_SCORE,
     normalized
-  ) ? normalized : 'UNKNOWN';
+  )
+    ? normalized
+    : 'UNKNOWN';
+}
+
+function reviewResult(category) {
+  return {
+    status: 'review',
+    categories: [category]
+  };
 }
 
 function mapSafeSearchResponse(response) {
-  const annotation = response?.safeSearchAnnotation;
+  if (
+    !response ||
+    typeof response !== 'object' ||
+    Array.isArray(response)
+  ) {
+    return reviewResult('GOOGLE_VISION_RESPONSE_INVALID');
+  }
+
+  if (response.error) {
+    return reviewResult('GOOGLE_VISION_API_ERROR');
+  }
+
+  const annotation = response.safeSearchAnnotation;
 
   if (
     !annotation ||
     typeof annotation !== 'object' ||
     Array.isArray(annotation)
   ) {
-    return {
-      status: 'review',
-      categories: ['GOOGLE_VISION_ANNOTATION_MISSING']
-    };
+    return reviewResult('GOOGLE_VISION_ANNOTATION_MISSING');
   }
 
   const adult = normalizeLikelihood(annotation.adult);
@@ -70,10 +90,13 @@ function mapSafeSearchResponse(response) {
   const categories = [];
   let status = 'passed';
 
-  if (LIKELIHOOD_SCORE[adult] >= LIKELIHOOD_SCORE.LIKELY) {
+  // Solo VERY_LIKELY produce rechazo automático.
+  // LIKELY y POSSIBLE requieren revisión.
+  if (adult === 'VERY_LIKELY') {
     status = 'failed';
     categories.push('EXPLICIT_ADULT_CONTENT');
   } else if (
+    adult === 'LIKELY' ||
     adult === 'POSSIBLE' ||
     adult === 'UNKNOWN'
   ) {
@@ -81,17 +104,31 @@ function mapSafeSearchResponse(response) {
     categories.push('ADULT_CONTENT_UNCERTAIN');
   }
 
+  // El contenido sugerente no se rechaza automáticamente.
   if (
-    LIKELIHOOD_SCORE[racy] >= LIKELIHOOD_SCORE.POSSIBLE
+    racy === 'POSSIBLE' ||
+    racy === 'LIKELY' ||
+    racy === 'VERY_LIKELY' ||
+    racy === 'UNKNOWN'
   ) {
-    if (status !== 'failed') status = 'review';
+    if (status !== 'failed') {
+      status = 'review';
+    }
+
     categories.push('SUGGESTIVE_CONTENT_REVIEW');
   }
 
+  // La violencia se envía a revisión, no se bloquea automáticamente.
   if (
-    LIKELIHOOD_SCORE[violence] >= LIKELIHOOD_SCORE.POSSIBLE
+    violence === 'POSSIBLE' ||
+    violence === 'LIKELY' ||
+    violence === 'VERY_LIKELY' ||
+    violence === 'UNKNOWN'
   ) {
-    if (status !== 'failed') status = 'review';
+    if (status !== 'failed') {
+      status = 'review';
+    }
+
     categories.push('VIOLENCE_REQUIRES_REVIEW');
   }
 
@@ -100,7 +137,10 @@ function mapSafeSearchResponse(response) {
     racy === 'UNKNOWN' ||
     violence === 'UNKNOWN'
   ) {
-    if (status !== 'failed') status = 'review';
+    if (status !== 'failed') {
+      status = 'review';
+    }
+
     categories.push('GOOGLE_VISION_PARTIAL_CLASSIFICATION');
   }
 
@@ -111,8 +151,13 @@ function mapSafeSearchResponse(response) {
 }
 
 function createGoogleCloudVisionAnalyzer(options = {}) {
-  const timeoutMs = Number.isSafeInteger(options.timeoutMs)
-    ? Math.min(Math.max(options.timeoutMs, 1000), MAX_TIMEOUT_MS)
+  const requestedTimeout = options.timeoutMs;
+
+  const timeoutMs = Number.isSafeInteger(requestedTimeout)
+    ? Math.min(
+        Math.max(requestedTimeout, MIN_TIMEOUT_MS),
+        MAX_TIMEOUT_MS
+      )
     : DEFAULT_TIMEOUT_MS;
 
   let client = options.client || null;
@@ -121,34 +166,45 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
   if (!client) {
     try {
       const vision = require('@google-cloud/vision');
+
+      if (
+        !vision ||
+        typeof vision.ImageAnnotatorClient !== 'function'
+      ) {
+        throw new GoogleVisionError(
+          'GOOGLE_VISION_SDK_INVALID',
+          'El SDK de Google Cloud Vision no es válido.'
+        );
+      }
+
       client = new vision.ImageAnnotatorClient(
         options.clientOptions || {}
       );
     } catch (error) {
       clientError = error;
+      client = null;
     }
   }
 
-  async function analyze(imagePath, context = {}) {
+  async function analyze(imagePath) {
     if (!client) {
-      return {
-        status: 'review',
-        categories: [
-          clientError
-            ? 'GOOGLE_VISION_SDK_OR_CREDENTIALS_UNAVAILABLE'
-            : 'GOOGLE_VISION_CLIENT_NOT_CONFIGURED'
-        ]
-      };
+      return reviewResult(
+        clientError
+          ? 'GOOGLE_VISION_SDK_OR_CREDENTIALS_UNAVAILABLE'
+          : 'GOOGLE_VISION_CLIENT_NOT_CONFIGURED'
+      );
     }
 
     if (
       typeof imagePath !== 'string' ||
+      imagePath.trim().length === 0 ||
       !path.isAbsolute(imagePath)
     ) {
-      return {
-        status: 'review',
-        categories: ['GOOGLE_VISION_IMAGE_PATH_INVALID']
-      };
+      return reviewResult('GOOGLE_VISION_IMAGE_PATH_INVALID');
+    }
+
+    if (typeof client.safeSearchDetection !== 'function') {
+      return reviewResult('GOOGLE_VISION_CLIENT_METHOD_INVALID');
     }
 
     let timeout;
@@ -156,41 +212,48 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
     try {
       const request = client.safeSearchDetection(imagePath);
 
+      if (
+        !request ||
+        typeof request.then !== 'function'
+      ) {
+        return reviewResult('GOOGLE_VISION_REQUEST_INVALID');
+      }
+
       const timeoutPromise = new Promise((resolve, reject) => {
         timeout = setTimeout(() => {
-          reject(new GoogleVisionError(
-            'GOOGLE_VISION_TIMEOUT',
-            'Google Cloud Vision superó el tiempo máximo de respuesta.'
-          ));
+          reject(
+            new GoogleVisionError(
+              'GOOGLE_VISION_TIMEOUT',
+              'Google Cloud Vision superó el tiempo máximo de respuesta.'
+            )
+          );
         }, timeoutMs);
-
-        if (typeof timeout.unref === 'function') timeout.unref();
       });
 
-      const [result] = await Promise.race([
+      const responseTuple = await Promise.race([
         request,
         timeoutPromise
       ]);
 
-      if (!result || typeof result !== 'object') {
-        return {
-          status: 'review',
-          categories: ['GOOGLE_VISION_RESPONSE_INVALID']
-        };
+      if (
+        !Array.isArray(responseTuple) ||
+        !responseTuple[0] ||
+        typeof responseTuple[0] !== 'object'
+      ) {
+        return reviewResult('GOOGLE_VISION_RESPONSE_INVALID');
       }
 
-      return mapSafeSearchResponse(result);
+      return mapSafeSearchResponse(responseTuple[0]);
     } catch (error) {
-      return {
-        status: 'review',
-        categories: [
-          error?.code === 'GOOGLE_VISION_TIMEOUT'
-            ? 'GOOGLE_VISION_TIMEOUT'
-            : 'GOOGLE_VISION_REQUEST_FAILED'
-        ]
-      };
+      return reviewResult(
+        error?.code === 'GOOGLE_VISION_TIMEOUT'
+          ? 'GOOGLE_VISION_TIMEOUT'
+          : 'GOOGLE_VISION_REQUEST_FAILED'
+      );
     } finally {
-      if (timeout) clearTimeout(timeout);
+      if (timeout) {
+        clearTimeout(timeout);
+      }
     }
   }
 
