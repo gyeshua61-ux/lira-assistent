@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('node:fs/promises');
@@ -7,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const ENGINE_NAME = 'LIRA_STICKER_MODERATION';
-const ENGINE_VERSION = '1.0.0';
+const ENGINE_VERSION = '1.1.0';
 const HASH_PATTERN = /^[a-f0-9]{64}$/i;
 const MAX_VISUAL_FILES_PER_STREAM = 1200;
 const MAX_AUDIO_FILES_PER_STREAM = 30;
@@ -54,9 +53,11 @@ function normalizeAnalyzerResult(result, label) {
   }
 
   const categories = Array.isArray(result.categories)
-    ? result.categories.slice(0, MAX_CATEGORIES).map(value =>
-        String(value).slice(0, MAX_CATEGORY_LENGTH)
-      )
+    ? result.categories
+        .slice(0, MAX_CATEGORIES)
+        .map(value =>
+          String(value).slice(0, MAX_CATEGORY_LENGTH)
+        )
     : [];
 
   return Object.freeze({
@@ -79,8 +80,24 @@ function combineResults(results) {
   return 'passed';
 }
 
+function getAnalyzerFunction(analyzer) {
+  if (typeof analyzer === 'function') {
+    return analyzer;
+  }
+
+  if (
+    isObject(analyzer) &&
+    typeof analyzer.analyze === 'function'
+  ) {
+    return analyzer.analyze.bind(analyzer);
+  }
+
+  return null;
+}
+
 async function sha256File(filePath) {
   const hash = crypto.createHash('sha256');
+
   const stream = fsNative.createReadStream(filePath, {
     flags: 'r'
   });
@@ -191,7 +208,12 @@ async function verifyInspectionReport(report) {
   }
 
   const { videoStreams, audioStreams } = report.metadata;
-  const { directory, frames, audioSegments } = report.artifacts;
+
+  const {
+    directory,
+    frames,
+    audioSegments
+  } = report.artifacts;
 
   if (
     !Array.isArray(videoStreams) ||
@@ -274,8 +296,7 @@ async function verifyInspectionReport(report) {
       });
     }
   }
-
-  const seenAudio = new Set();
+    const seenAudio = new Set();
 
   for (const group of audioSegments) {
     if (
@@ -352,12 +373,25 @@ async function verifyInspectionReport(report) {
 }
 
 function createModerationEngine(options = {}) {
-  const visualAnalyzer = options.visualAnalyzer;
-  const audioAnalyzer = options.audioAnalyzer;
-  const contextAnalyzer = options.contextAnalyzer;
+  const visualAnalyzer = getAnalyzerFunction(
+    options.visualAnalyzer
+  );
+
+  const secondaryVisualAnalyzer = getAnalyzerFunction(
+    options.secondaryVisualAnalyzer
+  );
+
+  const audioAnalyzer = getAnalyzerFunction(
+    options.audioAnalyzer
+  );
+
+  const contextAnalyzer = getAnalyzerFunction(
+    options.contextAnalyzer
+  );
 
   const engine =
-    typeof options.engine === 'string' && options.engine.trim()
+    typeof options.engine === 'string' &&
+    options.engine.trim()
       ? options.engine.trim().slice(0, 120)
       : ENGINE_NAME;
 
@@ -368,35 +402,84 @@ function createModerationEngine(options = {}) {
       : ENGINE_VERSION;
 
   async function runVisual(files, report) {
-    if (typeof visualAnalyzer !== 'function') {
+    const visualFiles = files.filter(
+      entry => entry.kind === 'visual'
+    );
+
+    if (!visualFiles.length) {
+      return {
+        status: 'review',
+        categories: ['VISUAL_ARTIFACTS_MISSING']
+      };
+    }
+
+    if (!visualAnalyzer) {
       return {
         status: 'review',
         categories: ['VISUAL_ANALYZER_NOT_CONFIGURED']
       };
     }
 
-    const results = [];
-
-    for (const item of files.filter(
-      entry => entry.kind === 'visual'
-    )) {
-      const result = await visualAnalyzer(
-        item.file.path,
-        {
-          sha256: report.sha256,
-          streamIndex: item.streamIndex,
-          metadata: report.metadata
-        }
-      );
-
-      results.push(
-        normalizeAnalyzerResult(result, 'visual')
-      );
+    if (!secondaryVisualAnalyzer) {
+      return {
+        status: 'review',
+        categories: [
+          'SECONDARY_VISUAL_ANALYZER_NOT_CONFIGURED'
+        ]
+      };
     }
 
+    const primaryResults = [];
+    const secondaryResults = [];
+
+    for (const item of visualFiles) {
+      const context = {
+        sha256: report.sha256,
+        streamIndex: item.streamIndex,
+        metadata: report.metadata
+      };
+
+      const primaryRaw = await visualAnalyzer(
+        item.file.path,
+        context
+      );
+
+      const primary = normalizeAnalyzerResult(
+        primaryRaw,
+        'visual primario'
+      );
+
+      primaryResults.push(primary);
+
+      const secondaryRaw = await secondaryVisualAnalyzer(
+        item.file.path,
+        context
+      );
+
+      const secondary = normalizeAnalyzerResult(
+        secondaryRaw,
+        'visual secundario'
+      );
+
+      secondaryResults.push(secondary);
+    }
+
+    const primaryStatus = combineResults(primaryResults);
+    const secondaryStatus = combineResults(secondaryResults);
+
+    const combinedStatus = combineResults([
+      { status: primaryStatus },
+      { status: secondaryStatus }
+    ]);
+
     return {
-      status: combineResults(results),
-      categories: results.flatMap(item => item.categories)
+      status: combinedStatus,
+      primaryStatus,
+      secondaryStatus,
+      categories: [
+        ...primaryResults.flatMap(item => item.categories),
+        ...secondaryResults.flatMap(item => item.categories)
+      ].slice(0, MAX_CATEGORIES)
     };
   }
 
@@ -408,7 +491,7 @@ function createModerationEngine(options = {}) {
       };
     }
 
-    if (typeof audioAnalyzer !== 'function') {
+    if (!audioAnalyzer) {
       return {
         status: 'review',
         categories: ['AUDIO_ANALYZER_NOT_CONFIGURED']
@@ -464,10 +547,9 @@ function createModerationEngine(options = {}) {
         verified.allArtifacts,
         report
       );
+            let context;
 
-      let context;
-
-      if (typeof contextAnalyzer !== 'function') {
+      if (!contextAnalyzer) {
         context = {
           status: 'review',
           categories: ['CONTEXT_ANALYZER_NOT_CONFIGURED']
@@ -478,6 +560,10 @@ function createModerationEngine(options = {}) {
             metadata: report.metadata,
             visual: {
               status: visual.status,
+              categories: visual.categories
+            },
+            secondaryVisual: {
+              status: visual.secondaryStatus || 'review',
               categories: visual.categories
             },
             audio: {
@@ -491,6 +577,7 @@ function createModerationEngine(options = {}) {
 
       const checks = {
         visual: visual.status,
+        secondaryVisual: visual.secondaryStatus || 'review',
         audio: audio.status,
         context: context.status
       };
@@ -503,6 +590,7 @@ function createModerationEngine(options = {}) {
 
       const statuses = [
         checks.visual,
+        checks.secondaryVisual,
         checks.context,
         ...(checks.audio === 'not_applicable'
           ? []
@@ -568,6 +656,7 @@ function makeIncompleteResult(
     engineVersion,
     checks: Object.freeze({
       visual: 'review',
+      secondaryVisual: 'review',
       audio: 'review',
       context: 'review'
     }),
@@ -601,6 +690,7 @@ function toQuarantineResult(result) {
         : ENGINE_VERSION,
       checks: {
         visual: 'review',
+        secondaryVisual: 'review',
         audio: 'review',
         context: 'review'
       },
@@ -619,6 +709,7 @@ function toQuarantineResult(result) {
         visual: result.checks.visual === 'not_applicable'
           ? 'review'
           : result.checks.visual,
+        secondaryVisual: result.checks.secondaryVisual || 'review',
         audio: result.checks.audio,
         context: result.checks.context
       },
@@ -629,15 +720,32 @@ function toQuarantineResult(result) {
     };
   }
 
+  const secondaryVisualPassed =
+    result.checks.secondaryVisual === 'passed';
+
+  const allRequiredChecksPassed =
+    result.checks.visual === 'passed' &&
+    secondaryVisualPassed &&
+    result.checks.context === 'passed' &&
+    (
+      result.checks.audio === 'passed' ||
+      result.checks.audio === 'not_applicable'
+    );
+
   return {
     sha256: result.sha256,
     complete: true,
-    decision: result.decision === 'approved'
-      ? 'approved'
-      : 'rejected',
+    decision:
+      result.decision === 'approved' &&
+      allRequiredChecksPassed
+        ? 'approved'
+        : 'rejected',
     engine: result.engine,
     engineVersion: result.engineVersion,
-    checks: result.checks,
+    checks: {
+      ...result.checks,
+      secondaryVisual: result.checks.secondaryVisual || 'review'
+    },
     categories: Array.isArray(result.categories)
       ? result.categories.slice(0, MAX_CATEGORIES)
       : []
