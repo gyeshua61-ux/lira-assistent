@@ -122,7 +122,6 @@ async function createFixture(options = {}) {
     audioSegments
   };
 }
-
 async function removeFixture(fixture) {
   await fs.rm(fixture.root, {
     recursive: true,
@@ -210,6 +209,7 @@ test('aprueba cuando todas las comprobaciones pasan', async () => {
     await removeFixture(fixture);
   }
 });
+
 test('analiza todos los segmentos de audio', async () => {
   const fixture = await createFixture({
     withAudio: true
@@ -233,7 +233,6 @@ test('analiza todos los segmentos de audio', async () => {
     await removeFixture(fixture);
   }
 });
-
 test('rechaza contenido marcado por el analizador visual', async () => {
   const fixture = await createFixture();
 
@@ -357,7 +356,6 @@ test('detecta un artefacto modificado', async () => {
     await removeFixture(fixture);
   }
 });
-
 test('la revisión pendiente no se convierte en aprobación', () => {
   const result = toQuarantineResult({
     sha256: 'a'.repeat(64),
@@ -377,6 +375,7 @@ test('la revisión pendiente no se convierte en aprobación', () => {
   assert.equal(result.complete, true);
   assert.equal(result.checks.visual, 'review');
 });
+
 test(
   'no activa Google Vision automáticamente',
   async () => {
@@ -404,7 +403,9 @@ test(
         'review'
       );
 
-      assert.equal(calls.visual, 1);
+      // El analizador visual no se ejecuta
+      // cuando falta el analizador secundario.
+      assert.equal(calls.visual, undefined);
       assert.equal(calls.context, 1);
     } finally {
       await removeFixture(fixture);
