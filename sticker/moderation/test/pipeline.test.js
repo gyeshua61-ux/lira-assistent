@@ -133,6 +133,11 @@ function passingAnalyzers(calls = {}) {
       return { status: 'passed', categories: [] };
     },
 
+    secondaryVisualAnalyzer: async () => {
+      calls.secondaryVisual = (calls.secondaryVisual || 0) + 1;
+      return { status: 'passed', categories: [] };
+    },
+
     audioAnalyzer: async () => {
       calls.audio = (calls.audio || 0) + 1;
       return { status: 'passed', categories: [] };
@@ -183,7 +188,7 @@ test('aprueba cuando todas las comprobaciones pasan', async () => {
   try {
     const engine = createModerationEngine(
       passingAnalyzers(calls)
-    );
+          );
 
     const result = await engine.moderate(
       fixture.report
