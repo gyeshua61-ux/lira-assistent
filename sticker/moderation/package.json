@@ -1,3 +1,4 @@
+
 {
   "name": "lira-sticker-moderation",
   "version": "1.0.0",
@@ -6,7 +7,7 @@
   "main": "pipeline.js",
   "type": "commonjs",
   "scripts": {
-    "check": "node --check moderation.js && node --check pipeline.js && node --check test/moderation.test.js && node --check test/pipeline.test.js",
+    "check": "node --check moderation.js && node --check pipeline.js && node --check google-cloud-vision.js && node --check test/moderation.test.js && node --check test/pipeline.test.js && node --check test/google-cloud-vision.test.js",
     "test": "node --test test/*.test.js",
     "test:ci": "npm run check && npm test"
   },
