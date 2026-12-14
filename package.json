@@ -12,7 +12,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@google-cloud/vision": "^5.3.7",
     "@octokit/auth-app": "^8.0.0",
     "@octokit/rest": "^22.0.0",
     "cors": "^2.8.5",
