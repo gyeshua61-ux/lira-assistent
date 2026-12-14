@@ -122,6 +122,7 @@ async function createFixture(options = {}) {
     audioSegments
   };
 }
+
 async function removeFixture(fixture) {
   await fs.rm(fixture.root, {
     recursive: true,
@@ -183,7 +184,6 @@ test('acepta el límite real de 301 fotogramas', async () => {
     await removeFixture(fixture);
   }
 });
-
 test('aprueba cuando todas las comprobaciones pasan', async () => {
   const fixture = await createFixture();
   const calls = {};
@@ -233,6 +233,7 @@ test('analiza todos los segmentos de audio', async () => {
     await removeFixture(fixture);
   }
 });
+
 test('rechaza contenido marcado por el analizador visual', async () => {
   const fixture = await createFixture();
 
@@ -371,8 +372,8 @@ test('la revisión pendiente no se convierte en aprobación', () => {
     categories: ['VISUAL_UNCERTAIN']
   });
 
-  assert.equal(result.decision, 'rejected');
-  assert.equal(result.complete, true);
+  assert.equal(result.decision, 'review_required');
+  assert.equal(result.complete, false);
   assert.equal(result.checks.visual, 'review');
 });
 
