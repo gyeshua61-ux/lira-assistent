@@ -378,7 +378,7 @@ test('la revisión pendiente nunca se convierte en aprobación', () => {
     categories: ['VISUAL_UNCERTAIN']
   });
 
-  assert.equal(result.decision, 'rejected');
-  assert.equal(result.complete, true);
+  assert.equal(result.decision, 'review_required');
+  assert.equal(result.complete, false);
   assert.equal(result.checks.visual, 'review');
 });
