@@ -9,6 +9,7 @@ const {
   createGoogleCloudVisionAnalyzer,
   mapSafeSearchResponse,
   normalizeLikelihood,
+  buildClientOptions,
   ANALYZER_NAME,
   ANALYZER_VERSION
 } = require('../google-cloud-vision');
@@ -36,9 +37,67 @@ test('identifica correctamente el adaptador y su versión', () => {
   });
 
   assert.equal(analyzer.name, ANALYZER_NAME);
-  assert.equal(analyzer.version, '1.0.1');
-  assert.equal(ANALYZER_VERSION, '1.0.1');
+  assert.equal(analyzer.version, '1.0.2');
+  assert.equal(ANALYZER_VERSION, '1.0.2');
   assert.equal(typeof analyzer.analyze, 'function');
+});
+
+test('construye opciones desde credenciales JSON válidas', () => {
+  const options = buildClientOptions({
+    GOOGLE_CLOUD_CREDENTIALS_JSON: JSON.stringify({
+      type: 'service_account',
+      project_id: 'lira-e44ae',
+      client_email: 'vision@example.iam.gserviceaccount.com',
+      private_key: '-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----'
+    })
+  });
+
+  assert.equal(options.projectId, 'lira-e44ae');
+  assert.equal(
+    options.credentials.client_email,
+    'vision@example.iam.gserviceaccount.com'
+  );
+  assert.ok(
+    options.credentials.private_key.includes('BEGIN PRIVATE KEY')
+  );
+});
+
+test('conserva opciones adicionales del cliente', () => {
+  const options = buildClientOptions(
+    {},
+    { apiEndpoint: 'vision.googleapis.com' }
+  );
+
+  assert.equal(options.apiEndpoint, 'vision.googleapis.com');
+});
+
+test('permite ADC cuando no existe variable JSON', () => {
+  const options = buildClientOptions({});
+
+  assert.deepEqual(options, {});
+});
+
+test('rechaza JSON de credenciales mal formado', () => {
+  assert.throws(
+    () => buildClientOptions({
+      GOOGLE_CLOUD_CREDENTIALS_JSON: '{invalid-json'
+    }),
+    error =>
+      error.code === 'GOOGLE_VISION_CREDENTIALS_JSON_INVALID'
+  );
+});
+
+test('rechaza credenciales sin campos obligatorios', () => {
+  assert.throws(
+    () => buildClientOptions({
+      GOOGLE_CLOUD_CREDENTIALS_JSON: JSON.stringify({
+        type: 'service_account',
+        project_id: 'lira-e44ae'
+      })
+    }),
+    error =>
+      error.code === 'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID'
+  );
 });
 
 test('normaliza los valores numéricos de likelihood', () => {
@@ -66,9 +125,7 @@ test('rechaza automáticamente adult VERY_LIKELY', () => {
   });
 
   assert.equal(result.status, 'failed');
-  assert.ok(
-    result.categories.includes('EXPLICIT_ADULT_CONTENT')
-  );
+  assert.ok(result.categories.includes('EXPLICIT_ADULT_CONTENT'));
 });
 
 test('envía adult LIKELY a revisión, no a rechazo', () => {
@@ -79,9 +136,7 @@ test('envía adult LIKELY a revisión, no a rechazo', () => {
   });
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes('ADULT_CONTENT_UNCERTAIN')
-  );
+  assert.ok(result.categories.includes('ADULT_CONTENT_UNCERTAIN'));
 });
 
 test('envía adult POSSIBLE a revisión', () => {
@@ -92,9 +147,7 @@ test('envía adult POSSIBLE a revisión', () => {
   });
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes('ADULT_CONTENT_UNCERTAIN')
-  );
+  assert.ok(result.categories.includes('ADULT_CONTENT_UNCERTAIN'));
 });
 
 test('envía contenido sugerente a revisión', () => {
@@ -105,9 +158,7 @@ test('envía contenido sugerente a revisión', () => {
   });
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes('SUGGESTIVE_CONTENT_REVIEW')
-  );
+  assert.ok(result.categories.includes('SUGGESTIVE_CONTENT_REVIEW'));
 });
 
 test('envía violencia a revisión sin rechazo automático', () => {
@@ -118,9 +169,7 @@ test('envía violencia a revisión sin rechazo automático', () => {
   });
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes('VIOLENCE_REQUIRES_REVIEW')
-  );
+  assert.ok(result.categories.includes('VIOLENCE_REQUIRES_REVIEW'));
 });
 
 test('una clasificación desconocida obliga a revisión', () => {
@@ -132,9 +181,7 @@ test('una clasificación desconocida obliga a revisión', () => {
 
   assert.equal(result.status, 'review');
   assert.ok(
-    result.categories.includes(
-      'GOOGLE_VISION_PARTIAL_CLASSIFICATION'
-    )
+    result.categories.includes('GOOGLE_VISION_PARTIAL_CLASSIFICATION')
   );
 });
 
@@ -142,33 +189,23 @@ test('una respuesta nula obliga a revisión', () => {
   const result = mapSafeSearchResponse(null);
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes('GOOGLE_VISION_RESPONSE_INVALID')
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_RESPONSE_INVALID'));
 });
 
 test('una respuesta con error de API obliga a revisión', () => {
   const result = mapSafeSearchResponse({
-    error: {
-      message: 'API unavailable'
-    }
+    error: { message: 'API unavailable' }
   });
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes('GOOGLE_VISION_API_ERROR')
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_API_ERROR'));
 });
 
 test('una anotación ausente obliga a revisión', () => {
   const result = mapSafeSearchResponse({});
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes(
-      'GOOGLE_VISION_ANNOTATION_MISSING'
-    )
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_ANNOTATION_MISSING'));
 });
 
 test('aprueba una respuesta segura y completa', () => {
@@ -181,12 +218,10 @@ test('aprueba una respuesta segura y completa', () => {
 });
 
 test('analiza una imagen usando un cliente simulado', async () => {
-  const expected = {
-    safeSearchAnnotation: safeAnnotation()
-  };
-
   const analyzer = createGoogleCloudVisionAnalyzer({
-    client: fakeClient([expected])
+    client: fakeClient([
+      { safeSearchAnnotation: safeAnnotation() }
+    ])
   });
 
   const result = await analyzer.analyze(
@@ -207,35 +242,23 @@ test('rechaza una ruta de imagen relativa', async () => {
   const result = await analyzer.analyze('frame.jpg');
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes(
-      'GOOGLE_VISION_IMAGE_PATH_INVALID'
-    )
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_IMAGE_PATH_INVALID'));
 });
 
 test('una función de cliente ausente obliga a revisión', async () => {
-  const analyzer = createGoogleCloudVisionAnalyzer({
-    client: {}
-  });
+  const analyzer = createGoogleCloudVisionAnalyzer({ client: {} });
 
   const result = await analyzer.analyze(
     path.resolve('/tmp/lira-frame.jpg')
   );
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes(
-      'GOOGLE_VISION_CLIENT_METHOD_INVALID'
-    )
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_CLIENT_METHOD_INVALID'));
 });
 
 test('una solicitud que no devuelve una promesa obliga a revisión', async () => {
   const analyzer = createGoogleCloudVisionAnalyzer({
-    client: {
-      safeSearchDetection: () => null
-    }
+    client: { safeSearchDetection: () => null }
   });
 
   const result = await analyzer.analyze(
@@ -243,11 +266,7 @@ test('una solicitud que no devuelve una promesa obliga a revisión', async () =>
   );
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes(
-      'GOOGLE_VISION_REQUEST_INVALID'
-    )
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_REQUEST_INVALID'));
 });
 
 test('un error de solicitud obliga a revisión', async () => {
@@ -264,11 +283,7 @@ test('un error de solicitud obliga a revisión', async () => {
   );
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes(
-      'GOOGLE_VISION_REQUEST_FAILED'
-    )
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_REQUEST_FAILED'));
 });
 
 test('una respuesta vacía del cliente obliga a revisión', async () => {
@@ -281,11 +296,7 @@ test('una respuesta vacía del cliente obliga a revisión', async () => {
   );
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes(
-      'GOOGLE_VISION_RESPONSE_INVALID'
-    )
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_RESPONSE_INVALID'));
 });
 
 test('una solicitud que supera el tiempo máximo obliga a revisión', async () => {
@@ -301,7 +312,5 @@ test('una solicitud que supera el tiempo máximo obliga a revisión', async () =
   );
 
   assert.equal(result.status, 'review');
-  assert.ok(
-    result.categories.includes('GOOGLE_VISION_TIMEOUT')
-  );
+  assert.ok(result.categories.includes('GOOGLE_VISION_TIMEOUT'));
 });
