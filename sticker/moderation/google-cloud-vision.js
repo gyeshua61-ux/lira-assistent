@@ -1,10 +1,9 @@
-
 'use strict';
 
 const path = require('node:path');
 
 const ANALYZER_NAME = 'LIRA_GOOGLE_CLOUD_VISION';
-const ANALYZER_VERSION = '1.0.1';
+const ANALYZER_VERSION = '1.0.2';
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const MIN_TIMEOUT_MS = 1000;
@@ -57,6 +56,71 @@ function reviewResult(category) {
   return {
     status: 'review',
     categories: [category]
+  };
+}
+
+/**
+ * Construye las opciones del cliente sin imprimir ni exponer
+ * el contenido de las credenciales.
+ *
+ * Si existe GOOGLE_CLOUD_CREDENTIALS_JSON, se utiliza esa
+ * cuenta de servicio. Si no existe, el SDK puede recurrir
+ * a Application Default Credentials.
+ */
+function buildClientOptions(
+  env = process.env,
+  clientOptions = {}
+) {
+  const rawCredentials = env.GOOGLE_CLOUD_CREDENTIALS_JSON;
+
+  if (
+    typeof rawCredentials !== 'string' ||
+    rawCredentials.trim() === ''
+  ) {
+    return { ...clientOptions };
+  }
+
+  let parsed;
+
+  try {
+    parsed = JSON.parse(rawCredentials);
+  } catch {
+    throw new GoogleVisionError(
+      'GOOGLE_VISION_CREDENTIALS_JSON_INVALID',
+      'La variable de credenciales JSON no contiene JSON válido.'
+    );
+  }
+
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    typeof parsed.client_email !== 'string' ||
+    parsed.client_email.trim() === '' ||
+    typeof parsed.private_key !== 'string' ||
+    !parsed.private_key.includes('BEGIN PRIVATE KEY')
+  ) {
+    throw new GoogleVisionError(
+      'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID',
+      'La credencial JSON no contiene los campos requeridos.'
+    );
+  }
+
+  const credentials = {
+    client_email: parsed.client_email,
+    private_key: parsed.private_key
+  };
+
+  const projectId =
+    typeof parsed.project_id === 'string' &&
+    parsed.project_id.trim() !== ''
+      ? parsed.project_id
+      : undefined;
+
+  return {
+    ...clientOptions,
+    ...(projectId ? { projectId } : {}),
+    credentials
   };
 }
 
@@ -149,7 +213,6 @@ function mapSafeSearchResponse(response) {
     categories: [...new Set(categories)]
   };
 }
-
 function createGoogleCloudVisionAnalyzer(options = {}) {
   const requestedTimeout = options.timeoutMs;
 
@@ -177,9 +240,12 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
         );
       }
 
-      client = new vision.ImageAnnotatorClient(
+      const clientOptions = buildClientOptions(
+        process.env,
         options.clientOptions || {}
       );
+
+      client = new vision.ImageAnnotatorClient(clientOptions);
     } catch (error) {
       clientError = error;
       client = null;
@@ -189,9 +255,15 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
   async function analyze(imagePath) {
     if (!client) {
       return reviewResult(
-        clientError
-          ? 'GOOGLE_VISION_SDK_OR_CREDENTIALS_UNAVAILABLE'
-          : 'GOOGLE_VISION_CLIENT_NOT_CONFIGURED'
+        clientError?.code ===
+          'GOOGLE_VISION_CREDENTIALS_JSON_INVALID'
+          ? 'GOOGLE_VISION_CREDENTIALS_JSON_INVALID'
+          : clientError?.code ===
+              'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID'
+            ? 'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID'
+            : clientError
+              ? 'GOOGLE_VISION_SDK_OR_CREDENTIALS_UNAVAILABLE'
+              : 'GOOGLE_VISION_CLIENT_NOT_CONFIGURED'
       );
     }
 
@@ -268,6 +340,7 @@ module.exports = {
   createGoogleCloudVisionAnalyzer,
   mapSafeSearchResponse,
   normalizeLikelihood,
+  buildClientOptions,
   GoogleVisionError,
   ANALYZER_NAME,
   ANALYZER_VERSION
