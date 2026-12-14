@@ -197,7 +197,7 @@ async function hashFile(filePath) {
     }
 
     const after = await handle.stat();
-        if (
+    if (
       before.size !== after.size ||
       before.ino !== after.ino ||
       before.dev !== after.dev ||
@@ -215,7 +215,6 @@ async function hashFile(filePath) {
     await handle.close().catch(() => {});
   }
 }
-
 /*
  * Inventario privado de todos los archivos producidos por el inspector.
  * Detecta enlaces simbólicos, archivos especiales, cambios durante el hash,
@@ -399,7 +398,8 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
         409
       );
     }
-        if (
+
+    if (
       path.basename(file.name) !== file.name ||
       !file.name.startsWith(expectedPrefix) ||
       !file.name.endsWith(expectedExtension) ||
@@ -601,11 +601,9 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       );
     }
   }
-    }
 
   return collected.files;
 }
-
 async function verifyInspectionArtifacts(record) {
   const inspection = record.inspection;
   if (
@@ -800,7 +798,7 @@ function createQuarantine(options = {}) {
       await handle?.close().catch(() => {});
       await fs.rm(temporary, { force: true }).catch(() => {});
       throw error;
-          }
+    }
   }
 
   // Los bloqueos abandonados nunca se roban automáticamente. El worker debe operar
@@ -818,7 +816,7 @@ function createQuarantine(options = {}) {
       lockHandle = await fs.open(lockPath, 'wx', 0o600);
       await lockHandle.writeFile(JSON.stringify({ pid: process.pid, createdAt: now() }));
       await lockHandle.sync();
-    } catch (error) {
+          } catch (error) {
       await lockHandle?.close().catch(() => {});
       if (error.code === 'EEXIST') {
         throw new QuarantineError(
@@ -998,7 +996,7 @@ function createQuarantine(options = {}) {
       delete safe.inspection.artifactsDirectory;
       delete safe.inspection.artifactsRoot;
       delete safe.inspection.artifactManifest;
-          }
+    }
 
     return safe;
   }
@@ -1017,8 +1015,7 @@ function createQuarantine(options = {}) {
 
     return sanitizeRecord(record);
   }
-
-  function compactInspection(report, artifactsDirectory, artifactsRoot, artifactManifest) {
+    function compactInspection(report, artifactsDirectory, artifactsRoot, artifactManifest) {
     return {
       inspector: report.inspector || null,
       version: report.version || null,
@@ -1201,7 +1198,8 @@ function createQuarantine(options = {}) {
             409
           );
         }
-                artifactsDirectory = await fs.realpath(report.artifacts.directory);
+
+        artifactsDirectory = await fs.realpath(report.artifacts.directory);
         const artifactStat = await fs.lstat(artifactsDirectory);
 
         if (
@@ -1218,7 +1216,7 @@ function createQuarantine(options = {}) {
         }
 
         if (report.inspector === 'LIRA_MEDIA_INSPECTOR') {
-          artifactManifest = await validateInspectorArtifactReport(
+                   artifactManifest = await validateInspectorArtifactReport(
             report,
             record,
             artifactsDirectory
@@ -1421,6 +1419,10 @@ function createQuarantine(options = {}) {
           }
         });
         return sanitizeRecord(record);
+          }
+                }
+        });
+        return sanitizeRecord(record);
       }
 
       record = await transitionLocked(
@@ -1449,7 +1451,8 @@ function createQuarantine(options = {}) {
       return sanitizeRecord(record);
     });
   }
-    async function releaseApproved(id, destinationRoot) {
+
+  async function releaseApproved(id, destinationRoot) {
     assertInitialized();
 
     if (typeof destinationRoot !== 'string' || !path.isAbsolute(destinationRoot)) {
@@ -1619,7 +1622,7 @@ function createQuarantine(options = {}) {
       } finally {
         await input?.close().catch(() => {});
         await output?.close().catch(() => {});
-      }
+              }
 
       record = {
         ...record,
@@ -1640,8 +1643,9 @@ function createQuarantine(options = {}) {
 
       return sanitizeRecord(record);
     });
-        }
-    async function removeInspectionArtifacts(record, configuredRoot) {
+  }
+
+  async function removeInspectionArtifacts(record, configuredRoot) {
     const artifactsPath = record.inspection?.artifactsDirectory;
     const rootSetting = configuredRoot ||
       record.inspection?.artifactsRoot ||
@@ -1752,7 +1756,6 @@ function createQuarantine(options = {}) {
 
     return results;
   }
-
   return Object.freeze({
     init,
     receiveFile,
@@ -1772,3 +1775,5 @@ module.exports = {
   QuarantineError,
   STATES
 };
+
+        
