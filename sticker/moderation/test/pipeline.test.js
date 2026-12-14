@@ -13,6 +13,10 @@ const {
   toQuarantineResult
 } = require('../moderation');
 
+const {
+  createDefaultModerationEngine
+} = require('../pipeline');
+
 async function createFixture(options = {}) {
   const root = await fs.mkdtemp(
     path.join(os.tmpdir(), 'lira-moderation-')
@@ -150,6 +154,15 @@ function passingAnalyzers(calls = {}) {
   };
 }
 
+function safeAnnotation(overrides = {}) {
+  return {
+    adult: 'VERY_UNLIKELY',
+    racy: 'VERY_UNLIKELY',
+    violence: 'VERY_UNLIKELY',
+    ...overrides
+  };
+}
+
 test('verifica un informe íntegro del inspector', async () => {
   const fixture = await createFixture();
 
@@ -188,7 +201,7 @@ test('aprueba cuando todas las comprobaciones pasan', async () => {
   try {
     const engine = createModerationEngine(
       passingAnalyzers(calls)
-          );
+    );
 
     const result = await engine.moderate(
       fixture.report
@@ -206,6 +219,7 @@ test('aprueba cuando todas las comprobaciones pasan', async () => {
     await removeFixture(fixture);
   }
 });
+
 test('analiza todos los segmentos de audio', async () => {
   const fixture = await createFixture({
     withAudio: true
@@ -329,7 +343,6 @@ test('un error del analizador nunca produce aprobación', async () => {
     await removeFixture(fixture);
   }
 });
-
 test('detecta un artefacto modificado', async () => {
   const fixture = await createFixture();
 
@@ -373,3 +386,108 @@ test('la revisión pendiente no se convierte en aprobación', () => {
   assert.equal(result.complete, true);
   assert.equal(result.checks.visual, 'review');
 });
+
+test(
+  'conecta Google Cloud Vision automáticamente como segundo analizador',
+  async () => {
+    const fixture = await createFixture();
+    const calls = {};
+    let googleVisionCalls = 0;
+    let analyzedPath = null;
+
+    try {
+      const {
+        secondaryVisualAnalyzer,
+        ...baseAnalyzers
+      } = passingAnalyzers(calls);
+
+      const googleClient = {
+        safeSearchDetection: async imagePath => {
+          googleVisionCalls += 1;
+          analyzedPath = imagePath;
+
+          return [{
+            safeSearchAnnotation: safeAnnotation()
+          }];
+        }
+      };
+
+      const engine = createDefaultModerationEngine({
+        ...baseAnalyzers,
+        googleCloudVisionOptions: {
+          client: googleClient
+        }
+      });
+
+      const result = await engine.moderate(
+        fixture.report
+      );
+
+      assert.equal(result.complete, true);
+      assert.equal(result.decision, 'approved');
+      assert.equal(result.checks.visual, 'passed');
+      assert.equal(result.checks.secondaryVisual, 'passed');
+
+      assert.equal(googleVisionCalls, 1);
+      assert.equal(analyzedPath, fixture.frames[0].path);
+      assert.equal(calls.visual, 1);
+      assert.equal(calls.context, 1);
+    } finally {
+      await removeFixture(fixture);
+    }
+  }
+);
+
+test(
+  'respeta el analizador secundario personalizado y no lo sustituye',
+  async () => {
+    const fixture = await createFixture();
+    const calls = {};
+    let customAnalyzerCalls = 0;
+    let googleVisionCalls = 0;
+
+    try {
+      const googleClient = {
+        safeSearchDetection: async () => {
+          googleVisionCalls += 1;
+
+          return [{
+            safeSearchAnnotation: safeAnnotation()
+          }];
+        }
+      };
+
+      const engine = createDefaultModerationEngine({
+        ...passingAnalyzers(calls),
+
+        secondaryVisualAnalyzer: async () => {
+          customAnalyzerCalls += 1;
+
+          return {
+            status: 'passed',
+            categories: []
+          };
+        },
+
+        googleCloudVisionOptions: {
+          client: googleClient
+        }
+      });
+
+      const result = await engine.moderate(
+        fixture.report
+      );
+
+      assert.equal(result.complete, true);
+      assert.equal(result.decision, 'approved');
+      assert.equal(result.checks.secondaryVisual, 'passed');
+
+      assert.equal(customAnalyzerCalls, 1);
+      assert.equal(googleVisionCalls, 0);
+      assert.equal(calls.visual, 1);
+      assert.equal(calls.context, 1);
+    } finally {
+      await removeFixture(fixture);
+    }
+  }
+);
