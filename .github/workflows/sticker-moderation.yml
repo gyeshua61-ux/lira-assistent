@@ -1,0 +1,50 @@
+name: Sticker Moderation CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'sticker/moderation/**'
+      - 'sticker/quarantine/**'
+      - 'sticker/inspector/**'
+      - '.github/workflows/sticker-moderation.yml'
+
+  pull_request:
+    paths:
+      - 'sticker/moderation/**'
+      - 'sticker/quarantine/**'
+      - 'sticker/inspector/**'
+      - '.github/workflows/sticker-moderation.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sticker-moderation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  moderation:
+    name: Moderation Pipeline Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check moderation package
+        working-directory: sticker/moderation
+        run: npm run check
+
+      - name: Run moderation pipeline tests
+        working-directory: sticker/moderation
+        run: npm test
