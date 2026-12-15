@@ -398,10 +398,9 @@ function createDefaultModerationEngine(analyzers = {}) {
       createCloudflareWhisperAnalyzer(
         isObject(cloudflareOptions)
           ? cloudflareOptions
-          : {}
+                  : {}
       );
-        }
-    }
+  }
 
   return createModerationEngine(resolvedAnalyzers);
 }
