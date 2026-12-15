@@ -249,6 +249,7 @@ fun LIRAApp() {
                             "home" -> currentScreen = "home"
                             "explore" -> currentScreen = "explore"
                             "create" -> currentScreen = "create"
+                            "stickers" -> currentScreen = "stickers"
                             "profile" -> currentScreen = "profile"
                             "group" -> currentScreen = "group"
                         }
@@ -264,7 +265,8 @@ fun LIRAApp() {
                         currentScreen = "publicProfile"
                     }
                 )
-                                "group" -> GroupScreen(
+
+                "group" -> GroupScreen(
                     onBack = { currentScreen = "home" },
                     onOpenProjects = { currentScreen = "projects" }
                 )
@@ -287,6 +289,10 @@ fun LIRAApp() {
 
                 "create" -> PlaceholderScreen(
                     title = "Crear publicación",
+                    onBack = { currentScreen = "home" }
+                )
+
+                "stickers" -> LiraStickerScreen(
                     onBack = { currentScreen = "home" }
                 )
 
@@ -398,7 +404,7 @@ fun WelcomeScreen(
                 .fillMaxWidth()
                 .height(54.dp),
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.outlinedButtonColors(
+                        colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = LiraWhite
             )
         ) {
@@ -538,6 +544,7 @@ fun ProfileCheckErrorScreen(
         }
     }
 }
+
 @Composable
 fun CompleteProfileScreen(
     email: String,
@@ -798,7 +805,7 @@ fun AuthScreen(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Nombre visible") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(12.dp),
                 colors = authFieldColors(),
                 enabled = !isLoading && !accountCreated
             )
@@ -880,7 +887,8 @@ fun AuthScreen(
         } else {
             Spacer(modifier = Modifier.height(14.dp))
         }
-                if (errorMessage.isNotBlank()) {
+
+        if (errorMessage.isNotBlank()) {
             Text(
                 text = errorMessage,
                 color = LiraError,
@@ -1169,6 +1177,7 @@ fun PasswordRecoveryScreen(
         Spacer(modifier = Modifier.height(50.dp))
     }
 }
+
 @Composable
 fun ProfileScreen(
     email: String,
@@ -1197,8 +1206,7 @@ fun ProfileScreen(
             color = LiraMuted,
             fontSize = 14.sp
         )
-
-        Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = email,
@@ -1277,6 +1285,7 @@ fun PlaceholderScreen(
         }
     }
 }
+
 @Composable
 fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = LiraWhite,
