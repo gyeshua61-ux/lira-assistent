@@ -1,3 +1,4 @@
+
 'use strict';
 
 const fs = require('node:fs/promises');
@@ -398,46 +399,53 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
     }
 
     const results = new Array(imagePaths.length);
-    const prepared = [];
 
-    for (let index = 0; index < imagePaths.length; index += 1) {
-      try {
-        const content = await readImageFile(imagePaths[index]);
+    /*
+     * Leer y enviar un máximo de 16 imágenes por iteración.
+     * No conservar buffers de lotes anteriores.
+     */
+    for (
+      let offset = 0;
+      offset < imagePaths.length;
+      offset += MAX_BATCH_SIZE
+    ) {
+      const batchIndexes = [];
+      const batchRequests = [];
 
-        prepared.push({
-          index,
-          request: {
+      for (
+        let index = offset;
+        index < Math.min(offset + MAX_BATCH_SIZE, imagePaths.length);
+        index += 1
+      ) {
+        try {
+          const content = await readImageFile(imagePaths[index]);
+
+          batchIndexes.push(index);
+          batchRequests.push({
             image: { content },
             features: [{
               type: 'SAFE_SEARCH_DETECTION'
             }]
-          }
-        });
-      } catch (error) {
-        results[index] = reviewResult(
-          error?.code === 'GOOGLE_VISION_IMAGE_PATH_INVALID' ||
-          error?.code === 'GOOGLE_VISION_IMAGE_FILE_INVALID'
-            ? error.code
-            : 'GOOGLE_VISION_IMAGE_READ_FAILED'
-        );
+          });
+        } catch (error) {
+          results[index] = reviewResult(
+            error?.code === 'GOOGLE_VISION_IMAGE_PATH_INVALID' ||
+            error?.code === 'GOOGLE_VISION_IMAGE_FILE_INVALID'
+              ? error.code
+              : 'GOOGLE_VISION_IMAGE_READ_FAILED'
+          );
+        }
       }
-    }
 
-    for (
-      let offset = 0;
-      offset < prepared.length;
-      offset += MAX_BATCH_SIZE
-    ) {
-      const batch = prepared.slice(
-        offset,
-        offset + MAX_BATCH_SIZE
-      );
+      if (batchRequests.length === 0) {
+        continue;
+      }
 
       let timeout;
 
       try {
         const request = client.batchAnnotateImages({
-          requests: batch.map(item => item.request)
+          requests: batchRequests
         });
 
         if (
@@ -464,10 +472,10 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
         if (
           !response ||
           !Array.isArray(response.responses) ||
-          response.responses.length !== batch.length
+          response.responses.length !== batchRequests.length
         ) {
-          for (const item of batch) {
-            results[item.index] = reviewResult(
+          for (const originalIndex of batchIndexes) {
+            results[originalIndex] = reviewResult(
               'GOOGLE_VISION_BATCH_RESPONSE_INVALID'
             );
           }
@@ -475,8 +483,9 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
           continue;
         }
 
-        response.responses.forEach((item, index) => {
-          const originalIndex = batch[index].index;
+        response.responses.forEach((item, batchIndex) => {
+          const originalIndex = batchIndexes[batchIndex];
+
           results[originalIndex] = mapSafeSearchResponse(item);
         });
       } catch (error) {
@@ -485,12 +494,17 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
             ? 'GOOGLE_VISION_TIMEOUT'
             : 'GOOGLE_VISION_BATCH_REQUEST_FAILED';
 
-        for (const item of batch) {
-          results[item.index] = reviewResult(category);
+        for (const originalIndex of batchIndexes) {
+          results[originalIndex] = reviewResult(category);
         }
       } finally {
         timeout?.clear();
       }
+
+      /*
+       * Al terminar esta iteración, los buffers del lote
+       * dejan de estar referenciados por esta función.
+       */
     }
 
     return results.map(
@@ -535,3 +549,4 @@ module.exports = {
   MAX_BATCH_SIZE,
   MAX_IMAGE_BYTES
 };
+
