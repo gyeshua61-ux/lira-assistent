@@ -184,6 +184,7 @@ test('acepta el límite real de 301 fotogramas', async () => {
     await removeFixture(fixture);
   }
 });
+
 test('aprueba cuando todas las comprobaciones pasan', async () => {
   const fixture = await createFixture();
   const calls = {};
@@ -198,7 +199,7 @@ test('aprueba cuando todas las comprobaciones pasan', async () => {
     );
 
     assert.equal(result.complete, true);
-    assert.equal(result.decision, 'approved');
+        assert.equal(result.decision, 'approved');
     assert.equal(result.checks.visual, 'passed');
     assert.equal(result.checks.audio, 'not_applicable');
     assert.equal(result.checks.context, 'passed');
@@ -357,6 +358,7 @@ test('detecta un artefacto modificado', async () => {
     await removeFixture(fixture);
   }
 });
+
 test('la revisión pendiente no se convierte en aprobación', () => {
   const result = toQuarantineResult({
     sha256: 'a'.repeat(64),
@@ -378,16 +380,15 @@ test('la revisión pendiente no se convierte en aprobación', () => {
 });
 
 test(
-  'no activa Google Vision automáticamente',
+  'permite el analizador visual primario sin uno secundario',
   async () => {
     const fixture = await createFixture();
     const calls = {};
 
     try {
-      const {
-        secondaryVisualAnalyzer,
-        ...baseAnalyzers
-      } = passingAnalyzers(calls);
+      const baseAnalyzers = passingAnalyzers(calls);
+
+      delete baseAnalyzers.secondaryVisualAnalyzer;
 
       const engine = createDefaultModerationEngine(
         baseAnalyzers
@@ -398,22 +399,21 @@ test(
       );
 
       assert.equal(result.complete, true);
-      assert.equal(result.decision, 'review_required');
+      assert.equal(result.decision, 'approved');
+      assert.equal(result.checks.visual, 'passed');
       assert.equal(
         result.checks.secondaryVisual,
-        'review'
+        'not_applicable'
       );
 
-      // El analizador visual no se ejecuta
-      // cuando falta el analizador secundario.
-      assert.equal(calls.visual, undefined);
+      assert.equal(calls.visual, 1);
+      assert.equal(calls.secondaryVisual, undefined);
       assert.equal(calls.context, 1);
     } finally {
       await removeFixture(fixture);
     }
   }
 );
-
 test(
   'respeta el analizador secundario personalizado',
   async () => {
