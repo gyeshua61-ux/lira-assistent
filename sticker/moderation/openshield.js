@@ -142,19 +142,37 @@ function mapOpenShieldResponse(payload) {
     ...new Set(categories)
   ].slice(0, 30);
 
-  // La acción reject del proveedor es autoritativa.
-  // No se limita el rechazo a una lista parcial de categorías.
-  if (action === 'reject') {
+  const rejectedCategories = rejected.map(
+    id => mappedCategories[id] ||
+      `OPENSHIELD_UNMAPPED_${id.toUpperCase()}`
+  );
+
+  // Solo se rechazan automáticamente categorías bloqueadas
+  // que el proveedor haya incluido expresamente en reject_reason.
+  const blockedCategories = new Set([
+    'EXPLICIT_SEXUAL_CONTENT',
+    'GRAPHIC_VIOLENCE'
+  ]);
+
+  const blockedRejectedCategories = rejectedCategories.filter(
+    category => blockedCategories.has(category)
+  );
+
+  if (
+    action === 'reject' &&
+    blockedRejectedCategories.length > 0
+  ) {
     return {
       status: 'failed',
-      categories: uniqueCategories.length
-        ? uniqueCategories
-        : ['OPENSHIELD_REJECTED_CONTENT']
+      categories: [...new Set(blockedRejectedCategories)]
     };
   }
 
+  // Un rechazo genérico o una categoría no bloqueada se deriva
+  // a revisión; nunca se interpreta como bloqueo automático.
   if (
     action === 'review' ||
+    action === 'reject' ||
     uniqueCategories.length > 0
   ) {
     return {
