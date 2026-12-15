@@ -11,49 +11,83 @@ const MODEL_DIR = path.resolve(
 );
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
-const USER_AGENT = "LIRA-Sticker-Model-Loader/1.1";
+const USER_AGENT = "LIRA-Sticker-Model-Loader/1.2";
 
 const FILES = [
   {
     name: "image-safety-classifier-s.onnx",
     repository: "OwenElliott/image-safety-classifier-s",
     revision: "eb8b0b203952b70db191e990217174af4af39767",
-    file: "onnx/image-safety-classifier-s.onnx"
+    file: "onnx/image-safety-classifier-s.onnx",
+    size: 23701765,
+    sha256: "fef443ed68ae25ed693b6fef9e456071692ed3963cff4168acb39c3de6f017e7"
   },
   {
     name: "yamnet.onnx",
-    repository: "audiomagic/yamnet-onnx",
-    revision: "f25b741c2f0bdc6d7e6db24b5fddda23347dbafd",
-    file: "yamnet.onnx"
+    repository: "rostrumstudios/yamnet",
+    revision: "8a60ee8ab77a3306461331f5011a1df603f4b38b",
+    file: "yamnet.onnx",
+    size: 16093603,
+    sha256: "1510041dce24a2e9e84ec546807ac408ae496da6d1ed41bc3ccba649623f8e19"
   },
   {
     name: "yamnet_class_map.csv",
-    repository: "audiomagic/yamnet-onnx",
-    revision: "f25b741c2f0bdc6d7e6db24b5fddda23347dbafd",
-    file: "yamnet_class_map.csv"
+    repository: "rostrumstudios/yamnet",
+    revision: "8a60ee8ab77a3306461331f5011a1df603f4b38b",
+    file: "yamnet_class_map.csv",
+    size: 14096,
+    sha256: "cdf24d193e196d9e95912a2667051ae203e92a2ba09449218ccb40ef787c6df2"
+  },
+  {
+    name: "visual-LICENSE.txt",
+    repository: "OwenElliott/image-safety-classifier-s",
+    revision: "eb8b0b203952b70db191e990217174af4af39767",
+    file: "LICENSE",
+    gitBlob: true
+  },
+  {
+    name: "visual-SwiftFormer-LICENSE.txt",
+    repository: "OwenElliott/image-safety-classifier-s",
+    revision: "eb8b0b203952b70db191e990217174af4af39767",
+    file: "LICENSE-APACHE-SwiftFormer",
+    gitBlob: true
+  },
+  {
+    name: "audio-LICENSE.txt",
+    repository: "rostrumstudios/yamnet",
+    revision: "8a60ee8ab77a3306461331f5011a1df603f4b38b",
+    file: "LICENSE",
+    gitBlob: true
+  },
+  {
+    name: "audio-class-map-LICENSE.txt",
+    repository: "rostrumstudios/yamnet",
+    revision: "8a60ee8ab77a3306461331f5011a1df603f4b38b",
+    file: "LICENSE-class-map",
+    gitBlob: true
   }
 ];
 
 const LICENSES = [
   {
-    model: "image-safety-classifier-s",
+    file: "visual-LICENSE.txt",
     license: "MIT",
-    url: "https://huggingface.co/OwenElliott/image-safety-classifier-s"
+    source: "OwenElliott/image-safety-classifier-s"
   },
   {
-    model: "SwiftFormer backbone",
+    file: "visual-SwiftFormer-LICENSE.txt",
     license: "Apache-2.0",
-    url: "https://huggingface.co/OwenElliott/image-safety-classifier-s"
+    source: "SwiftFormer"
   },
   {
-    model: "YAMNet ONNX",
+    file: "audio-LICENSE.txt",
     license: "Apache-2.0",
-    url: "https://huggingface.co/audiomagic/yamnet-onnx"
+    source: "Google YAMNet"
   },
   {
-    model: "AudioSet class labels",
-    license: "CC-BY-4.0",
-    url: "https://huggingface.co/audiomagic/yamnet-onnx"
+    file: "audio-class-map-LICENSE.txt",
+    license: "CC-BY-SA-4.0",
+    source: "AudioSet class map"
   }
 ];
 
@@ -69,20 +103,15 @@ function sha256File(filePath) {
 }
 
 function getTreeUrl(item) {
-  const repository = item.repository;
-  const revision = encodeURIComponent(item.revision);
-
   return (
-    `https://huggingface.co/api/models/${repository}` +
-    `/tree/${revision}?recursive=true&expand=true`
+    `https://huggingface.co/api/models/${item.repository}` +
+    `/tree/${item.revision}?recursive=true&expand=true`
   );
 }
 
-async function getTrustedFileMetadata(item) {
+async function getGitBlobMetadata(item) {
   const response = await fetch(getTreeUrl(item), {
-    headers: {
-      "User-Agent": USER_AGENT
-    },
+    headers: { "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(30000)
   });
 
@@ -96,9 +125,7 @@ async function getTrustedFileMetadata(item) {
   const entries = await response.json();
 
   if (!Array.isArray(entries)) {
-    throw new Error(
-      `Respuesta de metadatos inválida para ${item.name}`
-    );
+    throw new Error("Metadatos del repositorio inválidos.");
   }
 
   const entry = entries.find(candidate =>
@@ -109,40 +136,30 @@ async function getTrustedFileMetadata(item) {
 
   if (!entry) {
     throw new Error(
-      `El archivo no existe en la revisión fijada: ${item.file}`
+      `No existe el archivo fijado: ${item.file}`
     );
   }
 
-  const lfs = entry.lfs || {};
-  const rawDigest = String(lfs.oid || "").toLowerCase();
-  const digest = rawDigest.replace(/^sha256:/, "");
+  const oid = String(entry.oid || "").toLowerCase();
+  const size = Number(entry.size);
 
-  if (!/^[a-f0-9]{64}$/.test(digest)) {
+  if (!/^[a-f0-9]{40}$/.test(oid)) {
     throw new Error(
-      `Hugging Face no proporcionó un SHA-256 LFS verificable ` +
-      `para ${item.name}. Descarga bloqueada.`
+      `Identificador Git inválido para ${item.name}`
     );
   }
 
-  const size = Number(lfs.size || entry.size || 0);
-
-  if (!Number.isSafeInteger(size) || size <= 0) {
+  if (
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    size > 2 * 1024 * 1024
+  ) {
     throw new Error(
-      `Tamaño de archivo no verificable para ${item.name}`
+      `Tamaño de licencia inválido: ${item.name}`
     );
   }
 
-  if (size > MAX_FILE_SIZE) {
-    throw new Error(
-      `El archivo supera el límite de ${MAX_FILE_SIZE} bytes: ` +
-      item.name
-    );
-  }
-
-  return {
-    sha256: digest,
-    size
-  };
+  return { oid, size };
 }
 
 function getDownloadUrl(item) {
@@ -163,48 +180,40 @@ async function downloadFile(item, metadata) {
 
   const response = await fetch(getDownloadUrl(item), {
     redirect: "follow",
-    headers: {
-      "User-Agent": USER_AGENT
-    },
+    headers: { "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(180000)
   });
 
   if (!response.ok || !response.body) {
     throw new Error(
-      `Descarga fallida para ${item.name}: HTTP ${response.status}`
+      `Descarga fallida: HTTP ${response.status}`
     );
   }
 
-  const declaredLength = Number(
-    response.headers.get("content-length") || 0
+  const expectedSize = metadata.size;
+  const expectedSha256 = metadata.sha256;
+  const expectedGitOid = metadata.oid;
+
+  const hash = crypto.createHash(
+    expectedGitOid ? "sha1" : "sha256"
   );
 
-  if (
-    declaredLength > 0 &&
-    declaredLength !== metadata.size
-  ) {
-    throw new Error(
-      `El tamaño anunciado no coincide con los metadatos: ${item.name}`
-    );
+  if (expectedGitOid) {
+    hash.update(`blob ${expectedSize}\0`);
   }
 
-  const hash = crypto.createHash("sha256");
   let totalBytes = 0;
 
   const verifier = new Transform({
     transform(chunk, encoding, callback) {
       totalBytes += chunk.length;
 
-      if (totalBytes > MAX_FILE_SIZE) {
+      if (
+        totalBytes > MAX_FILE_SIZE ||
+        totalBytes > expectedSize
+      ) {
         callback(
-          new Error(`Tamaño máximo superado: ${item.name}`)
-        );
-        return;
-      }
-
-      if (totalBytes > metadata.size) {
-        callback(
-          new Error(`Tamaño superior al esperado: ${item.name}`)
+          new Error(`Tamaño excedido: ${item.name}`)
         );
         return;
       }
@@ -223,17 +232,17 @@ async function downloadFile(item, metadata) {
 
     const actualDigest = hash.digest("hex");
 
-    if (totalBytes !== metadata.size) {
+    if (totalBytes !== expectedSize) {
       throw new Error(
-        `Tamaño incompleto para ${item.name}: ` +
-        `${totalBytes}/${metadata.size}`
+        `Tamaño incorrecto: ${totalBytes}/${expectedSize}`
       );
     }
 
-    if (actualDigest !== metadata.sha256) {
+    const expectedDigest = expectedGitOid || expectedSha256;
+
+    if (actualDigest !== expectedDigest) {
       throw new Error(
-        `SHA-256 incorrecto para ${item.name}. ` +
-        `El archivo no será instalado.`
+        `Integridad incorrecta para ${item.name}`
       );
     }
 
@@ -242,7 +251,8 @@ async function downloadFile(item, metadata) {
     return {
       name: item.name,
       bytes: totalBytes,
-      sha256: actualDigest,
+      integrity: expectedGitOid ? "git-blob-sha1" : "sha256",
+      digest: actualDigest,
       verified: true
     };
   } catch (error) {
@@ -264,24 +274,58 @@ async function verifyExistingFile(item, metadata) {
   const stat = fs.statSync(filePath);
 
   if (!stat.isFile() || stat.size !== metadata.size) {
-    throw new Error(
-      `Tamaño incorrecto para ${item.name}`
-    );
+    throw new Error(`Tamaño incorrecto: ${item.name}`);
   }
 
-  const actualDigest = await sha256File(filePath);
+  let actualDigest;
 
-  if (actualDigest !== metadata.sha256) {
-    throw new Error(
-      `SHA-256 incorrecto para ${item.name}`
-    );
+  if (metadata.oid) {
+    const hash = crypto.createHash("sha1");
+    hash.update(`blob ${stat.size}\0`);
+
+    const input = fs.createReadStream(filePath);
+
+    for await (const chunk of input) {
+      hash.update(chunk);
+    }
+
+    actualDigest = hash.digest("hex");
+  } else {
+    actualDigest = await sha256File(filePath);
+  }
+
+  const expectedDigest = metadata.oid || metadata.sha256;
+
+  if (actualDigest !== expectedDigest) {
+    throw new Error(`Integridad incorrecta: ${item.name}`);
   }
 
   return {
     name: item.name,
     bytes: stat.size,
-    sha256: actualDigest,
+    digest: actualDigest,
     verified: true
+  };
+}
+
+async function getMetadata(item) {
+  if (item.gitBlob) {
+    return getGitBlobMetadata(item);
+  }
+
+  if (
+    !/^[a-f0-9]{64}$/.test(item.sha256) ||
+    !Number.isSafeInteger(item.size) ||
+    item.size <= 0
+  ) {
+    throw new Error(
+      `Hash o tamaño fijado inválido: ${item.name}`
+    );
+  }
+
+  return {
+    sha256: item.sha256,
+    size: item.size
   };
 }
 
@@ -295,11 +339,9 @@ async function main() {
 
   for (const item of FILES) {
     try {
-      console.log(
-        `Consultando integridad: ${item.name}`
-      );
+      console.log(`Verificando fuente: ${item.name}`);
 
-      const metadata = await getTrustedFileMetadata(item);
+      const metadata = await getMetadata(item);
 
       const result = checkOnly
         ? await verifyExistingFile(item, metadata)
@@ -307,10 +349,7 @@ async function main() {
 
       results.push(result);
 
-      console.log(
-        `${checkOnly ? "Verificado" : "Descargado y verificado"}: ` +
-        item.name
-      );
+      console.log(`Correcto: ${item.name}`);
     } catch (error) {
       errors.push({
         file: item.name,
@@ -325,7 +364,7 @@ async function main() {
 
   const report = {
     engine: "LIRA_MODEL_DOWNLOADER",
-    version: "1.1.0",
+    version: "1.2.0",
     complete:
       errors.length === 0 &&
       results.length === FILES.length,
