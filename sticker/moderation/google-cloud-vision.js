@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('node:fs/promises');
@@ -61,6 +60,75 @@ function reviewResult(category) {
     status: 'review',
     categories: [category]
   };
+}
+
+function sanitizeDiagnosticText(value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return undefined;
+  }
+
+  const safe = value
+    .replace(
+      /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi,
+      '[REDACTED_PRIVATE_KEY]'
+    )
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(
+      /(["']?(?:private[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|api[_-]?key|authorization|token)["']?\s*[:=]\s*)(?:"(?:\\.|[^"])*"|'[^']*'|[^\s,;]+)/gi,
+      '$1[REDACTED]'
+    )
+    .replace(
+      /([?&](?:access_token|refresh_token|api_key|token)=)[^&\s]+/gi,
+      '$1[REDACTED]'
+    )
+    .replace(/[A-Za-z0-9+/]{120,}={0,2}/g, '[REDACTED_LONG_VALUE]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  if (!safe) return undefined;
+  return safe.slice(0, 500);
+}
+
+function safeDiagnosticCode(value) {
+  if (Number.isSafeInteger(value)) {
+    return value;
+  }
+
+  if (
+    typeof value === 'string' &&
+    /^[A-Za-z0-9_.-]{1,64}$/.test(value)
+  ) {
+    return value;
+  }
+
+  return undefined;
+}
+
+function logGoogleVisionError(stage, error, logger) {
+  if (!logger || typeof logger.error !== 'function') {
+    return;
+  }
+
+  const diagnostic = { stage };
+  const code = safeDiagnosticCode(error?.code);
+  const status = safeDiagnosticCode(error?.status);
+  const message = sanitizeDiagnosticText(error?.message);
+  const details = sanitizeDiagnosticText(error?.details);
+
+  if (code !== undefined) diagnostic.code = code;
+  if (status !== undefined) diagnostic.status = status;
+  if (message) diagnostic.message = message;
+  if (details && details !== message) {
+    diagnostic.details = details;
+  }
+
+  try {
+    logger.error('[GOOGLE_VISION_DIAGNOSTIC]', diagnostic);
+  } catch {
+    // El registro nunca debe interrumpir la moderación.
+  }
 }
 
 function buildClientOptions(
@@ -289,6 +357,7 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
 
   let client = options.client || null;
   let clientError = null;
+  const logger = options.logger || console;
 
   if (!client) {
     try {
@@ -313,6 +382,7 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
     } catch (error) {
       clientError = error;
       client = null;
+      logGoogleVisionError('CLIENT_INITIALIZATION_ERROR', error, logger);
     }
   }
 
@@ -362,6 +432,54 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
       ) {
         return reviewResult(error.code);
       }
+
+      logGoogleVisionError('SINGLE_REQUEST_ERROR', error, logger);
+
+      return reviewResult(
+        error?.code === 'GOOGLE_VISION_TIMEOUT'
+          ? 'GOOGLE_VISION_TIMEOUT'
+          : 'GOOGLE_VISION_REQUEST_FAILED'
+      );
+    } finally {
+      timeout?.clear();
+    }
+    }
+        await readImageFile(imagePath);
+
+      const request = client.safeSearchDetection(imagePath);
+
+      if (
+        !request ||
+        typeof request.then !== 'function'
+      ) {
+        return reviewResult('GOOGLE_VISION_REQUEST_INVALID');
+      }
+
+      timeout = createTimeoutPromise(timeoutMs);
+
+      const responseTuple = await Promise.race([
+        request,
+        timeout.promise
+      ]);
+
+      if (
+        !Array.isArray(responseTuple) ||
+        !responseTuple[0] ||
+        typeof responseTuple[0] !== 'object'
+      ) {
+        return reviewResult('GOOGLE_VISION_RESPONSE_INVALID');
+      }
+
+      return mapSafeSearchResponse(responseTuple[0]);
+    } catch (error) {
+      if (
+        error?.code === 'GOOGLE_VISION_IMAGE_PATH_INVALID' ||
+        error?.code === 'GOOGLE_VISION_IMAGE_FILE_INVALID'
+      ) {
+        return reviewResult(error.code);
+      }
+
+      logGoogleVisionError('SINGLE_REQUEST_ERROR', error, logger);
 
       return reviewResult(
         error?.code === 'GOOGLE_VISION_TIMEOUT'
@@ -489,6 +607,8 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
           results[originalIndex] = mapSafeSearchResponse(item);
         });
       } catch (error) {
+        logGoogleVisionError('BATCH_REQUEST_ERROR', error, logger);
+
         const category =
           error?.code === 'GOOGLE_VISION_TIMEOUT'
             ? 'GOOGLE_VISION_TIMEOUT'
