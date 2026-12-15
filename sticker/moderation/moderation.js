@@ -197,7 +197,7 @@ async function verifyInspectionReport(report) {
     'framesExtracted',
     'audioExtracted'
   ];
-    if (!requiredFlags.every(key =>
+  if (!requiredFlags.every(key =>
     report.validation[key] === true
   )) {
     throw new ModerationError(
@@ -398,10 +398,8 @@ function createModerationEngine(options = {}) {
     typeof options.engineVersion === 'string' &&
     options.engineVersion.trim()
       ? options.engineVersion.trim().slice(0, 80)
-      : ENGINE_VERSION;
-       ? options.engineVersion.trim().slice(0, 80)
-      : ENGINE_VERSION;
-    async function runVisual(files, report) {
+          : ENGINE_VERSION;
+  async function runVisual(files, report) {
     const visualFiles = files.filter(
       entry => entry.kind === 'visual'
     );
@@ -600,13 +598,13 @@ function createModerationEngine(options = {}) {
           ? []
           : [checks.audio])
       ];
-
-      const decision = statuses.includes('failed')
+            const decision = statuses.includes('failed')
         ? 'rejected'
         : statuses.every(status => status === 'passed')
           ? 'approved'
           : 'review_required';
-           const integrityAfter =
+
+      const integrityAfter =
         await verifyInspectionReport(report);
 
       if (
@@ -649,4 +647,157 @@ function makeIncompleteResult(
   engine,
   engineVersion
 ) {
-  
+  return Object.freeze({
+    sha256: isHash(report?.sha256)
+      ? report.sha256
+      : null,
+    complete: false,
+    decision: 'review_required',
+    engine,
+    engineVersion,
+    checks: Object.freeze({
+      visual: 'review',
+      secondaryVisual: 'review',
+      audio: 'review',
+      context: 'review'
+    }),
+    categories: Object.freeze([
+      String(
+        error?.code || 'MODERATION_INCOMPLETE'
+      ).slice(0, MAX_CATEGORY_LENGTH)
+    ]),
+    error: String(
+      error?.message || 'La moderación no pudo completarse.'
+    ).slice(0, 500)
+  });
+}
+
+function toQuarantineResult(result) {
+  const fallbackChecks = {
+    visual: 'review',
+    secondaryVisual: 'review',
+    audio: 'review',
+    context: 'review'
+  };
+
+  if (
+    !isObject(result) ||
+    !isHash(result.sha256) ||
+    !isObject(result.checks)
+  ) {
+    return {
+      sha256: isHash(result?.sha256) ? result.sha256 : null,
+      complete: false,
+      decision: 'review_required',
+      engine: typeof result?.engine === 'string'
+        ? result.engine
+        : ENGINE_NAME,
+      engineVersion: typeof result?.engineVersion === 'string'
+        ? result.engineVersion
+        : ENGINE_VERSION,
+      checks: fallbackChecks,
+      categories: ['MODERATION_INCOMPLETE']
+    };
+  }
+
+  const allowed = new Set([
+    'passed',
+    'failed',
+    'review',
+    'not_applicable'
+  ]);
+
+  const checks = {
+    visual: result.checks.visual,
+    secondaryVisual: result.checks.secondaryVisual === undefined
+      ? 'not_applicable'
+      : result.checks.secondaryVisual,
+    audio: result.checks.audio,
+    context: result.checks.context
+  };
+
+  const checksValid = Object.entries(checks).every(
+    ([key, value]) =>
+      allowed.has(value) &&
+      (key === 'audio' || key === 'secondaryVisual' || value !== 'not_applicable')
+  );
+
+  if (
+    !checksValid ||
+    typeof result.complete !== 'boolean' ||
+    !['approved', 'rejected', 'review_required'].includes(
+      result.decision
+    )
+  ) {
+    return {
+      sha256: result.sha256,
+      complete: false,
+      decision: 'review_required',
+      engine: typeof result.engine === 'string'
+        ? result.engine
+        : ENGINE_NAME,
+      engineVersion: typeof result.engineVersion === 'string'
+        ? result.engineVersion
+        : ENGINE_VERSION,
+      checks: fallbackChecks,
+      categories: ['MODERATION_RESULT_INVALID']
+    };
+  }
+
+  const failed = Object.values(checks).includes('failed');
+
+  const requiredPassed =
+    checks.visual === 'passed' &&
+    (
+      checks.secondaryVisual === 'passed' ||
+      checks.secondaryVisual === 'not_applicable'
+    ) &&
+    checks.context === 'passed' &&
+    (
+      checks.audio === 'passed' ||
+      checks.audio === 'not_applicable'
+    );
+
+  let decision = result.decision;
+  let complete = result.complete;
+
+  if (failed || decision === 'rejected') {
+    decision = 'rejected';
+    complete = true;
+  } else if (
+    decision !== 'approved' ||
+    !complete ||
+    !requiredPassed
+  ) {
+    decision = 'review_required';
+    complete = false;
+  } else {
+    decision = 'approved';
+    complete = true;
+  }
+
+  return {
+    sha256: result.sha256,
+    complete,
+    decision,
+    engine: typeof result.engine === 'string'
+      ? result.engine
+      : ENGINE_NAME,
+    engineVersion: typeof result.engineVersion === 'string'
+      ? result.engineVersion
+      : ENGINE_VERSION,
+    checks,
+    categories: Array.isArray(result.categories)
+      ? result.categories.slice(0, MAX_CATEGORIES)
+      : []
+  };
+}
+
+module.exports = {
+  createModerationEngine,
+  verifyInspectionReport,
+  toQuarantineResult,
+  ModerationError,
+  ENGINE_NAME,
+  ENGINE_VERSION
+};
