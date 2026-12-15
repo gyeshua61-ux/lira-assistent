@@ -198,7 +198,7 @@ async function hashFile(filePath) {
 
     const after = await handle.stat();
     if (
-            before.size !== after.size ||
+                  before.size !== after.size ||
       before.ino !== after.ino ||
       before.dev !== after.dev ||
       before.mtimeMs !== after.mtimeMs
@@ -398,7 +398,7 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
         'El informe contiene un archivo extraído con datos inválidos.',
         409
       );
-    }
+          }
         if (
       path.basename(file.name) !== file.name ||
       !file.name.startsWith(expectedPrefix) ||
@@ -598,7 +598,7 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       throw new QuarantineError(
         'INSPECTION_EXTRACTED_SIZE_MISMATCH',
         'El tamaño real de los artefactos no coincide con el informe.',
-        409
+                409
       );
     }
   }
@@ -798,7 +798,7 @@ function createQuarantine(options = {}) {
       await fsyncDirectory(directories.records);
     } catch (error) {
       await handle?.close().catch(() => {});
-      await fs.rm(temporary, { force: true }).catch(() => {});
+            await fs.rm(temporary, { force: true }).catch(() => {});
       throw error;
     }
     }
@@ -997,9 +997,8 @@ function createQuarantine(options = {}) {
       delete safe.inspection.artifactsDirectory;
       delete safe.inspection.artifactsRoot;
       delete safe.inspection.artifactManifest;
-    }
-
-    return safe;
+          }
+        return safe;
   }
 
   async function getJob(id, ownerId) {
@@ -1198,7 +1197,7 @@ function createQuarantine(options = {}) {
             'Los resultados del inspector deben ser un directorio real.',
             409
           );
-        }
+                  }
 
         artifactsDirectory = await fs.realpath(report.artifacts.directory);
         const artifactStat = await fs.lstat(artifactsDirectory);
@@ -1308,10 +1307,14 @@ function createQuarantine(options = {}) {
     const audioStreams = record.inspection?.metadata?.audioStreams;
     if (!Array.isArray(audioStreams)) return false;
 
-    const required = ['visual', 'secondaryVisual', 'context'];
+    const required = ['visual', 'context'];
     const allowed = ['passed', 'failed', 'review'];
+    const secondaryStatus = result.checks.secondaryVisual;
 
-    if (!required.every(key => allowed.includes(result.checks[key]))) {
+    if (
+      !required.every(key => allowed.includes(result.checks[key])) ||
+      !['passed', 'failed', 'review', 'not_applicable'].includes(secondaryStatus)
+    ) {
       return false;
     }
 
@@ -1328,12 +1331,20 @@ function createQuarantine(options = {}) {
       return false;
     }
 
+    const allRequiredPassed =
+      result.checks.visual === 'passed' &&
+      (
+        secondaryStatus === 'passed' ||
+        secondaryStatus === 'not_applicable'
+      ) &&
+      result.checks.context === 'passed' &&
+      (
+        audioStatus === 'passed' ||
+        audioStatus === 'not_applicable'
+      );
+
     if (result.decision === 'approved') {
-      return result.complete === true &&
-        result.checks.visual === 'passed' &&
-        result.checks.secondaryVisual === 'passed' &&
-        result.checks.context === 'passed' &&
-        (audioStatus === 'passed' || audioStatus === 'not_applicable');
+      return result.complete === true && allRequiredPassed;
     }
 
     if (result.decision === 'rejected') {
@@ -1341,10 +1352,7 @@ function createQuarantine(options = {}) {
     }
 
     return result.complete === false ||
-      (
-        result.complete === true &&
-        !required.every(key => result.checks[key] === 'passed')
-      );
+      (result.complete === true && !allRequiredPassed);
   }
 
   async function recordModeration(id, result) {
@@ -1389,7 +1397,7 @@ function createQuarantine(options = {}) {
 
       const moderation = {
         decision: result.decision,
-        complete: result.complete,
+                complete: result.complete,
         sha256: result.sha256,
         engine: result.engine.slice(0, 120),
         engineVersion: result.engineVersion.slice(0, 80),
@@ -1589,7 +1597,7 @@ function createQuarantine(options = {}) {
         ) {
           throw new QuarantineError(
             'RELEASE_HASH_MISMATCH',
-            'La copia no conserva la integridad original.',
+                        'La copia no conserva la integridad original.',
             500
           );
         }
@@ -1768,5 +1776,4 @@ module.exports = {
   QuarantineError,
   STATES
 };
-
-        
+      
