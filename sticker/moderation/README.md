@@ -1,84 +1,74 @@
-LIRA — Motor de moderación de stickers
+# LIRA — Moderación local de stickers
 
-Objetivo
+## Objetivo
 
-Analizar el contenido visual, sonoro y contextual de los archivos multimedia antes de permitir su publicación en LIRA.
+Analizar archivos multimedia dentro de la infraestructura de LIRA,
+sin depender de solicitudes a proveedores externos de moderación.
 
-Responsabilidades
+## Arquitectura
 
-1. Analizar los fotogramas extraídos por el inspector.
-2. Analizar todas las pistas de audio presentes.
-3. Evaluar el contexto general del contenido.
-4. Detectar contenido prohibido según la política de LIRA.
-5. Generar una decisión verificable vinculada al SHA-256 original.
-6. Impedir aprobaciones cuando una revisión esté incompleta o sea incierta.
+- `moderation.js`: motor central, integridad, hashes y decisiones.
+- `pipeline.js`: conecta inspección, moderación y cuarentena.
+- `local-moderation.js`: coordina los analizadores locales.
+- `local-visual-analyzer.js`: adaptador para clasificación visual local.
+- `local-audio-analyzer.js`: adaptador para clasificación acústica local.
+- `../inspector/inspector.js`: inspección y extracción multimedia.
+- `../quarantine/quarantine.js`: almacenamiento y estados privados.
 
-Categorías prohibidas
+## Decisiones
 
-- Pornografía y desnudez explícita.
-- Actos sexuales explícitos.
-- Gemidos y sonidos sexuales explícitos.
-- Violencia gráfica.
-- Gore, mutilaciones y exposición explícita de sangre.
+- `approved`: todas las comprobaciones obligatorias pasaron.
+- `rejected`: se detectó una infracción.
+- `review_required`: falta análisis, existe incertidumbre o hubo un error.
 
-Contenido permitido
+Una comprobación incompleta nunca puede aprobar un archivo.
 
-- Música normal y bandas sonoras.
-- Anime y caricaturas no explícitas.
-- Memes y humor.
-- Lenguaje vulgar y malas palabras.
-- Animales, personajes y efectos visuales.
-- Arte y contenido educativo no explícito.
+## Analizadores locales
 
-Decisiones
+El analizador visual recibe cada fotograma mediante:
 
-- "approved": todas las comprobaciones obligatorias fueron satisfactorias.
-- "rejected": se detectó una infracción de la política.
-- "review_required": existe incertidumbre, contradicción o análisis incompleto.
+`classifier.analyzeImage(imagePath, context)`
 
-Una revisión incompleta nunca puede producir una aprobación.
+El analizador acústico recibe cada segmento mediante:
 
-Comprobaciones obligatorias
+`classifier.analyzeAudioSegment(audioPath, context)`
 
-- "visual": análisis de contenido visual.
-- "audio": análisis de todas las pistas de audio.
-- "context": evaluación contextual.
+Los clasificadores deben devolver:
 
-Cuando no exista pista de audio, se utilizará "not_applicable".
+- `status`: `passed`, `failed` o `review`.
+- `categories`: lista de categorías detectadas.
 
-Integridad
+No se ejecutan llamadas de red desde estos adaptadores.
 
-Cada resultado debe estar asociado al SHA-256 del archivo recibido. No se aceptarán resultados correspondientes a otro archivo, artefactos modificados o análisis incompletos.
+## Estado de los modelos
 
-Seguridad
+Los adaptadores están preparados, pero no incluyen todavía modelos
+semánticos instalados.
 
-- No confiar en extensiones ni MIME declarados.
+Cuando no existe un clasificador configurado:
+
+- El análisis visual devuelve `review`.
+- El análisis acústico devuelve `review` si existe una pista de audio.
+- El contexto no puede convertir esos resultados en aprobación.
+- El archivo permanece pendiente de revisión.
+
+La validación técnica del archivo no equivale a detectar contenido
+prohibido.
+
+## Integridad y seguridad
+
+- Verificar el informe original y los hashes de los artefactos.
+- Rechazar rutas inválidas, enlaces simbólicos y archivos alterados.
 - No publicar archivos pendientes.
-- No aprobar ante errores, timeouts o fallos del proveedor.
-- No permitir que un resultado incierto libere un archivo.
+- No aprobar ante errores o resultados incompletos.
 - Mantener los originales en cuarentena privada.
-- No desplegar este módulo en producción hasta completar las pruebas y la integración.
+- No depender de credenciales de proveedores externos.
 
-Cloudflare Workers AI — integración auxiliar de audio
+## Pruebas
 
-Archivo: cloudflare-whisper.js
-Modelo: @cf/openai/whisper-large-v3-turbo
-Endpoint REST: https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/openai/whisper-large-v3-turbo
+Ejecutar:
 
-Variables privadas necesarias en Railway:
-- CLOUDFLARE_ACCOUNT_ID
-- CLOUDFLARE_API_TOKEN
+`npm run test:ci`
 
-El token necesita el permiso Workers AI Read. No se requiere instalar un paquete npm adicional.
-
-El inspector extrae segmentos WAV mono de 16 kHz, de hasta 10 segundos y 1 MB. El adaptador valida el WAV y lo envía codificado en Base64. No guarda ni registra el texto transcrito.
-
-IMPORTANTE: Whisper es reconocimiento de voz (ASR), no un clasificador de gemidos ni de sonidos sexuales no verbales. Por eso el adaptador devuelve "review" incluso cuando la transcripción funciona; una transcripción vacía tampoco equivale a audio seguro. Esta integración no cierra la fase 6/21 ni autoriza la publicación de audio.
-
-El código no reintenta solicitudes. Ante cuota agotada devuelve revisión y no intenta pagar ni cambiar de plan. Mantener Workers Free; no activar Workers Paid, tarjeta ni recargas automáticas.
-
-La factoría createDefaultModerationEngine conecta el adaptador automáticamente cuando no se proporciona un audioAnalyzer personalizado.
-
-Estado
-
-Fase 6/21 — integración auxiliar de Cloudflare preparada; detector acústico no verbal todavía pendiente de validación.
+La integración no debe considerarse lista para publicación hasta
+incorporar y validar los modelos locales de imagen y audio.
