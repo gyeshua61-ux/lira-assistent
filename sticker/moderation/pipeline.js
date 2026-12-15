@@ -3,20 +3,15 @@
 const path = require('node:path');
 
 const {
-  createModerationEngine,
-  toQuarantineResult,
-  verifyInspectionReport,
-  ENGINE_NAME,
-  ENGINE_VERSION
+  toQuarantineResult
 } = require('./moderation');
 
 const {
-  createCloudflareWhisperAnalyzer
-} = require('./cloudflare-whisper');
-
-const {
-  createGoogleCloudVisionAnalyzer
-} = require('./google-cloud-vision');
+  createLocalModerationEngine,
+  createStructuralContextAnalyzer,
+  LOCAL_ENGINE_NAME,
+  LOCAL_ENGINE_VERSION
+} = require('./local-moderation');
 
 const {
   inspectMediaFile
@@ -43,20 +38,13 @@ function isObject(value) {
     !Array.isArray(value);
 }
 
-function reviewResult(category) {
-  return {
-    status: 'review',
-    categories: [category]
-  };
-}
-
 function failureResult(sha256, category) {
   return {
     sha256,
     complete: false,
     decision: 'review_required',
-    engine: ENGINE_NAME,
-    engineVersion: ENGINE_VERSION,
+    engine: LOCAL_ENGINE_NAME,
+    engineVersion: LOCAL_ENGINE_VERSION,
     checks: {
       visual: 'review',
       secondaryVisual: 'review',
@@ -286,244 +274,9 @@ function createStickerModerationPipeline(options = {}) {
 
   return Object.freeze({ process });
 }
-/*
- * Esta comprobación contextual valida la integridad estructural:
- * pistas detectadas y resultados completos de los analizadores.
- * No sustituye un clasificador de audio ni una revisión humana.
- */
-function createStructuralContextAnalyzer() {
-  return async function analyzeContext(input = {}) {
-    if (
-      !isObject(input) ||
-      !isObject(input.metadata) ||
-      !Array.isArray(input.metadata.videoStreams) ||
-      input.metadata.videoStreams.length === 0 ||
-      !Array.isArray(input.metadata.audioStreams) ||
-      !isObject(input.visual) ||
-      !isObject(input.secondaryVisual) ||
-      !isObject(input.audio)
-    ) {
-      return reviewResult('CONTEXT_METADATA_INVALID');
-    }
-
-    const visualPassed =
-      input.visual.status === 'passed';
-
-    const secondaryVisualPassed =
-      input.secondaryVisual.status === 'passed' ||
-      input.secondaryVisual.status === 'not_applicable';
-
-    const audioStreams = input.metadata.audioStreams;
-
-    const audioPassed = audioStreams.length === 0
-      ? input.audio.status === 'not_applicable'
-      : input.audio.status === 'passed';
-
-    if (
-      visualPassed &&
-      secondaryVisualPassed &&
-      audioPassed
-    ) {
-      return {
-        status: 'passed',
-        categories: []
-      };
-    }
-
-    return reviewResult('CONTEXT_CHECKS_INCOMPLETE');
-  };
-}
 
 function createDefaultModerationEngine(analyzers = {}) {
-  if (!isObject(analyzers)) {
-    throw new StickerPipelineError(
-      'INVALID_ANALYZERS',
-      'La configuración de analizadores no es válida.'
-    );
-  }
-
-  const resolvedAnalyzers = { ...analyzers };
-
-  const cloudflareOptions =
-    resolvedAnalyzers.cloudflareOptions;
-
-  const googleVisionOptions =
-    resolvedAnalyzers.googleVisionOptions;
-
-  delete resolvedAnalyzers.cloudflareOptions;
-  delete resolvedAnalyzers.googleVisionOptions;
-  delete resolvedAnalyzers.openShieldOptions;
-  delete resolvedAnalyzers.openAIOptions;
-
-  const hasCustomVisualAnalyzer =
-    Object.prototype.hasOwnProperty.call(
-      resolvedAnalyzers,
-      'visualAnalyzer'
-    );
-
-  if (!hasCustomVisualAnalyzer) {
-    resolvedAnalyzers.visualAnalyzer =
-      createGoogleCloudVisionAnalyzer(
-        isObject(googleVisionOptions)
-          ? googleVisionOptions
-          : {}
-      );
-  }
-
-  if (
-    !Object.prototype.hasOwnProperty.call(
-      resolvedAnalyzers,
-      'contextAnalyzer'
-    )
-  ) {
-    resolvedAnalyzers.contextAnalyzer =
-      createStructuralContextAnalyzer();
-  }
-
-  /*
-   * Whisper solo transcribe. No clasifica sonidos no verbales.
-   * Por eso, mientras no exista un clasificador de audio
-   * aprobado para este uso, los vídeos con audio quedan en revisión.
-   *
-   * LAION Audio Data Filter no se conecta a la moderación de
-   * contenido de usuarios: su ficha limita expresamente el uso
-   * a filtrar conjuntos de datos.
-   */
-  if (
-    !Object.prototype.hasOwnProperty.call(
-      resolvedAnalyzers,
-      'audioAnalyzer'
-    )
-  ) {
-    resolvedAnalyzers.audioAnalyzer =
-      createCloudflareWhisperAnalyzer(
-        isObject(cloudflareOptions)
-          ? cloudflareOptions
-          : {}
-      );
-  }
-
-  const baseEngine = createModerationEngine(
-    resolvedAnalyzers
-  );
-
-  /*
-   * Los analizadores visuales personalizados mantienen
-   * exactamente el comportamiento anterior.
-   */
-  if (hasCustomVisualAnalyzer) {
-    return baseEngine;
-  }
-
-  const googleAnalyzer = resolvedAnalyzers.visualAnalyzer;
-
-  if (
-    !isObject(googleAnalyzer) ||
-    typeof googleAnalyzer.analyzeBatch !== 'function'
-  ) {
-    return baseEngine;
-  }
-
-  /*
-   * Google recibe todos los fotogramas ya verificados,
-   * agrupados en lotes de hasta 16 imágenes.
-   *
-   * Después se entrega el resultado individual al motor
-   * existente. Este vuelve a verificar los hashes y conserva
-   * todas sus reglas de decisión y cuarentena.
-   */
-  return Object.freeze({
-    moderate: async report => {
-      let verified;
-
-      try {
-        verified = await verifyInspectionReport(report);
-      } catch {
-        return baseEngine.moderate(report);
-      }
-
-      const visualFiles = verified.allArtifacts.filter(
-        item => item.kind === 'visual'
-      );
-
-      if (visualFiles.length === 0) {
-        return baseEngine.moderate(report);
-      }
-
-      const imagePaths = visualFiles.map(
-        item => item.file.path
-      );
-
-      let batchResults = null;
-
-      try {
-        batchResults = await googleAnalyzer.analyzeBatch(
-          imagePaths,
-          {
-            sha256: report.sha256,
-            metadata: report.metadata
-          }
-        );
-      } catch {
-        batchResults = null;
-      }
-
-      const resultByPath = new Map();
-
-      const batchIsValid =
-        Array.isArray(batchResults) &&
-        batchResults.length === visualFiles.length;
-
-      for (let index = 0; index < visualFiles.length; index += 1) {
-        const imagePath = path.resolve(
-          visualFiles[index].file.path
-        );
-
-        const result = batchIsValid
-          ? batchResults[index]
-          : null;
-
-        if (
-          isObject(result) &&
-          ['passed', 'failed', 'review'].includes(result.status)
-        ) {
-          resultByPath.set(imagePath, result);
-        } else {
-          resultByPath.set(
-            imagePath,
-            reviewResult(
-              batchIsValid
-                ? 'GOOGLE_VISION_BATCH_RESULT_INVALID'
-                : 'GOOGLE_VISION_BATCH_ANALYSIS_FAILED'
-            )
-          );
-        }
-      }
-
-      const cachedVisualAnalyzer = async imagePath => {
-        if (
-          typeof imagePath !== 'string' ||
-          !path.isAbsolute(imagePath)
-        ) {
-          return reviewResult(
-            'GOOGLE_VISION_IMAGE_PATH_INVALID'
-          );
-        }
-
-        return resultByPath.get(path.resolve(imagePath)) ||
-          reviewResult(
-            'GOOGLE_VISION_BATCH_RESULT_MISSING'
-          );
-      };
-
-      const jobEngine = createModerationEngine({
-        ...resolvedAnalyzers,
-        visualAnalyzer: cachedVisualAnalyzer
-      });
-
-      return jobEngine.moderate(report);
-    }
-  });
+  return createLocalModerationEngine(analyzers);
 }
 
 module.exports = {
