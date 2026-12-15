@@ -11,7 +11,7 @@ const MODEL_DIR = path.resolve(
 );
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
-const USER_AGENT = "LIRA-Sticker-Model-Loader/1.2";
+const USER_AGENT = "LIRA-Sticker-Model-Loader/1.3";
 
 const FILES = [
   {
@@ -41,14 +41,14 @@ const FILES = [
   {
     name: "visual-LICENSE.txt",
     repository: "OwenElliott/image-safety-classifier-s",
-    revision: "eb8b0b203952b70db191e990217174af4af39767",
+    revision: "68667681a0a99593d9d1abcc70d83b6a400e6406",
     file: "LICENSE",
     gitBlob: true
   },
   {
     name: "visual-SwiftFormer-LICENSE.txt",
     repository: "OwenElliott/image-safety-classifier-s",
-    revision: "eb8b0b203952b70db191e990217174af4af39767",
+    revision: "5c5f54ae2f7cbb49228cb41ad1c5dff41b6b7f03",
     file: "LICENSE-APACHE-SwiftFormer",
     gitBlob: true
   },
@@ -364,7 +364,7 @@ async function main() {
 
   const report = {
     engine: "LIRA_MODEL_DOWNLOADER",
-    version: "1.2.0",
+    version: "1.3.0",
     complete:
       errors.length === 0 &&
       results.length === FILES.length,
