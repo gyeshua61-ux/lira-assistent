@@ -14,8 +14,8 @@ const {
 } = require('./cloudflare-whisper');
 
 const {
-  createOpenShieldAnalyzer
-} = require('./openshield');
+  createGoogleCloudVisionAnalyzer
+} = require('./google-cloud-vision');
 
 const {
   inspectMediaFile
@@ -284,8 +284,7 @@ function createStickerModerationPipeline(options = {}) {
   }
 
   return Object.freeze({ process });
-}
-
+    }
 /*
  * Esta comprobación contextual valida la integridad estructural:
  * pistas detectadas y resultados completos de los analizadores.
@@ -347,10 +346,15 @@ function createDefaultModerationEngine(analyzers = {}) {
   const cloudflareOptions =
     resolvedAnalyzers.cloudflareOptions;
 
-  const openShieldOptions =
-    resolvedAnalyzers.openShieldOptions;
+  const googleVisionOptions =
+    resolvedAnalyzers.googleVisionOptions;
 
+  /*
+   * Se conservan las opciones antiguas para evitar que
+   * configuraciones previas interfieran con el nuevo proveedor.
+   */
   delete resolvedAnalyzers.cloudflareOptions;
+  delete resolvedAnalyzers.googleVisionOptions;
   delete resolvedAnalyzers.openShieldOptions;
   delete resolvedAnalyzers.openAIOptions;
 
@@ -361,15 +365,20 @@ function createDefaultModerationEngine(analyzers = {}) {
     );
 
   /*
-   * OpenShield es el único proveedor visual predeterminado.
-   * El segundo analizador es opcional y solo se ejecuta cuando
-   * el integrador lo proporciona explícitamente.
+   * Google Cloud Vision queda como analizador visual
+   * predeterminado de LIRA.
+   *
+   * Si el integrador proporciona un visualAnalyzer propio,
+   * se respeta y no se reemplaza.
+   *
+   * Si el SDK o las credenciales no están disponibles,
+   * el adaptador devuelve revisión obligatoria.
    */
   if (!hasCustomVisualAnalyzer) {
     resolvedAnalyzers.visualAnalyzer =
-      createOpenShieldAnalyzer(
-        isObject(openShieldOptions)
-          ? openShieldOptions
+      createGoogleCloudVisionAnalyzer(
+        isObject(googleVisionOptions)
+          ? googleVisionOptions
           : {}
       );
   }
@@ -385,8 +394,13 @@ function createDefaultModerationEngine(analyzers = {}) {
   }
 
   /*
-   * Whisper solo transcribe. El adaptador actual nunca aprueba
-   * audio porque no clasifica sonidos no verbales.
+   * Whisper solo transcribe. No clasifica sonidos no verbales.
+   * Por eso el adaptador actual mantiene audio en revisión.
+   *
+   * LAION Audio Data Filter no se conecta aquí todavía:
+   * la ficha oficial limita expresamente su uso a filtrar
+   * conjuntos de datos, no a moderar contenido de usuarios.
+   * No se utilizará para aprobar audios de stickers.
    */
   if (
     !Object.prototype.hasOwnProperty.call(
@@ -398,7 +412,7 @@ function createDefaultModerationEngine(analyzers = {}) {
       createCloudflareWhisperAnalyzer(
         isObject(cloudflareOptions)
           ? cloudflareOptions
-                  : {}
+          : {}
       );
   }
 
