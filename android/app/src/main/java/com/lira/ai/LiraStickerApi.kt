@@ -53,6 +53,15 @@ object LiraStickerApi {
         "video/x-matroska"
     )
 
+    private fun <T> deliver(
+        callback: (Result<T>) -> Unit,
+        result: Result<T>
+    ) {
+        mainHandler.post {
+            callback(result)
+        }
+    }
+
     fun uploadVideo(
         contentResolver: ContentResolver,
         uri: Uri,
@@ -66,7 +75,8 @@ object LiraStickerApi {
             .orEmpty()
 
         if (contentType !in allowedVideoTypes) {
-            callback(
+            deliver(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "El formato del vídeo no está permitido."
@@ -79,28 +89,21 @@ object LiraStickerApi {
         FirebaseTokenProvider.getToken { tokenResult ->
 
             val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+                deliver(callback, Result.failure(error))
                 return@getToken
             }
 
             executor.execute {
-                try {
-                    val job = executeUpload(
+                val result = runCatching {
+                    executeUpload(
                         contentResolver = contentResolver,
                         uri = uri,
                         contentType = contentType,
                         token = token
                     )
-
-                    mainHandler.post {
-                        callback(Result.success(job))
-                    }
-
-                } catch (error: Exception) {
-                    mainHandler.post {
-                        callback(Result.failure(error))
-                    }
                 }
+
+                deliver(callback, result)
             }
         }
     }
@@ -110,7 +113,8 @@ object LiraStickerApi {
         callback: (Result<LiraStickerJob>) -> Unit
     ) {
         if (!isValidJobId(jobId)) {
-            callback(
+            deliver(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "El identificador del trabajo no es válido."
@@ -123,23 +127,16 @@ object LiraStickerApi {
         FirebaseTokenProvider.getToken { tokenResult ->
 
             val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+                deliver(callback, Result.failure(error))
                 return@getToken
             }
 
             executor.execute {
-                try {
-                    val job = executeGetJob(jobId, token)
-
-                    mainHandler.post {
-                        callback(Result.success(job))
-                    }
-
-                } catch (error: Exception) {
-                    mainHandler.post {
-                        callback(Result.failure(error))
-                    }
+                val result = runCatching {
+                    executeGetJob(jobId, token)
                 }
+
+                deliver(callback, result)
             }
         }
     }
@@ -149,7 +146,8 @@ object LiraStickerApi {
         callback: (Result<LiraStickerJob>) -> Unit
     ) {
         if (!isValidJobId(jobId)) {
-            callback(
+            deliver(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "El identificador del trabajo no es válido."
@@ -162,23 +160,16 @@ object LiraStickerApi {
         FirebaseTokenProvider.getToken { tokenResult ->
 
             val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+                deliver(callback, Result.failure(error))
                 return@getToken
             }
 
             executor.execute {
-                try {
-                    val job = executeDeleteJob(jobId, token)
-
-                    mainHandler.post {
-                        callback(Result.success(job))
-                    }
-
-                } catch (error: Exception) {
-                    mainHandler.post {
-                        callback(Result.failure(error))
-                    }
+                val result = runCatching {
+                    executeDeleteJob(jobId, token)
                 }
+
+                deliver(callback, result)
             }
         }
     }
@@ -190,64 +181,45 @@ object LiraStickerApi {
         token: String
     ): LiraStickerJob {
 
-        val connection = URL(
-            "$BASE_URL$MODERATE_PATH"
-        ).openConnection() as HttpURLConnection
-
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = CONNECT_TIMEOUT
-            connection.readTimeout = READ_TIMEOUT
-            connection.doOutput = true
-            connection.useCaches = false
-
-            connection.setRequestProperty(
-                "Authorization",
-                "Bearer $token"
+        val inputStream = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException(
+                "No se pudo abrir el vídeo seleccionado."
             )
 
-            connection.setRequestProperty(
-                "Accept",
-                "application/json"
-            )
+        inputStream.use { input ->
 
-            connection.setRequestProperty(
-                "Content-Type",
-                contentType
-            )
+            val connection = URL(
+                "$BASE_URL$MODERATE_PATH"
+            ).openConnection() as HttpURLConnection
 
-            val assetDescriptor =
-                contentResolver.openAssetFileDescriptor(uri, "r")
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = CONNECT_TIMEOUT
+                connection.readTimeout = READ_TIMEOUT
+                connection.doOutput = true
+                connection.useCaches = false
 
-            val declaredLength = assetDescriptor?.length ?: -1L
-
-            if (declaredLength > MAX_UPLOAD_BYTES) {
-                assetDescriptor?.close()
-                throw IllegalArgumentException(
-                    "El vídeo no puede superar los 100 MB."
+                connection.setRequestProperty(
+                    "Authorization",
+                    "Bearer $token"
                 )
-            }
 
-            if (declaredLength >= 0L) {
-                connection.setFixedLengthStreamingMode(
-                    declaredLength
+                connection.setRequestProperty(
+                    "Accept",
+                    "application/json"
                 )
-            } else {
+
+                connection.setRequestProperty(
+                    "Content-Type",
+                    contentType
+                )
+
                 connection.setChunkedStreamingMode(
                     BUFFER_SIZE
                 )
-            }
 
-            var totalBytes = 0L
+                var totalBytes = 0L
 
-            val inputStream: InputStream =
-                assetDescriptor?.createInputStream()
-                    ?: contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException(
-                        "No se pudo abrir el vídeo seleccionado."
-                    )
-
-            inputStream.use { input ->
                 connection.outputStream.use { output ->
 
                     val buffer = ByteArray(BUFFER_SIZE)
@@ -272,59 +244,48 @@ object LiraStickerApi {
 
                     output.flush()
                 }
-            }
 
-            if (totalBytes == 0L) {
-                throw IllegalArgumentException(
-                    "El vídeo seleccionado está vacío."
-                )
-            }
+                if (totalBytes == 0L) {
+                    throw IllegalArgumentException(
+                        "El vídeo seleccionado está vacío."
+                    )
+                }
 
-            if (
-                declaredLength >= 0L &&
-                totalBytes != declaredLength
-            ) {
-                throw IllegalStateException(
-                    "El tamaño del vídeo cambió durante la lectura."
-                )
-            }
+                val statusCode = connection.responseCode
+                val responseText = readResponse(connection)
+                val response = parseResponse(responseText)
 
-            val statusCode = connection.responseCode
+                val jobJson = response.optJSONObject("job")
 
-            val responseText = readResponse(connection)
+                if (jobJson == null) {
+                    throw Exception(
+                        response.optString(
+                            "error",
+                            "El servidor no devolvió el trabajo de stickers."
+                        )
+                    )
+                }
 
-            val response = parseResponse(responseText)
+                if (statusCode !in 200..299 && statusCode != 422) {
+                    throw Exception(
+                        response.optString(
+                            "error",
+                            "No se pudo procesar el vídeo."
+                        )
+                    )
+                }
 
-            val jobJson = response.optJSONObject("job")
-
-            if (jobJson == null) {
-                throw Exception(
-                    response.optString(
-                        "error",
-                        "El servidor no devolvió el trabajo de stickers."
+                return parseJob(
+                    jobJson = jobJson,
+                    published = response.optBoolean(
+                        "published",
+                        false
                     )
                 )
+
+            } finally {
+                connection.disconnect()
             }
-
-            if (statusCode !in 200..299 && statusCode != 422) {
-                throw Exception(
-                    response.optString(
-                        "error",
-                        "No se pudo procesar el vídeo."
-                    )
-                )
-            }
-
-            return parseJob(
-                jobJson = jobJson,
-                published = response.optBoolean(
-                    "published",
-                    false
-                )
-            )
-
-        } finally {
-            connection.disconnect()
         }
     }
 
