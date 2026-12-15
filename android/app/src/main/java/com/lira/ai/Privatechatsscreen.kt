@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.google.firebase.auth.FirebaseAuth
 
 private val ChatBlack = Color(0xFF08090B)
@@ -83,7 +85,7 @@ fun PrivateChatsScreen(
     var selectedFilter by remember { mutableStateOf("Todos") }
     var messageText by remember { mutableStateOf("") }
     var showVoiceNoteComposer by remember { mutableStateOf(false) }
-    var showStickerPanel by remember { mutableStateOf(false) }
+    var showStickerCreator by remember { mutableStateOf(false) }
     var isSendingVoiceNote by remember { mutableStateOf(false) }
     var recipientLiraId by remember { mutableStateOf("") }
 
@@ -398,7 +400,7 @@ fun PrivateChatsScreen(
                 }
             }
                         Spacer(Modifier.height(12.dp))
-                                                HorizontalDivider(
+                                                                        HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 18.dp),
                 color = ChatCharcoal.copy(alpha = 0.7f)
             )
@@ -765,7 +767,7 @@ fun PrivateChatsScreen(
                 ChatStickerIcon(
                     modifier = Modifier
                         .padding(horizontal = 5.dp)
-                        .clickable { showStickerPanel = true }
+                        .clickable { showStickerCreator = true }
                 )
 
                 Row(
@@ -798,7 +800,7 @@ fun PrivateChatsScreen(
                                         color = ChatMuted,
                                         fontSize = 13.sp
                                     )
-                                }
+                                                                    }
                                 inner()
                             }
                         }
@@ -1144,44 +1146,26 @@ fun PrivateChatsScreen(
         )
     }
 
-    if (showStickerPanel && selectedConversation != null) {
-        AlertDialog(
-            onDismissRequest = { showStickerPanel = false },
-            containerColor = ChatGraphite,
-            title = {
-                Text(
-                    "Stickers",
-                    color = ChatWhite,
-                    fontWeight = FontWeight.SemiBold
+    if (showStickerCreator && selectedConversation != null) {
+        Dialog(
+            onDismissRequest = {
+                showStickerCreator = false
+            },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = ChatBlack
+            ) {
+                LiraStickerScreen(
+                    onBack = {
+                        showStickerCreator = false
+                    }
                 )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ChatStickerIcon(modifier = Modifier.size(42.dp))
-                    Text(
-                        "Tu colección de stickers aparecerá aquí.",
-                        color = ChatSilver,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        "La creación y el envío estarán disponibles cuando terminemos la conversión de stickers.",
-                        color = ChatMuted,
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showStickerPanel = false }) {
-                    Text("Cerrar", color = ChatAccent)
-                }
             }
-        )
+        }
     }
 
     if (showChatOptions) {
@@ -1198,7 +1182,7 @@ fun PrivateChatsScreen(
                     TextButton(
 
                         onClick = {
-                            showChatOptions = false
+                                                        showChatOptions = false
                             showThemePicker = true
                         }
                     ) {
@@ -1598,7 +1582,7 @@ private fun ChatSendIcon() {
 
 private fun formatChatTime(value: String?): String {
     if (value.isNullOrBlank()) {
-        return ""
+                return ""
     }
 
     return try {
