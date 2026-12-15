@@ -74,6 +74,32 @@ function detectImageMime(buffer) {
   return null;
 }
 
+function parseRetryAfter(value, now = Date.now()) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return null;
+  }
+
+  const normalized = value.trim();
+
+  if (/^\d+(?:\.\d+)?$/.test(normalized)) {
+    const seconds = Number(normalized);
+
+    if (!Number.isFinite(seconds) || seconds < 0) {
+      return null;
+    }
+
+    return Math.ceil(seconds * 1000);
+  }
+
+  const retryDate = Date.parse(normalized);
+
+  if (!Number.isFinite(retryDate)) {
+    return null;
+  }
+
+  return Math.max(0, retryDate - now);
+}
+
 function mapOpenShieldResponse(payload) {
   if (
     !isObject(payload) ||
@@ -194,6 +220,7 @@ function mapOpenShieldResponse(payload) {
     'OPENSHIELD_DECISION_INCOMPLETE'
   );
 }
+
 function createOpenShieldAnalyzer(options = {}) {
   const env = options.env || process.env;
 
@@ -218,7 +245,162 @@ function createOpenShieldAnalyzer(options = {}) {
     ? Math.min(Math.max(requestedTimeout, 1000), 30000)
     : DEFAULT_TIMEOUT_MS;
 
+  const requestedInterval = options.minRequestIntervalMs;
+
+  const minRequestIntervalMs = Number.isSafeInteger(requestedInterval)
+    ? Math.min(Math.max(requestedInterval, 250), 10000)
+    : 750;
+
+  const requestedRetries = options.maxRateLimitRetries;
+    const maxRateLimitRetries = Number.isSafeInteger(requestedRetries)
+    ? Math.min(Math.max(requestedRetries, 0), 3)
+    : 2;
+
+  const requestedRetryDelay = options.maxRetryDelayMs;
+
+  const maxRetryDelayMs = Number.isSafeInteger(requestedRetryDelay)
+    ? Math.min(Math.max(requestedRetryDelay, 1000), 60000)
+    : 30000;
+
   const fetchImpl = options.fetch || globalThis.fetch;
+
+  // Serializa las llamadas de esta instancia para evitar ráfagas concurrentes.
+  let requestQueue = Promise.resolve();
+  let nextRequestAt = 0;
+
+  function wait(milliseconds) {
+    return new Promise(resolve => {
+      setTimeout(resolve, milliseconds);
+    });
+  }
+
+  async function withRequestSlot(task) {
+    let release;
+    const previous = requestQueue;
+
+    requestQueue = new Promise(resolve => {
+      release = resolve;
+    });
+
+    await previous;
+
+    try {
+      const delay = Math.max(
+        0,
+        nextRequestAt - Date.now()
+      );
+
+      if (delay > 0) {
+        await wait(delay);
+      }
+
+      return await task();
+    } finally {
+      release();
+    }
+  }
+
+  async function sendImage(endpoint, imageBuffer) {
+    return withRequestSlot(async () => {
+      for (
+        let attempt = 0;
+        attempt <= maxRateLimitRetries;
+        attempt += 1
+      ) {
+        const controller = new AbortController();
+
+        nextRequestAt = Date.now() + minRequestIntervalMs;
+
+        const timer = setTimeout(
+          () => controller.abort(),
+          timeoutMs
+        );
+
+        try {
+          const response = await fetchImpl(endpoint, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              Accept: 'application/json',
+              'Content-Type': 'application/octet-stream'
+            },
+            body: imageBuffer,
+            signal: controller.signal
+          });
+
+          if (response.status === 429) {
+            clearTimeout(timer);
+
+            if (attempt >= maxRateLimitRetries) {
+              return reviewResult(
+                'OPENSHIELD_HTTP_429'
+              );
+            }
+
+            const retryAfter = parseRetryAfter(
+              response.headers?.get?.('retry-after')
+            );
+
+            const retryDelay = retryAfter === null
+              ? Math.min(
+                1000 * (2 ** attempt),
+                maxRetryDelayMs
+              )
+              : retryAfter;
+
+            // Nunca se reintenta antes del Retry-After indicado.
+            // Si el proveedor exige esperar más del máximo permitido,
+            // se deriva a revisión en lugar de saltarse ese plazo.
+            if (retryDelay > maxRetryDelayMs) {
+              return reviewResult(
+                'OPENSHIELD_RATE_LIMIT_WAIT_TOO_LONG'
+              );
+            }
+
+            const localSpacingDelay = Math.max(
+              0,
+              nextRequestAt - Date.now()
+            );
+
+            await wait(
+              Math.max(retryDelay, localSpacingDelay)
+            );
+            continue;
+          }
+
+          let payload;
+
+          try {
+            payload = await response.json();
+          } catch {
+            return reviewResult(
+              'OPENSHIELD_JSON_INVALID'
+            );
+          }
+
+          if (!response.ok) {
+            return reviewResult(
+              `OPENSHIELD_HTTP_${response.status}`
+            );
+          }
+
+          return mapOpenShieldResponse(payload);
+        } catch (error) {
+          return reviewResult(
+            error?.name === 'AbortError'
+              ? 'OPENSHIELD_TIMEOUT'
+              : 'OPENSHIELD_REQUEST_FAILED'
+          );
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      return reviewResult(
+        'OPENSHIELD_HTTP_429'
+      );
+    });
+  }
 
   async function analyze(imagePath, context = {}) {
     if (
@@ -301,51 +483,7 @@ function createOpenShieldAnalyzer(options = {}) {
     endpoint.searchParams.set('workflow', workflow);
     endpoint.searchParams.set('ref', fileRef);
 
-    const controller = new AbortController();
-
-    const timer = setTimeout(
-      () => controller.abort(),
-      timeoutMs
-    );
-
-    try {
-      const response = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          Accept: 'application/json',
-          'Content-Type': 'application/octet-stream'
-        },
-        body: imageBuffer,
-        signal: controller.signal
-      });
-
-      let payload;
-
-      try {
-        payload = await response.json();
-      } catch {
-        return reviewResult(
-          'OPENSHIELD_JSON_INVALID'
-        );
-      }
-
-      if (!response.ok) {
-        return reviewResult(
-          `OPENSHIELD_HTTP_${response.status}`
-        );
-      }
-
-      return mapOpenShieldResponse(payload);
-    } catch (error) {
-      return reviewResult(
-        error?.name === 'AbortError'
-          ? 'OPENSHIELD_TIMEOUT'
-          : 'OPENSHIELD_REQUEST_FAILED'
-      );
-    } finally {
-      clearTimeout(timer);
-    }
+    return sendImage(endpoint, imageBuffer);
   }
 
   return Object.freeze({
