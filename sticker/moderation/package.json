@@ -2,12 +2,12 @@
   "name": "lira-sticker-moderation",
   "version": "1.0.0",
   "private": true,
-  "description": "Motor de moderación visual, sonora y contextual para stickers de LIRA",
+  "description": "Motor local de moderación visual, sonora y contextual para stickers de LIRA",
   "main": "pipeline.js",
   "type": "commonjs",
   "scripts": {
-    "check": "node --check moderation.js && node --check pipeline.js && node --check google-cloud-vision.js && node --check openshield.js && node --check cloudflare-whisper.js && node --check openai-moderation.js && node --check test/moderation.test.js && node --check test/pipeline.test.js && node --check test/google-cloud-vision.test.js && node --check test/google-vision-pipeline.test.js && node --check test/cloudflare-whisper.test.js && node --check test/openai-moderation.test.js && node --check ../../api/stickers-route.js && node --check ../../index.js",
-    "test": "node --test test/moderation.test.js test/pipeline.test.js test/google-cloud-vision.test.js test/google-vision-pipeline.test.js test/cloudflare-whisper.test.js test/openai-moderation.test.js",
+    "check": "node --check moderation.js && node --check local-visual-analyzer.js && node --check local-audio-analyzer.js && node --check local-moderation.js && node --check pipeline.js && node --check test/moderation.test.js && node --check test/pipeline.test.js && node --check test/local-analyzers.test.js && node --check ../../api/stickers-route.js && node --check ../../index.js",
+    "test": "node --test test/moderation.test.js test/pipeline.test.js test/local-analyzers.test.js",
     "test:ci": "npm run check && npm test"
   },
   "engines": {
