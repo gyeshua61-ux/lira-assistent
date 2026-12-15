@@ -5,6 +5,7 @@ const path = require('node:path');
 const {
   createModerationEngine,
   toQuarantineResult,
+  verifyInspectionReport,
   ENGINE_NAME,
   ENGINE_VERSION
 } = require('./moderation');
@@ -284,7 +285,7 @@ function createStickerModerationPipeline(options = {}) {
   }
 
   return Object.freeze({ process });
-    }
+}
 /*
  * Esta comprobación contextual valida la integridad estructural:
  * pistas detectadas y resultados completos de los analizadores.
@@ -349,10 +350,6 @@ function createDefaultModerationEngine(analyzers = {}) {
   const googleVisionOptions =
     resolvedAnalyzers.googleVisionOptions;
 
-  /*
-   * Se conservan las opciones antiguas para evitar que
-   * configuraciones previas interfieran con el nuevo proveedor.
-   */
   delete resolvedAnalyzers.cloudflareOptions;
   delete resolvedAnalyzers.googleVisionOptions;
   delete resolvedAnalyzers.openShieldOptions;
@@ -364,16 +361,6 @@ function createDefaultModerationEngine(analyzers = {}) {
       'visualAnalyzer'
     );
 
-  /*
-   * Google Cloud Vision queda como analizador visual
-   * predeterminado de LIRA.
-   *
-   * Si el integrador proporciona un visualAnalyzer propio,
-   * se respeta y no se reemplaza.
-   *
-   * Si el SDK o las credenciales no están disponibles,
-   * el adaptador devuelve revisión obligatoria.
-   */
   if (!hasCustomVisualAnalyzer) {
     resolvedAnalyzers.visualAnalyzer =
       createGoogleCloudVisionAnalyzer(
@@ -395,12 +382,12 @@ function createDefaultModerationEngine(analyzers = {}) {
 
   /*
    * Whisper solo transcribe. No clasifica sonidos no verbales.
-   * Por eso el adaptador actual mantiene audio en revisión.
+   * Por eso, mientras no exista un clasificador de audio
+   * aprobado para este uso, los vídeos con audio quedan en revisión.
    *
-   * LAION Audio Data Filter no se conecta aquí todavía:
-   * la ficha oficial limita expresamente su uso a filtrar
-   * conjuntos de datos, no a moderar contenido de usuarios.
-   * No se utilizará para aprobar audios de stickers.
+   * LAION Audio Data Filter no se conecta a la moderación de
+   * contenido de usuarios: su ficha limita expresamente el uso
+   * a filtrar conjuntos de datos.
    */
   if (
     !Object.prototype.hasOwnProperty.call(
@@ -416,7 +403,127 @@ function createDefaultModerationEngine(analyzers = {}) {
       );
   }
 
-  return createModerationEngine(resolvedAnalyzers);
+  const baseEngine = createModerationEngine(
+    resolvedAnalyzers
+  );
+
+  /*
+   * Los analizadores visuales personalizados mantienen
+   * exactamente el comportamiento anterior.
+   */
+  if (hasCustomVisualAnalyzer) {
+    return baseEngine;
+  }
+
+  const googleAnalyzer = resolvedAnalyzers.visualAnalyzer;
+
+  if (
+    !isObject(googleAnalyzer) ||
+    typeof googleAnalyzer.analyzeBatch !== 'function'
+  ) {
+    return baseEngine;
+  }
+
+  /*
+   * Google recibe todos los fotogramas ya verificados,
+   * agrupados en lotes de hasta 16 imágenes.
+   *
+   * Después se entrega el resultado individual al motor
+   * existente. Este vuelve a verificar los hashes y conserva
+   * todas sus reglas de decisión y cuarentena.
+   */
+  return Object.freeze({
+    moderate: async report => {
+      let verified;
+
+      try {
+        verified = await verifyInspectionReport(report);
+      } catch {
+        return baseEngine.moderate(report);
+      }
+
+      const visualFiles = verified.allArtifacts.filter(
+        item => item.kind === 'visual'
+      );
+
+      if (visualFiles.length === 0) {
+        return baseEngine.moderate(report);
+      }
+
+      const imagePaths = visualFiles.map(
+        item => item.file.path
+      );
+
+      let batchResults = null;
+
+      try {
+        batchResults = await googleAnalyzer.analyzeBatch(
+          imagePaths,
+          {
+            sha256: report.sha256,
+            metadata: report.metadata
+          }
+        );
+      } catch {
+        batchResults = null;
+      }
+
+      const resultByPath = new Map();
+
+      const batchIsValid =
+        Array.isArray(batchResults) &&
+        batchResults.length === visualFiles.length;
+
+      for (let index = 0; index < visualFiles.length; index += 1) {
+        const imagePath = path.resolve(
+          visualFiles[index].file.path
+        );
+
+        const result = batchIsValid
+          ? batchResults[index]
+          : null;
+
+        if (
+          isObject(result) &&
+          ['passed', 'failed', 'review'].includes(result.status)
+        ) {
+          resultByPath.set(imagePath, result);
+        } else {
+          resultByPath.set(
+            imagePath,
+            reviewResult(
+              batchIsValid
+                ? 'GOOGLE_VISION_BATCH_RESULT_INVALID'
+                : 'GOOGLE_VISION_BATCH_ANALYSIS_FAILED'
+            )
+          );
+        }
+      }
+
+      const cachedVisualAnalyzer = async imagePath => {
+        if (
+          typeof imagePath !== 'string' ||
+          !path.isAbsolute(imagePath)
+        ) {
+          return reviewResult(
+            'GOOGLE_VISION_IMAGE_PATH_INVALID'
+          );
+        }
+
+        return resultByPath.get(path.resolve(imagePath)) ||
+          reviewResult(
+            'GOOGLE_VISION_BATCH_RESULT_MISSING'
+          );
+      };
+
+      const jobEngine = createModerationEngine({
+        ...resolvedAnalyzers,
+        visualAnalyzer: cachedVisualAnalyzer
+      });
+
+      return jobEngine.moderate(report);
+    }
+  });
 }
 
 module.exports = {
