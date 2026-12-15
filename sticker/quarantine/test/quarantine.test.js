@@ -377,42 +377,42 @@ test('runInspection falla si falta el directorio de salida', async t => {
 
   const result = await h.quarantine.runInspection(job.id, {
     inspect: validInspection
-  test(
-  'permite el analizador visual primario sin uno secundario',
-  async () => {
-    const fixture = await createFixture();
-    const calls = {};
+  });
 
-    try {
-      const {
-        secondaryVisualAnalyzer,
-        ...baseAnalyzers
-      } = passingAnalyzers(calls);
+  assert.equal(result.state, STATES.FAILED);
+  assert.equal(result.error.code, 'INSPECTOR_OUTPUT_CONFIG_REQUIRED');
+});
 
-      const engine = createDefaultModerationEngine(
-        baseAnalyzers
-      );
+test('runInspection rechaza informes sin extracción de audio verificada', async t => {
+  const h = await harness(t);
+  const job = await receive(h);
 
-      const result = await engine.moderate(
-        fixture.report
-      );
+  const result = await inspectJob(h, job, async (file, options) => {
+    const report = await validInspection(file, options);
+    report.validation.audioExtracted = false;
+    return report;
+  });
 
-      assert.equal(result.complete, true);
-      assert.equal(result.decision, 'approved');
-      assert.equal(result.checks.visual, 'passed');
-      assert.equal(
-        result.checks.secondaryVisual,
-        'not_applicable'
-      );
+  assert.equal(result.state, STATES.FAILED);
+  assert.equal(result.error.code, 'INSPECTION_NOT_VALID');
+});
 
-      assert.equal(calls.visual, 1);
-      assert.equal(calls.secondaryVisual, undefined);
-      assert.equal(calls.context, 1);
-    } finally {
-      await removeFixture(fixture);
-    }
-  }
-);
+test('runInspection rechaza artefactos fuera del directorio autorizado', async t => {
+  const h = await harness(t);
+  const job = await receive(h);
+  const outside = path.join(h.base, 'outside-artifacts');
+
+  const result = await inspectJob(h, job, async (file, options) => {
+    await fs.mkdir(outside);
+    const report = await validInspection(file, options);
+    report.artifacts.directory = outside;
+    return report;
+  });
+
+  assert.equal(result.state, STATES.FAILED);
+  assert.equal(result.error.code, 'INSPECTION_ARTIFACTS_INVALID');
+});
+
 test('beginModeration solo acepta trabajos INSPECTED', async t => {
   const h = await harness(t);
   const job = await receive(h);
@@ -498,7 +498,6 @@ test('recordModeration exige comprobación de audio si hay pista de audio', asyn
   assert.equal(result.state, STATES.FAILED);
   assert.equal(result.error.code, 'MODERATION_INCOMPLETE_OR_INVALID');
 });
-
 test('recordModeration aprueba un resultado completo sin pista de audio', async t => {
   const h = await harness(t);
   const job = await receive(h);
@@ -567,6 +566,7 @@ test('recordModeration rechaza contenido marcado como rechazado', async t => {
   assert.equal(result.state, STATES.REJECTED);
   assert.equal(result.error.code, 'CONTENT_REJECTED');
 });
+
 test('recordModeration conserva una revisión pendiente sin aprobarla ni rechazarla', async t => {
   const h = await harness(t);
   const job = await receive(h);
@@ -710,7 +710,6 @@ test('releaseApproved publica el archivo conservando su SHA-256', async t => {
   assert.equal(published.toString(), content);
   assert.equal(await hashForTest(publishedPath), job.sha256);
 });
-
 test('releaseApproved no sobrescribe un destino existente', async t => {
   const h = await harness(t);
   const job = await receive(h);
@@ -909,4 +908,4 @@ test('un archivo original modificado no puede aprobarse', async t => {
 
   assert.equal(result.state, STATES.FAILED);
   assert.equal(result.error.code, 'ORIGINAL_CHANGED');
-});
+});        
