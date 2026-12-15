@@ -398,7 +398,7 @@ fun PrivateChatsScreen(
                 }
             }
                         Spacer(Modifier.height(12.dp))
-                        HorizontalDivider(
+                                                HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 18.dp),
                 color = ChatCharcoal.copy(alpha = 0.7f)
             )
@@ -803,7 +803,7 @@ fun PrivateChatsScreen(
                             }
                         }
                     )
-                                        Spacer(Modifier.width(9.dp))
+                                                            Spacer(Modifier.width(9.dp))
                     Text("☺", color = ChatSilver, fontSize = 20.sp)
                     Spacer(Modifier.width(12.dp))
 
@@ -1196,30 +1196,7 @@ fun PrivateChatsScreen(
             text = {
                 Column {
                     TextButton(
-                        onClick = {
-                            showChatOptions = false
-                            showThemePicker = true
-                        }
-                    ) {
-                        Text(
-                            "Personalizar fondo y colores",
-                            color = ChatWhite
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showChatOptions = false
-                    }
-                ) {
-                    Text("Listo", color = ChatAccent)
-                }
-            }
-        )
-    }
-}
+
                         onClick = {
                             showChatOptions = false
                             showThemePicker = true
