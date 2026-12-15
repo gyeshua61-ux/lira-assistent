@@ -1,8 +1,9 @@
-
 'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 
 const {
@@ -29,6 +30,39 @@ function fakeClient(response) {
   };
 }
 
+async function createImageFixture() {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'lira-google-vision-test-')
+  );
+
+  const filePath = path.join(directory, 'frame.jpg');
+
+  /*
+   * Los clientes simulados no decodifican la imagen,
+   * pero el adaptador exige un archivo regular existente.
+   */
+  const image = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0,
+    0x00, 0x10, 0x4a, 0x46,
+    0x49, 0x46, 0x00, 0x01,
+    0x01, 0x00, 0x00, 0x01,
+    0x00, 0x01, 0x00, 0x00,
+    0xff, 0xd9
+  ]);
+
+  await fs.writeFile(filePath, image);
+
+  return {
+    filePath,
+    cleanup: async () => {
+      await fs.rm(directory, {
+        recursive: true,
+        force: true
+      });
+    }
+  };
+}
+
 test('identifica correctamente el adaptador y su versión', () => {
   const analyzer = createGoogleCloudVisionAnalyzer({
     client: fakeClient([
@@ -37,9 +71,11 @@ test('identifica correctamente el adaptador y su versión', () => {
   });
 
   assert.equal(analyzer.name, ANALYZER_NAME);
-  assert.equal(analyzer.version, '1.0.2');
-  assert.equal(ANALYZER_VERSION, '1.0.2');
+  assert.equal(analyzer.version, ANALYZER_VERSION);
+  assert.equal(ANALYZER_VERSION, '1.1.0');
   assert.equal(typeof analyzer.analyze, 'function');
+  assert.equal(typeof analyzer.analyzeBatch, 'function');
+  assert.equal(analyzer.batchSize, 16);
 });
 
 test('construye opciones desde credenciales JSON válidas', () => {
@@ -218,18 +254,22 @@ test('aprueba una respuesta segura y completa', () => {
 });
 
 test('analiza una imagen usando un cliente simulado', async () => {
-  const analyzer = createGoogleCloudVisionAnalyzer({
-    client: fakeClient([
-      { safeSearchAnnotation: safeAnnotation() }
-    ])
-  });
+  const fixture = await createImageFixture();
 
-  const result = await analyzer.analyze(
-    path.resolve('/tmp/lira-frame.jpg')
-  );
+  try {
+    const analyzer = createGoogleCloudVisionAnalyzer({
+      client: fakeClient([
+        { safeSearchAnnotation: safeAnnotation() }
+      ])
+    });
 
-  assert.equal(result.status, 'passed');
-  assert.deepEqual(result.categories, []);
+    const result = await analyzer.analyze(fixture.filePath);
+
+    assert.equal(result.status, 'passed');
+    assert.deepEqual(result.categories, []);
+  } finally {
+    await fixture.cleanup();
+  }
 });
 
 test('rechaza una ruta de imagen relativa', async () => {
@@ -242,75 +282,107 @@ test('rechaza una ruta de imagen relativa', async () => {
   const result = await analyzer.analyze('frame.jpg');
 
   assert.equal(result.status, 'review');
-  assert.ok(result.categories.includes('GOOGLE_VISION_IMAGE_PATH_INVALID'));
+  assert.ok(
+    result.categories.includes('GOOGLE_VISION_IMAGE_PATH_INVALID')
+  );
 });
 
 test('una función de cliente ausente obliga a revisión', async () => {
-  const analyzer = createGoogleCloudVisionAnalyzer({ client: {} });
+  const analyzer = createGoogleCloudVisionAnalyzer({
+    client: {}
+  });
 
   const result = await analyzer.analyze(
     path.resolve('/tmp/lira-frame.jpg')
   );
 
   assert.equal(result.status, 'review');
-  assert.ok(result.categories.includes('GOOGLE_VISION_CLIENT_METHOD_INVALID'));
+  assert.ok(
+    result.categories.includes('GOOGLE_VISION_CLIENT_METHOD_INVALID')
+  );
 });
 
 test('una solicitud que no devuelve una promesa obliga a revisión', async () => {
-  const analyzer = createGoogleCloudVisionAnalyzer({
-    client: { safeSearchDetection: () => null }
-  });
+  const fixture = await createImageFixture();
 
-  const result = await analyzer.analyze(
-    path.resolve('/tmp/lira-frame.jpg')
-  );
+  try {
+    const analyzer = createGoogleCloudVisionAnalyzer({
+      client: {
+        safeSearchDetection: () => null
+      }
+    });
 
-  assert.equal(result.status, 'review');
-  assert.ok(result.categories.includes('GOOGLE_VISION_REQUEST_INVALID'));
+    const result = await analyzer.analyze(fixture.filePath);
+
+    assert.equal(result.status, 'review');
+    assert.ok(
+      result.categories.includes('GOOGLE_VISION_REQUEST_INVALID')
+    );
+  } finally {
+    await fixture.cleanup();
+  }
 });
 
 test('un error de solicitud obliga a revisión', async () => {
-  const analyzer = createGoogleCloudVisionAnalyzer({
-    client: {
-      safeSearchDetection: async () => {
-        throw new Error('Simulated API failure');
+  const fixture = await createImageFixture();
+
+  try {
+    const analyzer = createGoogleCloudVisionAnalyzer({
+      client: {
+        safeSearchDetection: async () => {
+          throw new Error('Simulated API failure');
+        }
       }
-    }
-  });
+    });
 
-  const result = await analyzer.analyze(
-    path.resolve('/tmp/lira-frame.jpg')
-  );
+    const result = await analyzer.analyze(fixture.filePath);
 
-  assert.equal(result.status, 'review');
-  assert.ok(result.categories.includes('GOOGLE_VISION_REQUEST_FAILED'));
+    assert.equal(result.status, 'review');
+    assert.ok(
+      result.categories.includes('GOOGLE_VISION_REQUEST_FAILED')
+    );
+  } finally {
+    await fixture.cleanup();
+  }
 });
 
 test('una respuesta vacía del cliente obliga a revisión', async () => {
-  const analyzer = createGoogleCloudVisionAnalyzer({
-    client: fakeClient([])
-  });
+  const fixture = await createImageFixture();
 
-  const result = await analyzer.analyze(
-    path.resolve('/tmp/lira-frame.jpg')
-  );
+  try {
+    const analyzer = createGoogleCloudVisionAnalyzer({
+      client: fakeClient([])
+    });
 
-  assert.equal(result.status, 'review');
-  assert.ok(result.categories.includes('GOOGLE_VISION_RESPONSE_INVALID'));
+    const result = await analyzer.analyze(fixture.filePath);
+
+    assert.equal(result.status, 'review');
+    assert.ok(
+      result.categories.includes('GOOGLE_VISION_RESPONSE_INVALID')
+    );
+  } finally {
+    await fixture.cleanup();
+  }
 });
 
 test('una solicitud que supera el tiempo máximo obliga a revisión', async () => {
-  const analyzer = createGoogleCloudVisionAnalyzer({
-    timeoutMs: 1000,
-    client: {
-      safeSearchDetection: () => new Promise(() => {})
-    }
-  });
+  const fixture = await createImageFixture();
 
-  const result = await analyzer.analyze(
-    path.resolve('/tmp/lira-frame.jpg')
-  );
+  try {
+    const analyzer = createGoogleCloudVisionAnalyzer({
+      timeoutMs: 1000,
+      client: {
+        safeSearchDetection: () => new Promise(() => {})
+      }
+    });
 
-  assert.equal(result.status, 'review');
-  assert.ok(result.categories.includes('GOOGLE_VISION_TIMEOUT'));
+    const result = await analyzer.analyze(fixture.filePath);
+
+    assert.equal(result.status, 'review');
+    assert.ok(
+      result.categories.includes('GOOGLE_VISION_TIMEOUT')
+    );
+  } finally {
+    await fixture.cleanup();
+  }
 });
