@@ -1,13 +1,16 @@
 'use strict';
 
+const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const ANALYZER_NAME = 'LIRA_GOOGLE_CLOUD_VISION';
-const ANALYZER_VERSION = '1.0.2';
+const ANALYZER_VERSION = '1.1.0';
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const MIN_TIMEOUT_MS = 1000;
 const MAX_TIMEOUT_MS = 60000;
+const MAX_BATCH_SIZE = 16;
+const MAX_IMAGE_BYTES = 1024 * 1024;
 
 const LIKELIHOOD_SCORE = Object.freeze({
   UNKNOWN: -1,
@@ -59,14 +62,6 @@ function reviewResult(category) {
   };
 }
 
-/**
- * Construye las opciones del cliente sin imprimir ni exponer
- * el contenido de las credenciales.
- *
- * Si existe GOOGLE_CLOUD_CREDENTIALS_JSON, se utiliza esa
- * cuenta de servicio. Si no existe, el SDK puede recurrir
- * a Application Default Credentials.
- */
 function buildClientOptions(
   env = process.env,
   clientOptions = {}
@@ -154,8 +149,6 @@ function mapSafeSearchResponse(response) {
   const categories = [];
   let status = 'passed';
 
-  // Solo VERY_LIKELY produce rechazo automático.
-  // LIKELY y POSSIBLE requieren revisión.
   if (adult === 'VERY_LIKELY') {
     status = 'failed';
     categories.push('EXPLICIT_ADULT_CONTENT');
@@ -168,7 +161,6 @@ function mapSafeSearchResponse(response) {
     categories.push('ADULT_CONTENT_UNCERTAIN');
   }
 
-  // El contenido sugerente no se rechaza automáticamente.
   if (
     racy === 'POSSIBLE' ||
     racy === 'LIKELY' ||
@@ -182,7 +174,6 @@ function mapSafeSearchResponse(response) {
     categories.push('SUGGESTIVE_CONTENT_REVIEW');
   }
 
-  // La violencia se envía a revisión, no se bloquea automáticamente.
   if (
     violence === 'POSSIBLE' ||
     violence === 'LIKELY' ||
@@ -213,6 +204,78 @@ function mapSafeSearchResponse(response) {
     categories: [...new Set(categories)]
   };
 }
+
+function getClientErrorCategory(error) {
+  if (
+    error?.code ===
+    'GOOGLE_VISION_CREDENTIALS_JSON_INVALID'
+  ) {
+    return 'GOOGLE_VISION_CREDENTIALS_JSON_INVALID';
+  }
+
+  if (
+    error?.code ===
+    'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID'
+  ) {
+    return 'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID';
+  }
+
+  if (error) {
+    return 'GOOGLE_VISION_SDK_OR_CREDENTIALS_UNAVAILABLE';
+  }
+
+  return 'GOOGLE_VISION_CLIENT_NOT_CONFIGURED';
+}
+
+function createTimeoutPromise(timeoutMs) {
+  let timer;
+
+  const promise = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new GoogleVisionError(
+          'GOOGLE_VISION_TIMEOUT',
+          'Google Cloud Vision superó el tiempo máximo de respuesta.'
+        )
+      );
+    }, timeoutMs);
+  });
+
+  return {
+    promise,
+    clear: () => clearTimeout(timer)
+  };
+}
+
+async function readImageFile(imagePath) {
+  if (
+    typeof imagePath !== 'string' ||
+    imagePath.trim() === '' ||
+    !path.isAbsolute(imagePath)
+  ) {
+    throw new GoogleVisionError(
+      'GOOGLE_VISION_IMAGE_PATH_INVALID',
+      'La ruta de imagen no es absoluta.'
+    );
+  }
+
+  const stat = await fs.lstat(imagePath);
+
+  if (
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    stat.size <= 0 ||
+    stat.size > MAX_IMAGE_BYTES
+  ) {
+    throw new GoogleVisionError(
+      'GOOGLE_VISION_IMAGE_FILE_INVALID',
+      'El fotograma no es un archivo regular válido o supera el límite.'
+    );
+  }
+
+  return fs.readFile(imagePath);
+}
+
 function createGoogleCloudVisionAnalyzer(options = {}) {
   const requestedTimeout = options.timeoutMs;
 
@@ -241,7 +304,7 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
       }
 
       const clientOptions = buildClientOptions(
-        process.env,
+        options.env || process.env,
         options.clientOptions || {}
       );
 
@@ -252,27 +315,9 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
     }
   }
 
-  async function analyze(imagePath) {
+  async function analyzeSingle(imagePath) {
     if (!client) {
-      return reviewResult(
-        clientError?.code ===
-          'GOOGLE_VISION_CREDENTIALS_JSON_INVALID'
-          ? 'GOOGLE_VISION_CREDENTIALS_JSON_INVALID'
-          : clientError?.code ===
-              'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID'
-            ? 'GOOGLE_VISION_CREDENTIALS_FIELDS_INVALID'
-            : clientError
-              ? 'GOOGLE_VISION_SDK_OR_CREDENTIALS_UNAVAILABLE'
-              : 'GOOGLE_VISION_CLIENT_NOT_CONFIGURED'
-      );
-    }
-
-    if (
-      typeof imagePath !== 'string' ||
-      imagePath.trim().length === 0 ||
-      !path.isAbsolute(imagePath)
-    ) {
-      return reviewResult('GOOGLE_VISION_IMAGE_PATH_INVALID');
+      return reviewResult(getClientErrorCategory(clientError));
     }
 
     if (typeof client.safeSearchDetection !== 'function') {
@@ -282,6 +327,8 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
     let timeout;
 
     try {
+      await readImageFile(imagePath);
+
       const request = client.safeSearchDetection(imagePath);
 
       if (
@@ -291,20 +338,11 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
         return reviewResult('GOOGLE_VISION_REQUEST_INVALID');
       }
 
-      const timeoutPromise = new Promise((resolve, reject) => {
-        timeout = setTimeout(() => {
-          reject(
-            new GoogleVisionError(
-              'GOOGLE_VISION_TIMEOUT',
-              'Google Cloud Vision superó el tiempo máximo de respuesta.'
-            )
-          );
-        }, timeoutMs);
-      });
+      timeout = createTimeoutPromise(timeoutMs);
 
       const responseTuple = await Promise.race([
         request,
-        timeoutPromise
+        timeout.promise
       ]);
 
       if (
@@ -317,22 +355,172 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
 
       return mapSafeSearchResponse(responseTuple[0]);
     } catch (error) {
+      if (
+        error?.code === 'GOOGLE_VISION_IMAGE_PATH_INVALID' ||
+        error?.code === 'GOOGLE_VISION_IMAGE_FILE_INVALID'
+      ) {
+        return reviewResult(error.code);
+      }
+
       return reviewResult(
         error?.code === 'GOOGLE_VISION_TIMEOUT'
           ? 'GOOGLE_VISION_TIMEOUT'
           : 'GOOGLE_VISION_REQUEST_FAILED'
       );
     } finally {
-      if (timeout) {
-        clearTimeout(timeout);
+      timeout?.clear();
+    }
+  }
+
+  async function analyzeBatch(imagePaths) {
+    if (!Array.isArray(imagePaths)) {
+      return [];
+    }
+
+    if (imagePaths.length === 0) {
+      return [];
+    }
+
+    if (!client) {
+      const category = getClientErrorCategory(clientError);
+
+      return imagePaths.map(() => reviewResult(category));
+    }
+
+    /*
+     * Compatibilidad con clientes simulados o versiones
+     * que solo implementan safeSearchDetection().
+     */
+    if (typeof client.batchAnnotateImages !== 'function') {
+      return Promise.all(
+        imagePaths.map(imagePath => analyzeSingle(imagePath))
+      );
+    }
+
+    const results = new Array(imagePaths.length);
+    const prepared = [];
+
+    for (let index = 0; index < imagePaths.length; index += 1) {
+      try {
+        const content = await readImageFile(imagePaths[index]);
+
+        prepared.push({
+          index,
+          request: {
+            image: { content },
+            features: [{
+              type: 'SAFE_SEARCH_DETECTION'
+            }]
+          }
+        });
+      } catch (error) {
+        results[index] = reviewResult(
+          error?.code === 'GOOGLE_VISION_IMAGE_PATH_INVALID' ||
+          error?.code === 'GOOGLE_VISION_IMAGE_FILE_INVALID'
+            ? error.code
+            : 'GOOGLE_VISION_IMAGE_READ_FAILED'
+        );
       }
     }
+
+    for (
+      let offset = 0;
+      offset < prepared.length;
+      offset += MAX_BATCH_SIZE
+    ) {
+      const batch = prepared.slice(
+        offset,
+        offset + MAX_BATCH_SIZE
+      );
+
+      let timeout;
+
+      try {
+        const request = client.batchAnnotateImages({
+          requests: batch.map(item => item.request)
+        });
+
+        if (
+          !request ||
+          typeof request.then !== 'function'
+        ) {
+          throw new GoogleVisionError(
+            'GOOGLE_VISION_BATCH_REQUEST_INVALID',
+            'Google Vision no devolvió una solicitud válida.'
+          );
+        }
+
+        timeout = createTimeoutPromise(timeoutMs);
+
+        const responseTuple = await Promise.race([
+          request,
+          timeout.promise
+        ]);
+
+        const response = Array.isArray(responseTuple)
+          ? responseTuple[0]
+          : null;
+
+        if (
+          !response ||
+          !Array.isArray(response.responses) ||
+          response.responses.length !== batch.length
+        ) {
+          for (const item of batch) {
+            results[item.index] = reviewResult(
+              'GOOGLE_VISION_BATCH_RESPONSE_INVALID'
+            );
+          }
+
+          continue;
+        }
+
+        response.responses.forEach((item, index) => {
+          const originalIndex = batch[index].index;
+          results[originalIndex] = mapSafeSearchResponse(item);
+        });
+      } catch (error) {
+        const category =
+          error?.code === 'GOOGLE_VISION_TIMEOUT'
+            ? 'GOOGLE_VISION_TIMEOUT'
+            : 'GOOGLE_VISION_BATCH_REQUEST_FAILED';
+
+        for (const item of batch) {
+          results[item.index] = reviewResult(category);
+        }
+      } finally {
+        timeout?.clear();
+      }
+    }
+
+    return results.map(
+      result => result || reviewResult(
+        'GOOGLE_VISION_BATCH_RESULT_MISSING'
+      )
+    );
+  }
+
+  async function analyze(imagePath) {
+    if (
+      client &&
+      typeof client.safeSearchDetection !== 'function' &&
+      typeof client.batchAnnotateImages === 'function'
+    ) {
+      const results = await analyzeBatch([imagePath]);
+      return results[0] || reviewResult(
+        'GOOGLE_VISION_BATCH_RESULT_MISSING'
+      );
+    }
+
+    return analyzeSingle(imagePath);
   }
 
   return Object.freeze({
     name: ANALYZER_NAME,
     version: ANALYZER_VERSION,
-    analyze
+    batchSize: MAX_BATCH_SIZE,
+    analyze,
+    analyzeBatch
   });
 }
 
@@ -343,5 +531,7 @@ module.exports = {
   buildClientOptions,
   GoogleVisionError,
   ANALYZER_NAME,
-  ANALYZER_VERSION
+  ANALYZER_VERSION,
+  MAX_BATCH_SIZE,
+  MAX_IMAGE_BYTES
 };
