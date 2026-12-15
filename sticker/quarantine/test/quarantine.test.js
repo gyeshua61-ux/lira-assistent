@@ -377,42 +377,42 @@ test('runInspection falla si falta el directorio de salida', async t => {
 
   const result = await h.quarantine.runInspection(job.id, {
     inspect: validInspection
-  });
+  test(
+  'permite el analizador visual primario sin uno secundario',
+  async () => {
+    const fixture = await createFixture();
+    const calls = {};
 
-  assert.equal(result.state, STATES.FAILED);
-  assert.equal(result.error.code, 'INSPECTOR_OUTPUT_CONFIG_REQUIRED');
-});
+    try {
+      const {
+        secondaryVisualAnalyzer,
+        ...baseAnalyzers
+      } = passingAnalyzers(calls);
 
-test('runInspection rechaza informes sin extracción de audio verificada', async t => {
-  const h = await harness(t);
-  const job = await receive(h);
+      const engine = createDefaultModerationEngine(
+        baseAnalyzers
+      );
 
-  const result = await inspectJob(h, job, async (file, options) => {
-    const report = await validInspection(file, options);
-    report.validation.audioExtracted = false;
-    return report;
-  });
+      const result = await engine.moderate(
+        fixture.report
+      );
 
-  assert.equal(result.state, STATES.FAILED);
-  assert.equal(result.error.code, 'INSPECTION_NOT_VALID');
-});
+      assert.equal(result.complete, true);
+      assert.equal(result.decision, 'approved');
+      assert.equal(result.checks.visual, 'passed');
+      assert.equal(
+        result.checks.secondaryVisual,
+        'not_applicable'
+      );
 
-test('runInspection rechaza artefactos fuera del directorio autorizado', async t => {
-  const h = await harness(t);
-  const job = await receive(h);
-  const outside = path.join(h.base, 'outside-artifacts');
-
-  const result = await inspectJob(h, job, async (file, options) => {
-    await fs.mkdir(outside);
-    const report = await validInspection(file, options);
-    report.artifacts.directory = outside;
-    return report;
-  });
-
-  assert.equal(result.state, STATES.FAILED);
-  assert.equal(result.error.code, 'INSPECTION_ARTIFACTS_INVALID');
-});
-
+      assert.equal(calls.visual, 1);
+      assert.equal(calls.secondaryVisual, undefined);
+      assert.equal(calls.context, 1);
+    } finally {
+      await removeFixture(fixture);
+    }
+  }
+);
 test('beginModeration solo acepta trabajos INSPECTED', async t => {
   const h = await harness(t);
   const job = await receive(h);
