@@ -398,53 +398,7 @@ function createGoogleCloudVisionAnalyzer(options = {}) {
     let timeout;
 
     try {
-      await readImageFile(imagePath);
-
-      const request = client.safeSearchDetection(imagePath);
-
-      if (
-        !request ||
-        typeof request.then !== 'function'
-      ) {
-        return reviewResult('GOOGLE_VISION_REQUEST_INVALID');
-      }
-
-      timeout = createTimeoutPromise(timeoutMs);
-
-      const responseTuple = await Promise.race([
-        request,
-        timeout.promise
-      ]);
-
-      if (
-        !Array.isArray(responseTuple) ||
-        !responseTuple[0] ||
-        typeof responseTuple[0] !== 'object'
-      ) {
-        return reviewResult('GOOGLE_VISION_RESPONSE_INVALID');
-      }
-
-      return mapSafeSearchResponse(responseTuple[0]);
-    } catch (error) {
-      if (
-        error?.code === 'GOOGLE_VISION_IMAGE_PATH_INVALID' ||
-        error?.code === 'GOOGLE_VISION_IMAGE_FILE_INVALID'
-      ) {
-        return reviewResult(error.code);
-      }
-
-      logGoogleVisionError('SINGLE_REQUEST_ERROR', error, logger);
-
-      return reviewResult(
-        error?.code === 'GOOGLE_VISION_TIMEOUT'
-          ? 'GOOGLE_VISION_TIMEOUT'
-          : 'GOOGLE_VISION_REQUEST_FAILED'
-      );
-    } finally {
-      timeout?.clear();
-    }
-    }
-        await readImageFile(imagePath);
+            await readImageFile(imagePath);
 
       const request = client.safeSearchDetection(imagePath);
 
@@ -669,4 +623,3 @@ module.exports = {
   MAX_BATCH_SIZE,
   MAX_IMAGE_BYTES
 };
-
