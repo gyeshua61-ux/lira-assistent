@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,12 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
 
 private val StickerBlack = Color(0xFF090A0C)
 private val StickerSurface = Color(0xFF17191D)
@@ -45,6 +48,7 @@ private val StickerWhite = Color(0xFFF1F2F4)
 private val StickerGray = Color(0xFFA8ADB6)
 private val StickerAccent = Color(0xFF4267D5)
 private val StickerRed = Color(0xFFE45B65)
+private val StickerGreen = Color(0xFF65BD91)
 
 @Composable
 fun LiraStickerScreen(
@@ -55,30 +59,26 @@ fun LiraStickerScreen(
     var selectedUri by remember {
         mutableStateOf<Uri?>(null)
     }
-
     var job by remember {
         mutableStateOf<LiraStickerJob?>(null)
     }
-
     var isUploading by remember {
         mutableStateOf(false)
     }
-
     var isRefreshing by remember {
         mutableStateOf(false)
     }
-
     var isDeleting by remember {
         mutableStateOf(false)
     }
-
     var errorMessage by remember {
         mutableStateOf<String?>(null)
     }
-
     var infoMessage by remember {
         mutableStateOf<String?>(null)
     }
+
+    val busy = isUploading || isRefreshing || isDeleting
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -87,11 +87,9 @@ fun LiraStickerScreen(
             selectedUri = uri
             job = null
             errorMessage = null
-            infoMessage = "Vídeo seleccionado. Puedes enviarlo a revisión."
+            infoMessage = "Vídeo seleccionado. Ya puedes enviarlo a moderación."
         }
     }
-
-    val busy = isUploading || isRefreshing || isDeleting
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -100,6 +98,7 @@ fun LiraStickerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Row(
@@ -108,15 +107,22 @@ fun LiraStickerScreen(
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "‹",
-                    color = StickerWhite,
-                    fontSize = 34.sp,
+                Box(
                     modifier = Modifier
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(StickerSurface)
-                        .padding(horizontal = 13.dp, vertical = 2.dp)
-                )
+                        .clickable(enabled = !busy) {
+                            onBack()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "‹",
+                        color = StickerWhite,
+                        fontSize = 32.sp
+                    )
+                }
 
                 Text(
                     text = "Crear stickers",
@@ -136,7 +142,7 @@ fun LiraStickerScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(25.dp))
 
             Text(
                 text = "Convierte un vídeo en un sticker",
@@ -145,16 +151,16 @@ fun LiraStickerScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(9.dp))
 
             Text(
-                text = "Selecciona un vídeo de tu galería. LIRA lo enviará al sistema de inspección y moderación antes de permitir su uso.",
+                text = "Selecciona un vídeo de tu galería. Antes de poder utilizarlo como sticker, LIRA lo enviará al sistema de inspección y moderación.",
                 color = StickerGray,
                 fontSize = 14.sp,
                 lineHeight = 21.sp
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -163,7 +169,7 @@ fun LiraStickerScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
                     Text(
                         text = "ARCHIVO DE VÍDEO",
@@ -176,17 +182,17 @@ fun LiraStickerScreen(
                         text = if (selectedUri == null) {
                             "Todavía no has seleccionado un vídeo."
                         } else {
-                            selectedUri.toString()
+                            "Vídeo seleccionado de tu galería."
                         },
                         color = StickerWhite,
-                        fontSize = 13.sp,
-                        maxLines = 3
+                        fontSize = 14.sp
                     )
 
                     OutlinedButton(
                         onClick = {
                             errorMessage = null
                             infoMessage = null
+
                             picker.launch(
                                 PickVisualMediaRequest(
                                     ActivityResultContracts.PickVisualMedia.VideoOnly
@@ -197,7 +203,21 @@ fun LiraStickerScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Seleccionar vídeo")
+                        Text(
+                            text = if (selectedUri == null) {
+                                "Seleccionar vídeo"
+                            } else {
+                                "Cambiar vídeo"
+                            }
+                        )
+                    }
+
+                    if (selectedUri != null) {
+                        Text(
+                            text = "El archivo está seleccionado y listo para enviarse.",
+                            color = StickerGreen,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }
@@ -205,13 +225,13 @@ fun LiraStickerScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Formatos: MP4, MOV, WEBM, 3GP y MKV. Tamaño máximo: 100 MB. Duración admitida por el inspector: hasta 5 minutos.",
+                text = "Formatos admitidos: MP4, MOV, WEBM, 3GP y MKV. Tamaño máximo de subida: 100 MB. Duración admitida por el inspector: hasta 5 minutos.",
                 color = StickerGray,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Button(
                 onClick = {
@@ -229,12 +249,14 @@ fun LiraStickerScreen(
 
                         result.onSuccess { receivedJob ->
                             job = receivedJob
-                            infoMessage = when (receivedJob.state) {
+                            infoMessage = when (
+                                receivedJob.state.uppercase()
+                            ) {
                                 "APPROVED" ->
-                                    "Vídeo aprobado en la inspección. Todavía no es un sticker publicado."
+                                    "El vídeo superó la moderación. Todavía falta generar el sticker."
 
                                 "PENDING_REVIEW" ->
-                                    "El vídeo necesita una revisión adicional."
+                                    "El vídeo quedó pendiente de revisión."
 
                                 "REJECTED" ->
                                     "El vídeo fue rechazado por moderación."
@@ -270,10 +292,7 @@ fun LiraStickerScreen(
                         color = Color.White,
                         strokeWidth = 2.dp
                     )
-                    Text(
-                        text = "  Enviando vídeo...",
-                        fontSize = 14.sp
-                    )
+                    Text("  Enviando vídeo...")
                 } else {
                     Text(
                         text = "Enviar a moderación",
@@ -284,6 +303,8 @@ fun LiraStickerScreen(
             }
 
             if (job != null) {
+                val currentJob = job!!
+
                 Spacer(modifier = Modifier.height(22.dp))
 
                 Surface(
@@ -293,7 +314,7 @@ fun LiraStickerScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(17.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             text = "ESTADO DEL TRABAJO",
@@ -303,33 +324,43 @@ fun LiraStickerScreen(
                         )
 
                         Text(
-                            text = job?.let {
-                                readableStickerState(it.state)
-                            } ?: "",
+                            text = readableStickerState(currentJob.state),
                             color = StickerWhite,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
 
                         Text(
-                            text = "ID: ${job?.id.orEmpty()}",
+                            text = "ID: ${currentJob.id}",
                             color = StickerGray,
                             fontSize = 11.sp
                         )
 
-                        job?.error?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = it,
-                                color = StickerRed,
-                                fontSize = 12.sp
-                            )
-                        }
+                        currentJob.moderation
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { moderation ->
+                                Text(
+                                    text = "Moderación: $moderation",
+                                    color = StickerGray,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                        currentJob.error
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { message ->
+                                Text(
+                                    text = message,
+                                    color = StickerRed,
+                                    fontSize = 12.sp
+                                )
+                            }
 
                         Text(
-                            text = if (job?.published == true) {
-                                "Publicado"
+                            text = if (currentJob.published) {
+                                "Sticker publicado."
                             } else {
-                                "No publicado: falta la generación y liberación del sticker."
+                                "Todavía no publicado. La aprobación no genera ni publica automáticamente el sticker."
                             },
                             color = StickerGray,
                             fontSize = 12.sp,
@@ -338,8 +369,6 @@ fun LiraStickerScreen(
 
                         OutlinedButton(
                             onClick = {
-                                val currentJob = job ?: return@OutlinedButton
-
                                 isRefreshing = true
                                 errorMessage = null
 
@@ -371,8 +400,6 @@ fun LiraStickerScreen(
 
                         OutlinedButton(
                             onClick = {
-                                val currentJob = job ?: return@OutlinedButton
-
                                 isDeleting = true
                                 errorMessage = null
 
@@ -410,26 +437,27 @@ fun LiraStickerScreen(
                 }
             }
 
-            errorMessage?.let {
+            errorMessage?.let { message ->
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = it,
+                    text = message,
                     color = StickerRed,
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
                 )
             }
 
-            infoMessage?.let {
+            infoMessage?.let { message ->
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = it,
+                    text = message,
                     color = StickerGray,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(25.dp))
 
             Text(
                 text = "La aprobación de moderación no publica automáticamente el sticker.",
@@ -447,13 +475,17 @@ fun LiraStickerScreen(
 private fun readableStickerState(state: String): String {
     return when (state.uppercase()) {
         "RECEIVED" -> "Vídeo recibido"
+        "QUARANTINED" -> "Vídeo en cuarentena"
         "INSPECTING" -> "Inspeccionando vídeo"
+        "INSPECTED" -> "Inspección completada"
         "MODERATING" -> "En moderación"
         "APPROVED" -> "Aprobado"
         "PENDING_REVIEW" -> "Pendiente de revisión"
         "REJECTED" -> "Rechazado"
         "FAILED" -> "Procesamiento fallido"
-        "DELETED" -> "Eliminado"
+        "EXPIRED" -> "Trabajo caducado"
+        "DELETING" -> "Eliminando trabajo"
+        "DELETED" -> "Trabajo eliminado"
         else -> "Estado: $state"
     }
 }
