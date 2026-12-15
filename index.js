@@ -5,7 +5,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const path = require('path');
+const path = require('node:path');
 
 const { createChatRouter } = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
@@ -18,6 +18,7 @@ const profileCoverRoute = require('./api/profile-cover-route');
 const privateChatRoute = require('./api/private-chat-route');
 const privateCallsRoute = require('./api/private-calls-route');
 const privateChatMediaRoute = require('./api/private-chat-media-route');
+const stickersRoute = require('./api/stickers-route');
 const socialRoute = require('./api/social-route');
 const postsRoute = require('./api/posts-route');
 
@@ -45,17 +46,34 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", 'https://www.gstatic.com'],
-      styleSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: [
+        "'self'",
+        "'unsafe-inline'",
+        'https://www.gstatic.com'
+      ],
+      styleSrc: [
+        "'self'",
+        "'unsafe-inline'"
+      ],
       connectSrc: [
         "'self'",
         'https://identitytoolkit.googleapis.com',
         'https://securetoken.googleapis.com',
         'https://*.googleapis.com'
       ],
-      frameSrc: ["'self'", 'https://chat-d199b.firebaseapp.com'],
-      imgSrc: ["'self'", 'data:', 'https:'],
-      fontSrc: ["'self'", 'data:']
+      frameSrc: [
+        "'self'",
+        'https://chat-d199b.firebaseapp.com'
+      ],
+      imgSrc: [
+        "'self'",
+        'data:',
+        'https:'
+      ],
+      fontSrc: [
+        "'self'",
+        'data:'
+      ]
     }
   }
 }));
@@ -63,11 +81,16 @@ app.use(helmet({
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(
+  path.join(__dirname, 'public')
+));
 
 app.use('/api', apiLimiter);
+
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  res.sendFile(
+    path.join(__dirname, 'public', 'index.html')
+  );
 });
 
 app.get('/health', (req, res) => {
@@ -92,6 +115,9 @@ app.use('/api', privateCallsRoute);
 
 // API de imágenes y vídeos de conversaciones privadas.
 app.use('/api', privateChatMediaRoute);
+
+// API de inspección y moderación de stickers.
+app.use('/api', stickersRoute);
 
 // API privada del administrador.
 app.use('/api', adminRoute);
