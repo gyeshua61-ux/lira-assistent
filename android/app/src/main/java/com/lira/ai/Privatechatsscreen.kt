@@ -83,6 +83,7 @@ fun PrivateChatsScreen(
     var selectedFilter by remember { mutableStateOf("Todos") }
     var messageText by remember { mutableStateOf("") }
     var showVoiceNoteComposer by remember { mutableStateOf(false) }
+    var showStickerPanel by remember { mutableStateOf(false) }
     var isSendingVoiceNote by remember { mutableStateOf(false) }
     var recipientLiraId by remember { mutableStateOf("") }
 
@@ -396,8 +397,7 @@ fun PrivateChatsScreen(
                     }
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(12.dp))
                         HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 18.dp),
                 color = ChatCharcoal.copy(alpha = 0.7f)
@@ -763,7 +763,9 @@ fun PrivateChatsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ChatStickerIcon(
-                    modifier = Modifier.padding(horizontal = 5.dp)
+                    modifier = Modifier
+                        .padding(horizontal = 5.dp)
+                        .clickable { showStickerPanel = true }
                 )
 
                 Row(
@@ -801,8 +803,7 @@ fun PrivateChatsScreen(
                             }
                         }
                     )
-
-                    Spacer(Modifier.width(9.dp))
+                                        Spacer(Modifier.width(9.dp))
                     Text("☺", color = ChatSilver, fontSize = 20.sp)
                     Spacer(Modifier.width(12.dp))
 
@@ -1143,6 +1144,46 @@ fun PrivateChatsScreen(
         )
     }
 
+    if (showStickerPanel && selectedConversation != null) {
+        AlertDialog(
+            onDismissRequest = { showStickerPanel = false },
+            containerColor = ChatGraphite,
+            title = {
+                Text(
+                    "Stickers",
+                    color = ChatWhite,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ChatStickerIcon(modifier = Modifier.size(42.dp))
+                    Text(
+                        "Tu colección de stickers aparecerá aquí.",
+                        color = ChatSilver,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        "La creación y el envío estarán disponibles cuando terminemos la conversión de stickers.",
+                        color = ChatMuted,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStickerPanel = false }) {
+                    Text("Cerrar", color = ChatAccent)
+                }
+            }
+        )
+    }
+
     if (showChatOptions) {
         AlertDialog(
             onDismissRequest = {
@@ -1155,6 +1196,30 @@ fun PrivateChatsScreen(
             text = {
                 Column {
                     TextButton(
+                        onClick = {
+                            showChatOptions = false
+                            showThemePicker = true
+                        }
+                    ) {
+                        Text(
+                            "Personalizar fondo y colores",
+                            color = ChatWhite
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showChatOptions = false
+                    }
+                ) {
+                    Text("Listo", color = ChatAccent)
+                }
+            }
+        )
+    }
+}
                         onClick = {
                             showChatOptions = false
                             showThemePicker = true
