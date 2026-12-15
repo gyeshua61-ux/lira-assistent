@@ -18,10 +18,6 @@ const {
 } = require('./openshield');
 
 const {
-  createOpenAIModerationAnalyzer
-} = require('./openai-moderation');
-
-const {
   inspectMediaFile
 } = require('../inspector/inspector');
 
@@ -201,8 +197,7 @@ function createStickerModerationPipeline(options = {}) {
 
     const moderationRecord =
       await quarantine.beginModeration(jobId);
-
-    if (!isObject(moderationRecord)) {
+        if (!isObject(moderationRecord)) {
       throw new StickerPipelineError(
         'MODERATION_RECORD_INVALID',
         'La cuarentena no devolvió el estado de moderación.'
@@ -313,7 +308,8 @@ function createStructuralContextAnalyzer() {
       input.visual.status === 'passed';
 
     const secondaryVisualPassed =
-      input.secondaryVisual.status === 'passed';
+      input.secondaryVisual.status === 'passed' ||
+      input.secondaryVisual.status === 'not_applicable';
 
     const audioStreams = input.metadata.audioStreams;
 
@@ -352,9 +348,6 @@ function createDefaultModerationEngine(analyzers = {}) {
   const openShieldOptions =
     resolvedAnalyzers.openShieldOptions;
 
-  const openAIOptions =
-    resolvedAnalyzers.openAIOptions;
-
   delete resolvedAnalyzers.cloudflareOptions;
   delete resolvedAnalyzers.openShieldOptions;
   delete resolvedAnalyzers.openAIOptions;
@@ -365,75 +358,18 @@ function createDefaultModerationEngine(analyzers = {}) {
       'visualAnalyzer'
     );
 
-  const hasCustomSecondaryAnalyzer =
-    Object.prototype.hasOwnProperty.call(
-      resolvedAnalyzers,
-      'secondaryVisualAnalyzer'
-    );
-
   /*
-   * Los dos analizadores visuales predeterminados se activan
-   * únicamente cuando no se inyectó ninguno personalizado.
-   *
-   * OpenAI recibe un fotograma solo cuando OpenShield lo aprobó.
-   * Si OpenShield devuelve review, failed o no responde,
-   * el segundo análisis se omite y el resultado queda bloqueado.
+   * OpenShield es el único proveedor visual predeterminado.
+   * El segundo analizador es opcional y solo se ejecuta cuando
+   * el integrador lo proporciona explícitamente.
    */
-  if (
-    !hasCustomVisualAnalyzer &&
-    !hasCustomSecondaryAnalyzer
-  ) {
-    const primaryAnalyzer = createOpenShieldAnalyzer(
-      isObject(openShieldOptions)
-        ? openShieldOptions
-        : {}
-    );
-
-    const secondaryAnalyzer =
-      createOpenAIModerationAnalyzer(
-        isObject(openAIOptions)
-          ? openAIOptions
+  if (!hasCustomVisualAnalyzer) {
+    resolvedAnalyzers.visualAnalyzer =
+      createOpenShieldAnalyzer(
+        isObject(openShieldOptions)
+          ? openShieldOptions
           : {}
       );
-
-    const primaryResults = new Map();
-
-    resolvedAnalyzers.visualAnalyzer = async (
-      imagePath,
-      context
-    ) => {
-      const result = await primaryAnalyzer.analyze(
-        imagePath,
-        context
-      );
-
-      primaryResults.set(imagePath, result);
-
-      return result;
-    };
-
-    resolvedAnalyzers.secondaryVisualAnalyzer = async (
-      imagePath,
-      context
-    ) => {
-      const primaryResult = primaryResults.get(imagePath);
-
-      primaryResults.delete(imagePath);
-
-      if (
-        !isObject(primaryResult) ||
-        primaryResult.status !== 'passed'
-      ) {
-        return reviewResult(
-          'OPENAI_SKIPPED_PRIMARY_NOT_PASSED'
-        );
-      }
-
-      return secondaryAnalyzer.analyze(
-        imagePath,
-        context
-      );
-    };
   }
 
   if (
@@ -473,3 +409,4 @@ module.exports = {
   createStructuralContextAnalyzer,
   StickerPipelineError
 };
+    
