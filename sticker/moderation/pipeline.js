@@ -53,7 +53,7 @@ function failureResult(sha256, category) {
   return {
     sha256,
     complete: false,
-    decision: 'rejected',
+    decision: 'review_required',
     engine: ENGINE_NAME,
     engineVersion: ENGINE_VERSION,
     checks: {
@@ -197,7 +197,8 @@ function createStickerModerationPipeline(options = {}) {
 
     const moderationRecord =
       await quarantine.beginModeration(jobId);
-        if (!isObject(moderationRecord)) {
+
+    if (!isObject(moderationRecord)) {
       throw new StickerPipelineError(
         'MODERATION_RECORD_INVALID',
         'La cuarentena no devolvió el estado de moderación.'
@@ -284,6 +285,7 @@ function createStickerModerationPipeline(options = {}) {
 
   return Object.freeze({ process });
 }
+
 /*
  * Esta comprobación contextual valida la integridad estructural:
  * pistas detectadas y resultados completos de los analizadores.
@@ -398,7 +400,8 @@ function createDefaultModerationEngine(analyzers = {}) {
           ? cloudflareOptions
           : {}
       );
-  }
+        }
+    }
 
   return createModerationEngine(resolvedAnalyzers);
 }
@@ -409,4 +412,3 @@ module.exports = {
   createStructuralContextAnalyzer,
   StickerPipelineError
 };
-    
