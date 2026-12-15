@@ -170,6 +170,7 @@ private fun HomeTopBar() {
         }
     }
 }
+
 @Composable
 private fun StoriesSection() {
     Row(
@@ -398,13 +399,14 @@ private fun PostCard(post: FeedPost) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+                        Text(
                 text = post.mediaLabel,
                 color = Color(0xFF999FA9),
                 fontSize = 14.sp
             )
         }
-                Row(
+
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp, vertical = 13.dp),
@@ -559,7 +561,8 @@ private fun PostCard(post: FeedPost) {
             }
         )
     }
-        if (showShare) {
+
+    if (showShare) {
         AlertDialog(
             onDismissRequest = {
                 showShare = false
@@ -656,7 +659,7 @@ private fun HomeBottomBar(
             }
 
             BottomItem("+") {
-                onNavigate("create")
+                onNavigate("stickers")
             }
 
             BottomItem("✉") {
@@ -669,6 +672,7 @@ private fun HomeBottomBar(
         }
     }
 }
+
 @Composable
 private fun BottomItem(
     symbol: String,
