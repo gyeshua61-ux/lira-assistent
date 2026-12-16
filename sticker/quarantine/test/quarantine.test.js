@@ -166,7 +166,10 @@ test('detecta cambios posteriores en el archivo original', async t => {
   const h = await createHarness(t);
   const draft = await upload(h, 'contenido-original');
   const originalPath = path.join(h.rootDir, 'incoming', `${draft.id}.media`);
-  await fs.writeFile(originalPath, 'contenido-alterado');
+
+  const altered = Buffer.from('contenido-original');
+  altered[0] = altered[0] === 0x58 ? 0x59 : 0x58;
+  await fs.writeFile(originalPath, altered);
 
   await assert.rejects(
     h.quarantine.getOriginalFile(draft.id, 'user-001'),
