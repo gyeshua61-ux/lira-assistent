@@ -84,6 +84,15 @@ function serializeJob(job) {
 }
 
 function getErrorStatus(error) {
+  if (
+    error?.code === 'ROOT_CONFIG_REQUIRED' ||
+    error?.code === 'NOT_INITIALIZED' ||
+    error?.code === 'UNSAFE_DIRECTORY_PARENT' ||
+    error?.code === 'INSPECTOR_OUTPUT_CONFIG_REQUIRED'
+  ) {
+    return 503;
+  }
+
   if (Number.isInteger(error?.status)) {
     return error.status;
   }
@@ -98,15 +107,6 @@ function getErrorStatus(error) {
 
   if (error?.code === 'JOB_NOT_FOUND') {
     return 404;
-  }
-
-  if (
-    error?.code === 'ROOT_CONFIG_REQUIRED' ||
-    error?.code === 'NOT_INITIALIZED' ||
-    error?.code === 'UNSAFE_DIRECTORY_PARENT' ||
-    error?.code === 'INSPECTOR_OUTPUT_CONFIG_REQUIRED'
-  ) {
-    return 503;
   }
 
   return 500;
@@ -191,7 +191,24 @@ router.post('/stickers/drafts', async (req, res) => {
 router.post('/stickers/drafts/:jobId/moderate', async (req, res) => {
   try {
     await ensureInitialized();
-    await quarantine.startModeration(req.params.jobId, req.user.uid);
+
+    const startedJob = await quarantine.startModeration(
+      req.params.jobId,
+      req.user.uid
+    );
+
+    if (startedJob.state !== STATES.QUARANTINED) {
+      const failed =
+        startedJob.state === STATES.FAILED ||
+        startedJob.state === STATES.REJECTED;
+
+      return res.status(failed ? 422 : 409).json({
+        success: false,
+        published: false,
+        job: serializeJob(startedJob)
+      });
+    }
+
     await moderationPipeline.process(req.params.jobId);
 
     const finalJob = await quarantine.getJob(
