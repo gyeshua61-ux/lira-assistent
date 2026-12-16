@@ -53,66 +53,105 @@ async function validateWav(audioPath) {
   );
 
   try {
-    const header = Buffer.alloc(44);
-    const { bytesRead } = await handle.read(
-      header,
-      0,
-      header.length,
-      0
-    );
+    const openedStat = await handle.stat();
 
     if (
-      bytesRead < 44 ||
-      header.toString('ascii', 0, 4) !== 'RIFF' ||
-      header.toString('ascii', 8, 12) !== 'WAVE'
+      !openedStat.isFile() ||
+      openedStat.size !== stat.size ||
+      openedStat.ino !== stat.ino ||
+      openedStat.dev !== stat.dev
+    ) {
+      throw new Error('WHISPER_AUDIO_CHANGED');
+    }
+
+    // Los WAV pueden incluir bloques RIFF adicionales como LIST,
+    // JUNK o metadata. Por eso no se puede asumir que "data"
+    // comienza siempre en el byte 44.
+    const buffer = await handle.readFile();
+
+    if (buffer.length !== openedStat.size) {
+      throw new Error('WHISPER_WAV_SIZE_INVALID');
+    }
+
+    if (
+      buffer.length < 44 ||
+      buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+      buffer.toString('ascii', 8, 12) !== 'WAVE'
     ) {
       throw new Error('WHISPER_WAV_INVALID');
     }
 
-    const riffSize = header.readUInt32LE(4) + 8;
+    const riffEnd = buffer.readUInt32LE(4) + 8;
 
-    if (riffSize !== stat.size) {
+    if (
+      riffEnd !== buffer.length ||
+      riffEnd > MAX_AUDIO_BYTES
+    ) {
       throw new Error('WHISPER_WAV_SIZE_INVALID');
     }
 
     let offset = 12;
     let format = null;
     let dataSize = null;
+    let chunkCount = 0;
 
-    while (offset + 8 <= header.length) {
-      const id = header.toString(
+    while (offset < riffEnd) {
+      if (offset + 8 > riffEnd) {
+        throw new Error('WHISPER_WAV_CHUNK_HEADER_INVALID');
+      }
+
+      chunkCount += 1;
+
+      if (chunkCount > 1024) {
+        throw new Error('WHISPER_WAV_CHUNK_LIMIT');
+      }
+
+      const id = buffer.toString(
         'ascii',
         offset,
         offset + 4
       );
 
-      const size = header.readUInt32LE(offset + 4);
+      const size = buffer.readUInt32LE(offset + 4);
       const start = offset + 8;
+      const end = start + size;
+
+      if (end > riffEnd) {
+        throw new Error('WHISPER_WAV_CHUNK_SIZE_INVALID');
+      }
 
       if (id === 'fmt ') {
-        if (size < 16) {
+        if (format !== null || size < 16) {
           throw new Error('WHISPER_WAV_FORMAT_INVALID');
         }
 
         format = {
-          codec: header.readUInt16LE(start),
-          channels: header.readUInt16LE(start + 2),
-          rate: header.readUInt32LE(start + 4),
-          byteRate: header.readUInt32LE(start + 8),
-          alignment: header.readUInt16LE(start + 12),
-          bits: header.readUInt16LE(start + 14)
+          codec: buffer.readUInt16LE(start),
+          channels: buffer.readUInt16LE(start + 2),
+          rate: buffer.readUInt32LE(start + 4),
+          byteRate: buffer.readUInt32LE(start + 8),
+          alignment: buffer.readUInt16LE(start + 12),
+          bits: buffer.readUInt16LE(start + 14)
         };
-      }
+      } else if (id === 'data') {
+        if (dataSize !== null) {
+          throw new Error('WHISPER_WAV_DATA_INVALID');
+        }
 
-      if (id === 'data') {
         dataSize = size;
-        break;
       }
 
-      offset = start + size + (size % 2);
+      // RIFF alinea cada bloque a 2 bytes. El byte de relleno
+      // no forma parte del tamaño declarado del bloque.
+      offset = end + (size % 2);
+
+      if (offset > riffEnd) {
+        throw new Error('WHISPER_WAV_CHUNK_SIZE_INVALID');
+      }
     }
 
     if (
+      offset !== riffEnd ||
       !format ||
       dataSize === null ||
       format.codec !== 1 ||
@@ -133,6 +172,7 @@ async function validateWav(audioPath) {
     if (
       after.size !== stat.size ||
       after.ino !== stat.ino ||
+      after.dev !== stat.dev ||
       after.mtimeMs !== stat.mtimeMs
     ) {
       throw new Error('WHISPER_AUDIO_CHANGED');
@@ -225,8 +265,7 @@ function runWhisper(binary, args, options) {
       finish();
     });
   });
-}
-
+                                        }
 function createLocalWhisperTranscriber(options = {}) {
   if (!isObject(options)) {
     throw new TypeError('WHISPER_OPTIONS_INVALID');
