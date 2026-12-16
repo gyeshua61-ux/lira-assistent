@@ -2,6 +2,7 @@ package com.lira.ai
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -236,7 +237,11 @@ fun LiraStickerScreen(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(CircleShape)
-                            .background(StickerSurface),
+                            .background(StickerSurface)
+                            .clickable(
+                                enabled = !busy,
+                                onClick = onBack
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -348,8 +353,7 @@ fun LiraStickerScreen(
                     }
                 }
             }
-
-            item {
+                        item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -385,7 +389,8 @@ fun LiraStickerScreen(
                     }
                 }
             }
-                        if (isLoadingDrafts && drafts.isEmpty()) {
+
+            if (isLoadingDrafts && drafts.isEmpty()) {
                 item {
                     Row(
                         modifier = Modifier
