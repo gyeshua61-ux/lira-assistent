@@ -6,9 +6,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "node --watch index.js",
-    "stickers:models:download": "node sticker/moderation/scripts/download-models.js",
-    "stickers:models:check": "node sticker/moderation/scripts/download-models.js --check"
+    "dev": "node --watch index.js"
   },
   "engines": {
     "node": ">=20.9.0"
