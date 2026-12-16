@@ -218,7 +218,6 @@ function makeVisualClassifier(probabilities) {
     capture
   };
 }
-
 test(
   'el clasificador prepara RGB en formato CHW y pasa SFW con confianza alta',
   async () => {
@@ -317,13 +316,19 @@ test(
 );
 
 test(
-  'el audio queda en revisión si falta el modelo acústico',
+  'el audio queda en revisión si el modelo acústico no está disponible',
   async t => {
     const report = await createReport(t, {
       withAudio: true
     });
 
-    const engine = createLocalModerationEngine();
+    const engine = createLocalModerationEngine({
+      audioClassifier: {
+        async analyzeAudioSegment() {
+          throw new Error('YAMNet model unavailable');
+        }
+      }
+    });
 
     const result = await engine.moderate(report);
 
@@ -332,7 +337,7 @@ test(
 
     assert.ok(
       result.categories.includes(
-        'LOCAL_AUDIO_MODEL_NOT_CONFIGURED'
+        'LOCAL_AUDIO_CLASSIFIER_FAILED'
       )
     );
   }
