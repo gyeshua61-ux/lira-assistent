@@ -398,13 +398,10 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       throw new QuarantineError(
         'INSPECTION_ARTIFACT_REPORT_INVALID',
         'El informe contiene un archivo extraído con datos inválidos.',
-        409
-      );
-}
                 409
       );
-          }
-        if (
+    }
+    if (
       path.basename(file.name) !== file.name ||
       !file.name.startsWith(expectedPrefix) ||
       !file.name.endsWith(expectedExtension) ||
@@ -603,7 +600,7 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       throw new QuarantineError(
         'INSPECTION_EXTRACTED_SIZE_MISMATCH',
         'El tamaño real de los artefactos no coincide con el informe.',
-                409
+        409
       );
     }
   }
@@ -803,11 +800,12 @@ function createQuarantine(options = {}) {
       await fsyncDirectory(directories.records);
           } catch (error) {
       await handle?.close().catch(() => {});
-            await fs.rm(temporary, { force: true }).catch(() => {});
+      await fs.rm(temporary, { force: true }).catch(() => {});
       throw error;
     }
-    }
-    // Los bloqueos abandonados nunca se roban automáticamente. El worker debe operar
+  }
+
+  // Los bloqueos abandonados nunca se roban automáticamente. El worker debe operar
   // como escritor único por volumen y un operador debe revisar cualquier bloqueo obsoleto.
   async function withLock(id, operation) {
     assertInitialized();
@@ -842,7 +840,7 @@ function createQuarantine(options = {}) {
       await fsyncDirectory(directories.locks).catch(() => {});
     }
   }
-    async function verifyOriginal(record) {
+  async function verifyOriginal(record) {
     const filePath = originalPath(record.id);
     let stat;
 
@@ -1024,8 +1022,9 @@ function createQuarantine(options = {}) {
       delete safe.inspection.artifactsDirectory;
       delete safe.inspection.artifactsRoot;
       delete safe.inspection.artifactManifest;
-          }
-        return safe;
+    }
+
+    return safe;
   }
 
   async function getJob(id, ownerId) {
@@ -1042,7 +1041,7 @@ function createQuarantine(options = {}) {
 
     return sanitizeRecord(record);
   }
-    function compactInspection(report, artifactsDirectory, artifactsRoot, artifactManifest) {
+  function compactInspection(report, artifactsDirectory, artifactsRoot, artifactManifest) {
     return {
       inspector: report.inspector || null,
       version: report.version || null,
@@ -1198,10 +1197,10 @@ function createQuarantine(options = {}) {
 
         return sanitizeRecord(record);
       }
-
-      let artifactsDirectory;
+            let artifactsDirectory;
       let artifactManifest;
-            try {
+
+      try {
         if (
           !report.artifacts?.directory ||
           !path.isAbsolute(report.artifacts.directory)
@@ -1223,7 +1222,7 @@ function createQuarantine(options = {}) {
             'Los resultados del inspector deben ser un directorio real.',
             409
           );
-                  }
+        }
 
         artifactsDirectory = await fs.realpath(report.artifacts.directory);
         const artifactStat = await fs.lstat(artifactsDirectory);
@@ -1282,8 +1281,9 @@ function createQuarantine(options = {}) {
 
       return sanitizeRecord(record);
     });
-      }
-    async function beginModeration(id) {
+  }
+
+  async function beginModeration(id) {
     return withLock(id, async () => {
       let record = await readRecord(id);
 
@@ -1423,7 +1423,7 @@ function createQuarantine(options = {}) {
 
       const moderation = {
         decision: result.decision,
-                complete: result.complete,
+        complete: result.complete,
         sha256: result.sha256,
         engine: result.engine.slice(0, 120),
         engineVersion: result.engineVersion.slice(0, 80),
@@ -1479,7 +1479,7 @@ function createQuarantine(options = {}) {
       return sanitizeRecord(record);
     });
   }
-    async function releaseApproved(id, destinationRoot) {
+  async function releaseApproved(id, destinationRoot) {
     assertInitialized();
 
     if (typeof destinationRoot !== 'string' || !path.isAbsolute(destinationRoot)) {
@@ -1597,10 +1597,10 @@ function createQuarantine(options = {}) {
               buffer,
               offset,
               bytesRead - offset,
-              position + offset
+                            position + offset
             );
-                        if (!written.bytesWritten) {
-                                        throw new QuarantineError(
+            if (!written.bytesWritten) {
+              throw new QuarantineError(
                 'RELEASE_COPY_FAILED',
                 'No se pudo completar la transferencia.',
                 500
@@ -1622,7 +1622,7 @@ function createQuarantine(options = {}) {
         ) {
           throw new QuarantineError(
             'RELEASE_HASH_MISMATCH',
-                        'La copia no conserva la integridad original.',
+            'La copia no conserva la integridad original.',
             500
           );
         }
@@ -1669,8 +1669,9 @@ function createQuarantine(options = {}) {
 
       return sanitizeRecord(record);
     });
-    }
-    async function removeInspectionArtifacts(record, configuredRoot) {
+  }
+
+  async function removeInspectionArtifacts(record, configuredRoot) {
     const artifactsPath = record.inspection?.artifactsDirectory;
     const rootSetting = configuredRoot ||
       record.inspection?.artifactsRoot ||
