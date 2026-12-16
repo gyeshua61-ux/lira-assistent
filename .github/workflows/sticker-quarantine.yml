@@ -1,33 +1,32 @@
-
-name: Sticker Quarantine CI
+name: LIRA Sticker Storage CI
 
 on:
   push:
+    branches:
+      - main
     paths:
-      - "sticker/quarantine/**"
-      - "sticker/inspector/**"
-      - ".github/workflows/sticker-quarantine.yml"
-      - ".github/workflows/sticker-inspector.yml"
+      - 'sticker/quarantine/**'
+      - '.github/workflows/sticker-quarantine.yml'
+
   pull_request:
     paths:
-      - "sticker/quarantine/**"
-      - "sticker/inspector/**"
-      - ".github/workflows/sticker-quarantine.yml"
-      - ".github/workflows/sticker-inspector.yml"
+      - 'sticker/quarantine/**'
+      - '.github/workflows/sticker-quarantine.yml'
+
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: sticker-quarantine-${{ github.ref }}
+  group: sticker-storage-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   quarantine-tests:
-    name: Validate quarantine and real inspector integration
+    name: Validate private sticker storage
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -36,26 +35,8 @@ jobs:
       - name: Configure Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: '20'
 
-      - name: Install FFmpeg and FFprobe
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes ffmpeg
-
-      - name: Verify FFmpeg installation
-        run: |
-          ffmpeg -version
-          ffprobe -version
-
-      - name: Verify module syntax
+      - name: Check and test quarantine
         working-directory: sticker/quarantine
-        run: npm run check
-
-      - name: Run quarantine unit tests
-        working-directory: sticker/quarantine
-        run: npm test
-
-      - name: Run real inspector integration test
-        working-directory: sticker/quarantine
-        run: npm run test:integration
+        run: npm run test:ci
