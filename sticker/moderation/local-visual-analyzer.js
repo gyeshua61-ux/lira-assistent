@@ -4,6 +4,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const MAX_FRAME_BYTES = 128 * 1024;
+const MAX_CATEGORIES = 50;
+const MAX_CATEGORY_LENGTH = 100;
+const ALLOWED_LABELS = new Set(['NSFL', 'NSFW', 'SFW']);
 
 function isObject(value) {
   return Boolean(value) &&
@@ -18,7 +21,36 @@ function reviewResult(category) {
   };
 }
 
-function normalizeResult(result) {
+function normalizeCategories(value) {
+  return Array.isArray(value)
+    ? value
+        .filter(item => typeof item === 'string' && item.trim())
+        .map(item => item.trim().slice(0, MAX_CATEGORY_LENGTH))
+        .slice(0, MAX_CATEGORIES)
+    : [];
+}
+
+function createVisualDiagnostic(result, imagePath) {
+  if (
+    !ALLOWED_LABELS.has(result.label) ||
+    !Number.isFinite(result.confidence) ||
+    result.confidence < 0 ||
+    result.confidence > 1
+  ) {
+    return null;
+  }
+
+  const frameName = path.basename(imagePath)
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .slice(-28);
+
+  // Se conserva en categories porque ese campo ya atraviesa
+  // moderation.js, cuarentena y la respuesta de la API.
+  return `VISUAL_SCORE:${frameName}:${result.label}:${result.confidence.toFixed(4)}`
+    .slice(0, MAX_CATEGORY_LENGTH);
+}
+
+function normalizeResult(result, imagePath) {
   if (
     !isObject(result) ||
     !['passed', 'failed', 'review'].includes(result.status)
@@ -26,18 +58,16 @@ function normalizeResult(result) {
     return reviewResult('LOCAL_VISUAL_RESULT_INVALID');
   }
 
-  const categories = Array.isArray(result.categories)
-    ? result.categories
-        .filter(item =>
-          typeof item === 'string' && item.trim()
-        )
-        .map(item => item.trim().slice(0, 100))
-        .slice(0, 50)
-    : [];
+  const categories = normalizeCategories(result.categories);
+  const diagnostic = createVisualDiagnostic(result, imagePath);
+
+  if (diagnostic && !categories.includes(diagnostic)) {
+    categories.push(diagnostic);
+  }
 
   return {
     status: result.status,
-    categories
+    categories: categories.slice(0, MAX_CATEGORIES)
   };
 }
 
@@ -47,10 +77,7 @@ function createLocalVisualAnalyzer(options = {}) {
       ? options.classifier
       : null;
 
-  return async function analyzeLocalVisual(
-    imagePath,
-    context = {}
-  ) {
+  return async function analyzeLocalVisual(imagePath, context = {}) {
     if (
       typeof imagePath !== 'string' ||
       !path.isAbsolute(imagePath)
@@ -76,22 +103,14 @@ function createLocalVisualAnalyzer(options = {}) {
     }
 
     if (!classifier) {
-      return reviewResult(
-        'LOCAL_VISUAL_MODEL_NOT_CONFIGURED'
-      );
+      return reviewResult('LOCAL_VISUAL_MODEL_NOT_CONFIGURED');
     }
 
     try {
-      const result = await classifier.analyzeImage(
-        imagePath,
-        context
-      );
-
-      return normalizeResult(result);
+      const result = await classifier.analyzeImage(imagePath, context);
+      return normalizeResult(result, imagePath);
     } catch {
-      return reviewResult(
-        'LOCAL_VISUAL_CLASSIFIER_FAILED'
-      );
+      return reviewResult('LOCAL_VISUAL_CLASSIFIER_FAILED');
     }
   };
 }
@@ -100,3 +119,4 @@ module.exports = {
   createLocalVisualAnalyzer,
   MAX_FRAME_BYTES
 };
+
