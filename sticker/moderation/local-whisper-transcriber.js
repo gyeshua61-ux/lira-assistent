@@ -236,8 +236,12 @@ function createLocalWhisperTranscriber(options = {}) {
     process.env.WHISPER_CLI_PATH ||
     '/data/whisper/whisper-1.8.4-linux-x64/whisper-cli';
 
-  const model = options.model ||
-    process.env.WHISPER_MODEL_PATH;
+  const model = Object.prototype.hasOwnProperty.call(
+    options,
+    'model'
+  )
+    ? options.model
+    : process.env.WHISPER_MODEL_PATH;
 
   const libraryPath = options.libraryPath ||
     path.dirname(binary);
@@ -401,3 +405,4 @@ module.exports = {
   MAX_AUDIO_BYTES,
   MAX_TEXT_LENGTH
 };
+
