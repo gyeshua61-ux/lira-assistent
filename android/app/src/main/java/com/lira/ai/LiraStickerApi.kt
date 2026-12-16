@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.content.ContentResolver
@@ -7,10 +6,12 @@ import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.Executors
 
 data class LiraStickerJob(
@@ -62,19 +63,109 @@ object LiraStickerApi {
         }
     }
 
+    /**
+     * Obtiene el MIME desde ContentResolver o, si es un
+     * archivo local file://, lo determina por extensión.
+     */
+    private fun resolveVideoContentType(
+        contentResolver: ContentResolver,
+        uri: Uri
+    ): String? {
+        val resolverType = runCatching {
+            contentResolver.getType(uri)
+        }.getOrNull()
+
+        val resolved = resolverType
+            ?.substringBefore(";")
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+
+        if (resolved in allowedVideoTypes) {
+            return resolved
+        }
+
+        val extension = uri.lastPathSegment
+            ?.substringAfterLast('.', "")
+            ?.lowercase(Locale.ROOT)
+            .orEmpty()
+
+        val extensionType = when (extension) {
+            "mp4", "m4v" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "3gp", "3gpp" -> "video/3gpp"
+            "mkv" -> "video/x-matroska"
+            else -> null
+        }
+
+        return extensionType?.takeIf {
+            it in allowedVideoTypes
+        }
+    }
+
+    /**
+     * Abre tanto URI de contenido como URI de archivo local.
+     */
+    private fun openVideoInputStream(
+        contentResolver: ContentResolver,
+        uri: Uri
+    ): InputStream {
+        return when (uri.scheme?.lowercase(Locale.ROOT)) {
+            "file" -> {
+                val path = uri.path
+                    ?: throw IllegalArgumentException(
+                        "La ruta del archivo de vídeo no es válida."
+                    )
+
+                val file = File(path)
+
+                if (!file.exists() || !file.isFile || !file.canRead()) {
+                    throw IllegalArgumentException(
+                        "No se puede leer el vídeo exportado."
+                    )
+                }
+
+                if (file.length() <= 0L) {
+                    throw IllegalArgumentException(
+                        "El vídeo exportado está vacío."
+                    )
+                }
+
+                if (file.length() > MAX_UPLOAD_BYTES) {
+                    throw IllegalArgumentException(
+                        "El vídeo no puede superar los 100 MB."
+                    )
+                }
+
+                file.inputStream()
+            }
+
+            "content" -> {
+                contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException(
+                        "No se pudo abrir el vídeo seleccionado."
+                    )
+            }
+
+            else -> {
+                throw IllegalArgumentException(
+                    "El tipo de dirección del vídeo no está permitido."
+                )
+            }
+        }
+    }
+
     fun uploadVideo(
         contentResolver: ContentResolver,
         uri: Uri,
         callback: (Result<LiraStickerJob>) -> Unit
     ) {
-        val contentType = contentResolver
-            .getType(uri)
-            ?.substringBefore(";")
-            ?.trim()
-            ?.lowercase()
-            .orEmpty()
+        val contentType = resolveVideoContentType(
+            contentResolver,
+            uri
+        )
 
-        if (contentType !in allowedVideoTypes) {
+        if (contentType == null) {
             deliver(
                 callback,
                 Result.failure(
@@ -181,12 +272,10 @@ object LiraStickerApi {
         token: String
     ): LiraStickerJob {
 
-        val inputStream = contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException(
-                "No se pudo abrir el vídeo seleccionado."
-            )
-
-        inputStream.use { input ->
+        openVideoInputStream(
+            contentResolver,
+            uri
+        ).use { input ->
 
             val connection = URL(
                 "$BASE_URL$MODERATE_PATH"
@@ -221,7 +310,6 @@ object LiraStickerApi {
                 var totalBytes = 0L
 
                 connection.outputStream.use { output ->
-
                     val buffer = ByteArray(BUFFER_SIZE)
 
                     while (true) {
@@ -325,7 +413,10 @@ object LiraStickerApi {
 
             return parseJob(
                 jobJson = jobJson,
-                published = false
+                published = response.optBoolean(
+                    "published",
+                    false
+                )
             )
 
         } finally {
@@ -369,7 +460,10 @@ object LiraStickerApi {
 
             return parseJob(
                 jobJson = jobJson,
-                published = false
+                published = response.optBoolean(
+                    "published",
+                    false
+                )
             )
 
         } finally {
@@ -519,3 +613,4 @@ object LiraStickerApi {
             )
     }
 }
+
