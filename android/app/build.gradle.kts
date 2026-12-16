@@ -51,17 +51,20 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
-    // Media3 - reproducción de video
+    // Media3: reproducción de vídeo y audio.
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
 
-    // LiveKit - llamadas de voz y video
+    // Media3: edición, recorte y exportación del sticker.
+    implementation("androidx.media3:media3-transformer:$media3Version")
+
+    // LiveKit: llamadas de voz y vídeo.
     implementation("io.livekit:livekit-android:2.32.0")
 
-    // Android Core-Telecom
+    // Android Core-Telecom.
     implementation("androidx.core:core-telecom:1.0.0")
 
-    // Firebase
+    // Firebase.
     implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
