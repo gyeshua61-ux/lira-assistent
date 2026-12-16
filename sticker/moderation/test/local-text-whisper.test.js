@@ -50,7 +50,6 @@ function makeWavBuffer(samples = 1600) {
 
 function makeWavWithJunkChunk(samples = 1600) {
   const standardWav = makeWavBuffer(samples);
-
   const junkChunk = Buffer.alloc(12);
 
   junkChunk.write('JUNK', 0, 4, 'ascii');
@@ -91,7 +90,7 @@ async function createWavFixture(t) {
 }
 
 test('normaliza texto Unicode y espacios', () => {
-  const result = normalizeText('  Ｈｅｌｌｏ   LIRA \\n mundo  ');
+  const result = normalizeText('  Ｈｅｌｌｏ   LIRA \n mundo  ');
 
   assert.equal(result, 'Hello LIRA mundo');
 });
