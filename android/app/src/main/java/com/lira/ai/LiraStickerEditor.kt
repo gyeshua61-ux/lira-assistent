@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -39,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,9 +105,11 @@ fun LiraStickerEditor(
         }
     }
 
+    val transformerForDisposal = rememberUpdatedState(activeTransformer)
+
     DisposableEffect(Unit) {
         onDispose {
-            activeTransformer?.cancel()
+            transformerForDisposal.value?.cancel()
         }
     }
 
@@ -116,23 +118,34 @@ fun LiraStickerEditor(
     ) { uri ->
         if (uri != null) {
             loadingVideo = true
-            errorMessage = null
             selectedUri = null
+            durationMs = 0L
+            startMs = 0f
+            endMs = 0f
+            errorMessage = null
 
             scope.launch {
-                val result = withContext(Dispatchers.IO) {
+                val measuredDuration = withContext(Dispatchers.IO) {
                     readVideoDuration(context, uri)
                 }
 
-                if (result > 0L) {
-                    selectedUri = uri
-                    durationMs = result.coerceAtMost(
+                if (measuredDuration >= LIRA_EDITOR_MIN_CLIP_MS) {
+                    val usableDuration = measuredDuration.coerceAtMost(
                         LIRA_EDITOR_MAX_DURATION_MS
                     )
+
+                    durationMs = usableDuration
                     startMs = 0f
-                    endMs = durationMs.toFloat()
+                    endMs = usableDuration.toFloat()
+                    selectedUri = uri
+
+                    if (measuredDuration > LIRA_EDITOR_MAX_DURATION_MS) {
+                        errorMessage =
+                            "El recorte de este creador llega hasta 05:00."
+                    }
                 } else {
-                    errorMessage = "No se pudo leer la duración del vídeo."
+                    errorMessage =
+                        "El vídeo debe durar al menos un segundo."
                 }
 
                 loadingVideo = false
@@ -160,6 +173,8 @@ fun LiraStickerEditor(
             return
         }
 
+        if (exporting) return
+
         exporting = true
         errorMessage = null
 
@@ -168,14 +183,15 @@ fun LiraStickerEditor(
             "lira_sticker_${System.currentTimeMillis()}.mp4"
         )
 
-        val clipping = MediaItem.ClippingConfiguration.Builder()
-            .setStartPositionMs(startMs.toLong())
-            .setEndPositionMs(endMs.toLong())
-            .build()
+        val clippingConfiguration =
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(startMs.toLong())
+                .setEndPositionMs(endMs.toLong())
+                .build()
 
         val mediaItem = MediaItem.Builder()
             .setUri(inputUri)
-            .setClippingConfiguration(clipping)
+            .setClippingConfiguration(clippingConfiguration)
             .build()
 
         val editedMediaItem = EditedMediaItem.Builder(mediaItem)
@@ -195,7 +211,9 @@ fun LiraStickerEditor(
                         if (outputFile.exists() && outputFile.length() > 0L) {
                             onExported(Uri.fromFile(outputFile))
                         } else {
-                            errorMessage = "No se pudo generar el archivo."
+                            outputFile.delete()
+                            errorMessage =
+                                "La exportación terminó sin generar un archivo válido."
                         }
                     }
 
@@ -207,6 +225,7 @@ fun LiraStickerEditor(
                         activeTransformer = null
                         exporting = false
                         outputFile.delete()
+
                         errorMessage = "Error al exportar: ${
                             exportException.localizedMessage
                                 ?: "error desconocido"
@@ -219,11 +238,15 @@ fun LiraStickerEditor(
         activeTransformer = transformer
 
         try {
-            transformer.start(editedMediaItem, outputFile.absolutePath)
+            transformer.start(
+                editedMediaItem,
+                outputFile.absolutePath
+            )
         } catch (exception: Exception) {
             activeTransformer = null
             exporting = false
             outputFile.delete()
+
             errorMessage = "No se pudo iniciar la exportación: ${
                 exception.localizedMessage ?: "error desconocido"
             }"
@@ -327,42 +350,60 @@ fun LiraStickerEditor(
                 }
 
                 Text(
-                    text = "Duración del vídeo: ${formatEditorTime(durationMs)}",
+                    text = "Duración disponible: ${formatEditorTime(durationMs)}",
                     color = Color.White,
                     fontWeight = FontWeight.Medium
                 )
 
-                Text(
-                    text = "Inicio: ${formatEditorTime(startMs.toLong())}",
-                    color = Color(0xFFD5D6DC)
-                )
+                if (durationMs > LIRA_EDITOR_MIN_CLIP_MS) {
+                    Text(
+                        text = "Inicio: ${formatEditorTime(startMs.toLong())}",
+                        color = Color(0xFFD5D6DC)
+                    )
 
-                Slider(
-                    value = startMs.coerceIn(0f, maxStart),
-                    onValueChange = { value ->
-                        startMs = value.coerceAtMost(
-                            endMs - LIRA_EDITOR_MIN_CLIP_MS.toFloat()
-                        ).coerceAtLeast(0f)
-                    },
-                    valueRange = 0f..maxStart,
-                    enabled = !exporting && maxStart > 0f
-                )
+                    Slider(
+                        value = startMs.coerceIn(0f, maxStart),
+                        onValueChange = { value ->
+                            startMs = value
+                                .coerceAtMost(
+                                    endMs - LIRA_EDITOR_MIN_CLIP_MS.toFloat()
+                                )
+                                .coerceAtLeast(0f)
+                        },
+                        valueRange = 0f..maxStart,
+                        enabled = !exporting
+                    )
 
-                Text(
-                    text = "Final: ${formatEditorTime(endMs.toLong())}",
-                    color = Color(0xFFD5D6DC)
-                )
+                    Text(
+                        text = "Final: ${formatEditorTime(endMs.toLong())}",
+                        color = Color(0xFFD5D6DC)
+                    )
 
-                Slider(
-                    value = endMs.coerceIn(minEnd, durationMs.toFloat()),
-                    onValueChange = { value ->
-                        endMs = value.coerceAtLeast(
-                            startMs + LIRA_EDITOR_MIN_CLIP_MS.toFloat()
-                        ).coerceAtMost(durationMs.toFloat())
-                    },
-                    valueRange = minEnd..durationMs.toFloat(),
-                    enabled = !exporting && durationMs > 0L
-                )
+                    if (minEnd < durationMs.toFloat()) {
+                        Slider(
+                            value = endMs.coerceIn(
+                                minEnd,
+                                durationMs.toFloat()
+                            ),
+                            onValueChange = { value ->
+                                endMs = value
+                                    .coerceAtLeast(
+                                        startMs +
+                                            LIRA_EDITOR_MIN_CLIP_MS.toFloat()
+                                    )
+                                    .coerceAtMost(durationMs.toFloat())
+                            },
+                            valueRange = minEnd..durationMs.toFloat(),
+                            enabled = !exporting
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Este vídeo dura un segundo. Se utilizará completo.",
+                        color = Color(0xFFD5D6DC),
+                        fontSize = 13.sp
+                    )
+                }
 
                 Text(
                     text = "Duración seleccionada: ${
@@ -383,6 +424,7 @@ fun LiraStickerEditor(
                             color = Color.White,
                             fontWeight = FontWeight.Medium
                         )
+
                         Text(
                             text = if (includeAudio) {
                                 "El sticker conservará el audio."
@@ -426,7 +468,9 @@ fun LiraStickerEditor(
                         modifier = Modifier.size(22.dp),
                         color = Color(0xFF4775FF)
                     )
+
                     Spacer(modifier = Modifier.width(12.dp))
+
                     Text(
                         text = "Preparando sticker...",
                         color = Color.White
@@ -467,7 +511,7 @@ private fun readVideoDuration(
         try {
             retriever.release()
         } catch (_: Exception) {
-            // No hay más recursos que liberar.
+            // El recurso ya no necesita liberación.
         }
     }
 }
@@ -484,4 +528,3 @@ private fun formatEditorTime(milliseconds: Long): String {
         seconds
     )
 }
-
