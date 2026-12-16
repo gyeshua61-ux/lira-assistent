@@ -1,9 +1,6 @@
 package com.lira.ai
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,39 +52,106 @@ fun LiraStickerScreen(
 ) {
     val context = LocalContext.current
 
+    var showEditor by remember {
+        mutableStateOf(false)
+    }
+
     var selectedUri by remember {
         mutableStateOf<Uri?>(null)
     }
+
     var job by remember {
         mutableStateOf<LiraStickerJob?>(null)
     }
+
     var isUploading by remember {
         mutableStateOf(false)
     }
+
     var isRefreshing by remember {
         mutableStateOf(false)
     }
+
     var isDeleting by remember {
         mutableStateOf(false)
     }
+
     var errorMessage by remember {
         mutableStateOf<String?>(null)
     }
+
     var infoMessage by remember {
         mutableStateOf<String?>(null)
     }
 
     val busy = isUploading || isRefreshing || isDeleting
 
-    val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            selectedUri = uri
-            job = null
-            errorMessage = null
-            infoMessage = "Vídeo seleccionado. Ya puedes enviarlo a moderación."
+    /*
+     * Recibe el MP4 exportado por el editor
+     * y lo envía directamente al sistema de moderación.
+     */
+    fun uploadExportedVideo(uri: Uri) {
+        selectedUri = uri
+        job = null
+        errorMessage = null
+        infoMessage = "Enviando vídeo exportado a moderación..."
+        isUploading = true
+
+        LiraStickerApi.uploadVideo(
+            contentResolver = context.contentResolver,
+            uri = uri
+        ) { result ->
+
+            isUploading = false
+
+            result.onSuccess { receivedJob ->
+                job = receivedJob
+
+                infoMessage = when (
+                    receivedJob.state.uppercase()
+                ) {
+                    "APPROVED" ->
+                        "El vídeo superó la moderación. Todavía falta generar el sticker."
+
+                    "PENDING_REVIEW" ->
+                        "El vídeo quedó pendiente de revisión."
+
+                    "REJECTED" ->
+                        "El vídeo fue rechazado por moderación."
+
+                    "FAILED" ->
+                        "El procesamiento del vídeo falló."
+
+                    else ->
+                        "El servidor recibió el trabajo. Consulta su estado."
+                }
+            }.onFailure { error ->
+                errorMessage = error.localizedMessage
+                    ?: "No se pudo enviar el vídeo."
+
+                infoMessage = null
+            }
         }
+    }
+
+    /*
+     * Cuando el editor está abierto, ocupa toda
+     * la pantalla del creador de stickers.
+     */
+    if (showEditor) {
+        LiraStickerEditor(
+            onBack = {
+                if (!busy) {
+                    showEditor = false
+                }
+            },
+            onExported = { exportedUri ->
+                showEditor = false
+                uploadExportedVideo(exportedUri)
+            }
+        )
+
+        return
     }
 
     Surface(
@@ -98,8 +162,14 @@ fun LiraStickerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(
+                    horizontal = 20.dp,
+                    vertical = 12.dp
+                )
         ) {
+
+            // ENCABEZADO
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -143,6 +213,8 @@ fun LiraStickerScreen(
 
             Spacer(modifier = Modifier.height(25.dp))
 
+            // INTRODUCCIÓN
+
             Text(
                 text = "Convierte un vídeo en un sticker",
                 color = StickerWhite,
@@ -153,13 +225,15 @@ fun LiraStickerScreen(
             Spacer(modifier = Modifier.height(9.dp))
 
             Text(
-                text = "Selecciona un vídeo de tu galería. Antes de poder utilizarlo como sticker, LIRA lo enviará al sistema de inspección y moderación.",
+                text = "Selecciona un vídeo de tu galería, ajusta el fragmento que quieres utilizar y decide si conservar su sonido.",
                 color = StickerGray,
                 fontSize = 14.sp,
                 lineHeight = 21.sp
             )
 
             Spacer(modifier = Modifier.height(24.dp))
+
+            // ACCESO AL EDITOR
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -170,8 +244,9 @@ fun LiraStickerScreen(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
+
                     Text(
-                        text = "ARCHIVO DE VÍDEO",
+                        text = "CREADOR DE STICKERS",
                         color = StickerGray,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -179,41 +254,54 @@ fun LiraStickerScreen(
 
                     Text(
                         text = if (selectedUri == null) {
-                            "Todavía no has seleccionado un vídeo."
+                            "Crea tu sticker a partir de un vídeo."
                         } else {
-                            "Vídeo seleccionado de tu galería."
+                            "Ya hay un vídeo exportado para moderación."
                         },
                         color = StickerWhite,
-                        fontSize = 14.sp
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
                     )
 
-                    OutlinedButton(
+                    Text(
+                        text = "Podrás ajustar el inicio y el final del vídeo, previsualizarlo y activar o desactivar el sonido antes de exportarlo.",
+                        color = StickerGray,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+
+                    Button(
                         onClick = {
                             errorMessage = null
                             infoMessage = null
-
-                            picker.launch(
-                                PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.VideoOnly
-                                )
-                            )
+                            showEditor = true
                         },
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(15.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StickerAccent,
+                            contentColor = Color.White,
+                            disabledContainerColor = StickerSurface,
+                            disabledContentColor = StickerGray
+                        )
                     ) {
                         Text(
                             text = if (selectedUri == null) {
-                                "Seleccionar vídeo"
+                                "Crear sticker"
                             } else {
-                                "Cambiar vídeo"
-                            }
+                                "Editar otro vídeo"
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
 
                     if (selectedUri != null) {
                         Text(
-                            text = "El archivo está seleccionado y listo para enviarse.",
+                            text = "Vídeo exportado seleccionado.",
                             color = StickerGreen,
                             fontSize = 12.sp
                         )
@@ -224,7 +312,7 @@ fun LiraStickerScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Formatos admitidos: MP4, MOV, WEBM, 3GP y MKV. Tamaño máximo de subida: 100 MB. Duración admitida por el inspector: hasta 5 minutos.",
+                text = "Formatos admitidos: MP4, MOV, WEBM, 3GP y MKV. Tamaño máximo de subida: 100 MB. Duración máxima del recorte: 5 minutos.",
                 color = StickerGray,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
@@ -232,48 +320,16 @@ fun LiraStickerScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            // ENVÍO A MODERACIÓN
+
             Button(
                 onClick = {
                     val uri = selectedUri ?: return@Button
-
-                    isUploading = true
-                    errorMessage = null
-                    infoMessage = "Enviando vídeo a moderación..."
-
-                    LiraStickerApi.uploadVideo(
-                        contentResolver = context.contentResolver,
-                        uri = uri
-                    ) { result ->
-                        isUploading = false
-
-                        result.onSuccess { receivedJob ->
-                            job = receivedJob
-                            infoMessage = when (
-                                receivedJob.state.uppercase()
-                            ) {
-                                "APPROVED" ->
-                                    "El vídeo superó la moderación. Todavía falta generar el sticker."
-
-                                "PENDING_REVIEW" ->
-                                    "El vídeo quedó pendiente de revisión."
-
-                                "REJECTED" ->
-                                    "El vídeo fue rechazado por moderación."
-
-                                "FAILED" ->
-                                    "El procesamiento del vídeo falló."
-
-                                else ->
-                                    "El servidor recibió el trabajo. Consulta su estado."
-                            }
-                        }.onFailure { error ->
-                            errorMessage = error.localizedMessage
-                                ?: "No se pudo enviar el vídeo."
-                            infoMessage = null
-                        }
-                    }
+                    uploadExportedVideo(uri)
                 },
-                enabled = selectedUri != null && !busy && job == null,
+                enabled = selectedUri != null &&
+                    !busy &&
+                    job == null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -291,6 +347,7 @@ fun LiraStickerScreen(
                         color = Color.White,
                         strokeWidth = 2.dp
                     )
+
                     Text("  Enviando vídeo...")
                 } else {
                     Text(
@@ -300,7 +357,10 @@ fun LiraStickerScreen(
                     )
                 }
             }
-                        if (job != null) {
+
+            // ESTADO DEL TRABAJO
+
+            if (job != null) {
                 val currentJob = job!!
 
                 Spacer(modifier = Modifier.height(22.dp))
@@ -314,6 +374,7 @@ fun LiraStickerScreen(
                         modifier = Modifier.padding(17.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+
                         Text(
                             text = "ESTADO DEL TRABAJO",
                             color = StickerGray,
@@ -322,7 +383,9 @@ fun LiraStickerScreen(
                         )
 
                         Text(
-                            text = readableStickerState(currentJob.state),
+                            text = readableStickerState(
+                                currentJob.state
+                            ),
                             color = StickerWhite,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
@@ -337,6 +400,7 @@ fun LiraStickerScreen(
                         currentJob.moderation
                             ?.takeIf { it.isNotBlank() }
                             ?.let { moderation ->
+
                                 Text(
                                     text = "Moderación: $moderation",
                                     color = StickerGray,
@@ -347,6 +411,7 @@ fun LiraStickerScreen(
                         currentJob.error
                             ?.takeIf { it.isNotBlank() }
                             ?.let { message ->
+
                                 Text(
                                     text = message,
                                     color = StickerRed,
@@ -365,20 +430,26 @@ fun LiraStickerScreen(
                             lineHeight = 18.sp
                         )
 
+                        // ACTUALIZAR ESTADO
+
                         OutlinedButton(
                             onClick = {
                                 isRefreshing = true
                                 errorMessage = null
 
-                                LiraStickerApi.getJob(currentJob.id) { result ->
+                                LiraStickerApi.getJob(
+                                    currentJob.id
+                                ) { result ->
+
                                     isRefreshing = false
 
                                     result.onSuccess { refreshed ->
                                         job = refreshed
                                         infoMessage = "Estado actualizado."
                                     }.onFailure { error ->
-                                        errorMessage = error.localizedMessage
-                                            ?: "No se pudo consultar el estado."
+                                        errorMessage =
+                                            error.localizedMessage
+                                                ?: "No se pudo consultar el estado."
                                     }
                                 }
                             },
@@ -390,18 +461,24 @@ fun LiraStickerScreen(
                                     modifier = Modifier.size(17.dp),
                                     strokeWidth = 2.dp
                                 )
+
                                 Text("  Consultando...")
                             } else {
                                 Text("Actualizar estado")
                             }
                         }
 
+                        // ELIMINAR TRABAJO
+
                         OutlinedButton(
                             onClick = {
                                 isDeleting = true
                                 errorMessage = null
 
-                                LiraStickerApi.deleteJob(currentJob.id) { result ->
+                                LiraStickerApi.deleteJob(
+                                    currentJob.id
+                                ) { result ->
+
                                     isDeleting = false
 
                                     result.onSuccess {
@@ -409,8 +486,9 @@ fun LiraStickerScreen(
                                         selectedUri = null
                                         infoMessage = "Trabajo eliminado."
                                     }.onFailure { error ->
-                                        errorMessage = error.localizedMessage
-                                            ?: "No se pudo eliminar el trabajo."
+                                        errorMessage =
+                                            error.localizedMessage
+                                                ?: "No se pudo eliminar el trabajo."
                                     }
                                 }
                             },
@@ -426,6 +504,7 @@ fun LiraStickerScreen(
                                     strokeWidth = 2.dp,
                                     color = StickerRed
                                 )
+
                                 Text("  Eliminando...")
                             } else {
                                 Text("Eliminar trabajo")
@@ -435,8 +514,12 @@ fun LiraStickerScreen(
                 }
             }
 
+            // MENSAJES DE ERROR
+
             errorMessage?.let { message ->
+
                 Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
                     text = message,
                     color = StickerRed,
@@ -445,8 +528,12 @@ fun LiraStickerScreen(
                 )
             }
 
+            // MENSAJES INFORMATIVOS
+
             infoMessage?.let { message ->
+
                 Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
                     text = message,
                     color = StickerGray,
@@ -470,7 +557,9 @@ fun LiraStickerScreen(
     }
 }
 
-private fun readableStickerState(state: String): String {
+private fun readableStickerState(
+    state: String
+): String {
     return when (state.uppercase()) {
         "RECEIVED" -> "Vídeo recibido"
         "QUARANTINED" -> "Vídeo en cuarentena"
@@ -487,3 +576,4 @@ private fun readableStickerState(state: String): String {
         else -> "Estado: $state"
     }
 }
+
