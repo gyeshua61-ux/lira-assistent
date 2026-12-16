@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.net.Uri
@@ -301,8 +300,7 @@ fun LiraStickerScreen(
                     )
                 }
             }
-
-            if (job != null) {
+                        if (job != null) {
                 val currentJob = job!!
 
                 Spacer(modifier = Modifier.height(22.dp))
