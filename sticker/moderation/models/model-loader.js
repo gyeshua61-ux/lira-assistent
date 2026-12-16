@@ -89,8 +89,7 @@ async function loadModelSession(modelName) {
     executionProviders: ["cpu"],
     intraOpNumThreads: getThreadCount(),
     interOpNumThreads: 1,
-    graphOptimizationLevel:
-      ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    graphOptimizationLevel: "all"
   };
 
   const session = await ort.InferenceSession.create(
@@ -164,3 +163,4 @@ module.exports = {
   loadConfiguredModels,
   closeModelSessions
 };
+
