@@ -184,7 +184,7 @@ async function destroyCloudinaryMedia(
   );
 }
 
-// Recibir y guardar una imagen o vídeo.
+// Recibir y guardar una imagen, vídeo o sticker.
 router.post(
   '/private-chat/conversations/:conversationId/media',
   express.raw({
@@ -218,6 +218,34 @@ router.post(
         error: 'El formato de archivo no está permitido.'
       });
     }
+
+    const requestedMessageType = String(
+      req.headers['x-lira-message-type'] || ''
+    ).trim().toLowerCase();
+
+    if (
+      requestedMessageType &&
+      requestedMessageType !== 'sticker'
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'El tipo de mensaje multimedia no es válido.'
+      });
+    }
+
+    if (
+      requestedMessageType === 'sticker' &&
+      resourceType !== 'video'
+    ) {
+      return res.status(415).json({
+        success: false,
+        error: 'Un sticker debe ser un archivo de vídeo.'
+      });
+    }
+
+    const messageType = requestedMessageType === 'sticker'
+      ? 'sticker'
+      : resourceType;
 
     const maxBytes = resourceType === 'image'
       ? MAX_IMAGE_BYTES
@@ -347,10 +375,6 @@ router.post(
 
       uploadedPublicId = uploaded.public_id;
 
-      const messageType = resourceType === 'image'
-        ? 'image'
-        : 'video';
-
       const durationMs = resourceType === 'video' &&
         Number.isFinite(Number(uploaded.duration))
         ? Math.round(Number(uploaded.duration) * 1000)
@@ -405,7 +429,9 @@ router.post(
         transaction.update(conversationRef, {
           lastMessage: messageType === 'image'
             ? 'Imagen'
-            : 'Vídeo',
+            : messageType === 'sticker'
+              ? 'Sticker'
+              : 'Vídeo',
           lastMessageSenderUid: req.user.uid,
           lastMessageAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp()
@@ -472,3 +498,5 @@ router.post(
 );
 
 module.exports = router;
+
+      
