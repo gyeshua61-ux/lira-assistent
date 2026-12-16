@@ -28,9 +28,9 @@ concurrency:
 
 jobs:
   moderation:
-    name: Moderation Pipeline Tests
+    name: Sticker Security Pipeline Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -40,6 +40,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+
+      - name: Check inspector package
+        working-directory: sticker/inspector
+        run: npm run test:ci
+
+      - name: Check quarantine package
+        working-directory: sticker/quarantine
+        run: npm run test:ci
 
       - name: Install moderation dependencies
         working-directory: sticker/moderation
