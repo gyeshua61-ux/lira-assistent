@@ -200,7 +200,7 @@ async function hashFile(filePath) {
 
     const after = await handle.stat();
     if (
-                  before.size !== after.size ||
+      before.size !== after.size ||
       before.ino !== after.ino ||
       before.dev !== after.dev ||
       before.mtimeMs !== after.mtimeMs
@@ -398,6 +398,9 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       throw new QuarantineError(
         'INSPECTION_ARTIFACT_REPORT_INVALID',
         'El informe contiene un archivo extraído con datos inválidos.',
+        409
+      );
+}
                 409
       );
           }
@@ -798,7 +801,7 @@ function createQuarantine(options = {}) {
       handle = null;
       await fs.rename(temporary, target);
       await fsyncDirectory(directories.records);
-    } catch (error) {
+          } catch (error) {
       await handle?.close().catch(() => {});
             await fs.rm(temporary, { force: true }).catch(() => {});
       throw error;
@@ -1198,8 +1201,7 @@ function createQuarantine(options = {}) {
 
       let artifactsDirectory;
       let artifactManifest;
-
-      try {
+            try {
         if (
           !report.artifacts?.directory ||
           !path.isAbsolute(report.artifacts.directory)
@@ -1281,90 +1283,6 @@ function createQuarantine(options = {}) {
       return sanitizeRecord(record);
     });
       }
-        let artifactManifest;
-
-      try {
-        if (
-          !report.artifacts?.directory ||
-          !path.isAbsolute(report.artifacts.directory)
-        ) {
-          throw new QuarantineError(
-            'INSPECTION_ARTIFACTS_INVALID',
-            'El inspector no devolvió una ubicación privada válida.',
-            409
-          );
-        }
-
-        const artifactInputStat = await fs.lstat(report.artifacts.directory);
-        if (
-          artifactInputStat.isSymbolicLink() ||
-          !artifactInputStat.isDirectory()
-        ) {
-          throw new QuarantineError(
-            'INSPECTION_ARTIFACTS_INVALID',
-            'Los resultados del inspector deben ser un directorio real.',
-            409
-          );
-                  }
-
-        artifactsDirectory = await fs.realpath(report.artifacts.directory);
-        const artifactStat = await fs.lstat(artifactsDirectory);
-
-        if (
-          !artifactStat.isDirectory() ||
-          artifactStat.isSymbolicLink() ||
-          artifactsDirectory === outputRoot ||
-          !isInside(outputRoot, artifactsDirectory)
-        ) {
-          throw new QuarantineError(
-            'INSPECTION_ARTIFACTS_INVALID',
-            'Los resultados del inspector están fuera del directorio autorizado.',
-            409
-          );
-        }
-
-        if (report.inspector === 'LIRA_MEDIA_INSPECTOR') {
-          artifactManifest = await validateInspectorArtifactReport(
-            report,
-            record,
-            artifactsDirectory
-          );
-        } else {
-          const collected = await collectInspectionArtifactManifest(artifactsDirectory);
-          artifactManifest = collected.files;
-        }
-
-        await verifyOriginal(record);
-
-        record = await transitionLocked(record, STATES.INSPECTED, {
-          inspection: compactInspection(
-            report,
-            artifactsDirectory,
-            outputRoot,
-            artifactManifest
-          ),
-          error: null
-        });
-      } catch (error) {
-        record = await transitionLocked(record, STATES.FAILED, {
-          inspection: artifactsDirectory
-            ? compactInspection(
-                report,
-                artifactsDirectory,
-                outputRoot,
-                artifactManifest || null
-              )
-            : compactInspection(report, null, null, null),
-          error: {
-            code: error.code || 'ARTIFACT_VALIDATION_FAILED',
-            message: String(error.message).slice(0, 500)
-          }
-        });
-      }
-
-      return sanitizeRecord(record);
-    });
-  }
     async function beginModeration(id) {
     return withLock(id, async () => {
       let record = await readRecord(id);
@@ -1682,7 +1600,7 @@ function createQuarantine(options = {}) {
               position + offset
             );
                         if (!written.bytesWritten) {
-              throw new QuarantineError(
+                                        throw new QuarantineError(
                 'RELEASE_COPY_FAILED',
                 'No se pudo completar la transferencia.',
                 500
