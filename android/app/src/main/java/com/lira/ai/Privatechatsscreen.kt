@@ -88,6 +88,7 @@ fun PrivateChatsScreen(
     var showStickerCreator by remember { mutableStateOf(false) }
     var showStickerPanel by remember { mutableStateOf(false) }
     var isSendingVoiceNote by remember { mutableStateOf(false) }
+    var isSendingSticker by remember { mutableStateOf(false) }
     var recipientLiraId by remember { mutableStateOf("") }
 
     var showNewConversation by remember { mutableStateOf(false) }
@@ -397,7 +398,7 @@ fun PrivateChatsScreen(
                                 showFilterMenu = false
                             }
                         )
-                    }
+                                            }
                                     }
             }
                         Spacer(Modifier.height(12.dp))
@@ -797,7 +798,7 @@ fun PrivateChatsScreen(
                             Box {
                                 if (messageText.isEmpty()) {
                                     Text(
-                                        "Escribe un mensaje...",
+                                                                               "Escribe un mensaje...",
                                                                                 color = ChatMuted,
                                         fontSize = 13.sp
                                     )
@@ -1168,6 +1169,46 @@ fun PrivateChatsScreen(
                     onCreateSticker = {
                         showStickerPanel = false
                         showStickerCreator = true
+                    },
+                    onStickerSelected = { sticker ->
+                        val conversationId =
+                            selectedConversation?.conversationId
+
+                        if (!isSendingSticker) {
+                            if (conversationId.isNullOrBlank()) {
+                                errorMessage =
+                                    "No hay una conversación activa."
+                            } else {
+                                isSendingSticker = true
+                                errorMessage = ""
+
+                                LiraStickerChatSender.sendSticker(
+                                    context = context,
+                                    conversationId = conversationId,
+                                    stickerId = sticker.id
+                                ) { result ->
+                                    isSendingSticker = false
+
+                                    result.fold(
+                                        onSuccess = { sentMessage ->
+                                            if (
+                                                selectedConversation
+                                                    ?.conversationId == conversationId
+                                            ) {
+                                                messages = messages + sentMessage
+                                                messageRefreshCounter++
+                                            }
+                                                                                        showStickerPanel = false
+                                        },
+                                        onFailure = { error ->
+                                            errorMessage =
+                                                error.localizedMessage
+                                                    ?: "No se pudo enviar el sticker."
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 )
             }
