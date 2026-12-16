@@ -43,7 +43,7 @@ jobs:
 
       - name: Install moderation dependencies
         working-directory: sticker/moderation
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --onnxruntime-node-install=skip
 
       - name: Check moderation package
         working-directory: sticker/moderation
