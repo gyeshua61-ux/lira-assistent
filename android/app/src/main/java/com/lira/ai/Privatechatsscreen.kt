@@ -86,6 +86,7 @@ fun PrivateChatsScreen(
     var messageText by remember { mutableStateOf("") }
     var showVoiceNoteComposer by remember { mutableStateOf(false) }
     var showStickerCreator by remember { mutableStateOf(false) }
+    var showStickerPanel by remember { mutableStateOf(false) }
     var isSendingVoiceNote by remember { mutableStateOf(false) }
     var recipientLiraId by remember { mutableStateOf("") }
 
@@ -398,6 +399,8 @@ fun PrivateChatsScreen(
                         )
                     }
                 }
+            }
+                            }
             }
                         Spacer(Modifier.height(12.dp))
                                                                         HorizontalDivider(
@@ -767,7 +770,7 @@ fun PrivateChatsScreen(
                 ChatStickerIcon(
                     modifier = Modifier
                         .padding(horizontal = 5.dp)
-                        .clickable { showStickerCreator = true }
+                        .clickable { showStickerPanel = true }
                 )
 
                 Row(
@@ -798,6 +801,14 @@ fun PrivateChatsScreen(
                                     Text(
                                         "Escribe un mensaje...",
                                         color = ChatMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                inner()
+                            }
+                        }
+                    )
+                                                            color = ChatMuted,
                                         fontSize = 13.sp
                                     )
                                                                     }
@@ -1146,10 +1157,38 @@ fun PrivateChatsScreen(
         )
     }
 
+    if (showStickerPanel && selectedConversation != null) {
+        Dialog(
+            onDismissRequest = {
+                showStickerPanel = false
+            },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = ChatBlack
+            ) {
+                LiraStickerPanel(
+                    stickers = emptyList(),
+                    onClose = {
+                        showStickerPanel = false
+                    },
+                    onCreateSticker = {
+                        showStickerPanel = false
+                        showStickerCreator = true
+                    }
+                )
+            }
+        }
+    }
+
     if (showStickerCreator && selectedConversation != null) {
         Dialog(
             onDismissRequest = {
                 showStickerCreator = false
+                showStickerPanel = true
             },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false
@@ -1162,13 +1201,13 @@ fun PrivateChatsScreen(
                 LiraStickerScreen(
                     onBack = {
                         showStickerCreator = false
+                        showStickerPanel = true
                     }
                 )
             }
         }
     }
-
-    if (showChatOptions) {
+        if (showChatOptions) {
         AlertDialog(
             onDismissRequest = {
                 showChatOptions = false
