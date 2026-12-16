@@ -38,6 +38,7 @@ object LiraPrivateChatMediaApi {
         conversationId: String,
         fileBytes: ByteArray,
         contentType: String,
+        messageType: String = "auto",
         callback: (Result<LiraPrivateMessage>) -> Unit
     ) {
         if (!Regex("^[a-f0-9]{64}$").matches(conversationId)) {
@@ -64,6 +65,24 @@ object LiraPrivateChatMediaApi {
                 Result.failure(
                     IllegalArgumentException(
                         "Este formato multimedia no está permitido."
+                    )
+                )
+            )
+            return
+        }
+
+        val cleanMessageType = messageType
+            .trim()
+            .lowercase()
+
+        if (
+            cleanMessageType !in setOf("auto", "sticker") ||
+            (cleanMessageType == "sticker" && !isVideo)
+        ) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El tipo de sticker o archivo no es válido."
                     )
                 )
             )
@@ -104,6 +123,7 @@ object LiraPrivateChatMediaApi {
                         conversationId = conversationId,
                         fileBytes = fileBytes,
                         contentType = cleanType,
+                        messageType = cleanMessageType,
                         token = token
                     )
 
@@ -124,6 +144,7 @@ object LiraPrivateChatMediaApi {
         conversationId: String,
         fileBytes: ByteArray,
         contentType: String,
+        messageType: String,
         token: String
     ): LiraPrivateMessage {
 
@@ -156,6 +177,13 @@ object LiraPrivateChatMediaApi {
                 "Content-Type",
                 contentType
             )
+
+            if (messageType == "sticker") {
+                connection.setRequestProperty(
+                    "X-Lira-Message-Type",
+                    "sticker"
+                )
+            }
 
             connection.outputStream.use { output ->
                 output.write(fileBytes)
@@ -229,7 +257,9 @@ object LiraPrivateChatMediaApi {
                 createdAt = nullableString(result, "createdAt"),
                 messageType = result.optString(
                     "messageType",
-                    if (contentType.startsWith("image/")) {
+                    if (messageType == "sticker") {
+                        "sticker"
+                    } else if (contentType.startsWith("image/")) {
                         "image"
                     } else {
                         "video"
