@@ -6,8 +6,8 @@
   "main": "pipeline.js",
   "type": "commonjs",
   "scripts": {
-    "check": "node --check moderation.js && node --check local-visual-analyzer.js && node --check local-audio-analyzer.js && node --check local-moderation.js && node --check pipeline.js && node --check test/moderation.test.js && node --check test/pipeline.test.js && node --check test/local-analyzers.test.js && node --check ../../api/stickers-route.js && node --check ../../index.js",
-    "test": "node --test test/moderation.test.js test/pipeline.test.js test/local-analyzers.test.js",
+    "check": "node --check moderation.js && node --check local-visual-analyzer.js && node --check local-audio-analyzer.js && node --check local-audio-classifier.js && node --check local-moderation.js && node --check pipeline.js && node --check test/moderation.test.js && node --check test/pipeline.test.js && node --check test/local-analyzers.test.js && node --check test/local-audio-classifier.test.js && node --check ../../api/stickers-route.js && node --check ../../index.js",
+    "test": "node --test test/moderation.test.js test/pipeline.test.js test/local-analyzers.test.js test/local-audio-classifier.test.js",
     "test:ci": "npm run check && npm test"
   },
   "engines": {
