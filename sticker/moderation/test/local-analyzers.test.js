@@ -218,6 +218,7 @@ function makeVisualClassifier(probabilities) {
     capture
   };
 }
+
 test(
   'el clasificador prepara RGB en formato CHW y pasa SFW con confianza alta',
   async () => {
@@ -344,7 +345,7 @@ test(
 );
 
 test(
-  'utiliza clasificadores locales configurados',
+  'utiliza clasificadores locales, Whisper y análisis de texto configurados',
   async t => {
     const report = await createReport(t, {
       withAudio: true
@@ -352,7 +353,9 @@ test(
 
     const calls = {
       visual: 0,
-      audio: 0
+      audio: 0,
+      whisper: 0,
+      text: 0
     };
 
     const engine = createLocalModerationEngine({
@@ -376,6 +379,33 @@ test(
             categories: []
           };
         }
+      },
+
+      whisperTranscriber: {
+        async transcribeAudioSegment(audioPath) {
+          calls.whisper += 1;
+
+          assert.equal(typeof audioPath, 'string');
+
+          return {
+            status: 'passed',
+            text: 'Audio normal.',
+            categories: []
+          };
+        }
+      },
+
+      textAnalyzer: {
+        async analyzeText(text) {
+          calls.text += 1;
+
+          assert.equal(text, 'Audio normal.');
+
+          return {
+            status: 'passed',
+            categories: []
+          };
+        }
       }
     });
 
@@ -388,6 +418,8 @@ test(
 
     assert.equal(calls.visual, 1);
     assert.equal(calls.audio, 1);
+    assert.equal(calls.whisper, 1);
+    assert.equal(calls.text, 1);
   }
 );
 
