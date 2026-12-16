@@ -72,6 +72,10 @@ fun LiraStickerScreen(
         mutableStateOf(false)
     }
 
+    var isModerating by remember {
+        mutableStateOf(false)
+    }
+
     var isDeleting by remember {
         mutableStateOf(false)
     }
@@ -84,51 +88,68 @@ fun LiraStickerScreen(
         mutableStateOf<String?>(null)
     }
 
-    val busy = isUploading || isRefreshing || isDeleting
+    val busy = isUploading || isRefreshing || isModerating || isDeleting
 
     /*
-     * Recibe el MP4 exportado por el editor
-     * y lo envía directamente al sistema de moderación.
+     * Primero guarda el vídeo como borrador privado.
+     * La moderación solo comienza después de recibir el ID persistido.
      */
     fun uploadExportedVideo(uri: Uri) {
         selectedUri = uri
         job = null
         errorMessage = null
-        infoMessage = "Enviando vídeo exportado a moderación..."
+        infoMessage = "Guardando en Mis stickers..."
         isUploading = true
 
-        LiraStickerApi.uploadVideo(
+        LiraStickerApi.uploadDraft(
             contentResolver = context.contentResolver,
             uri = uri
         ) { result ->
-
             isUploading = false
 
-            result.onSuccess { receivedJob ->
-                job = receivedJob
-
-                infoMessage = when (
-                    receivedJob.state.uppercase()
-                ) {
-                    "APPROVED" ->
-                        "El vídeo superó la moderación. Todavía falta generar el sticker."
-
-                    "PENDING_REVIEW" ->
-                        "El vídeo quedó pendiente de revisión."
-
-                    "REJECTED" ->
-                        "El vídeo fue rechazado por moderación."
-
-                    "FAILED" ->
-                        "El procesamiento del vídeo falló."
-
-                    else ->
-                        "El servidor recibió el trabajo. Consulta su estado."
+            result.onSuccess { draft ->
+                job = draft
+                infoMessage = if (draft.state == "DRAFT") {
+                    "Guardado en Mis stickers. El borrador sigue privado hasta que inicies la moderación."
+                } else {
+                    "El servidor guardó el trabajo con un estado inesperado: ${draft.state}."
                 }
             }.onFailure { error ->
                 errorMessage = error.localizedMessage
-                    ?: "No se pudo enviar el vídeo."
+                    ?: "No se pudo guardar el borrador."
+                infoMessage = null
+            }
+        }
+    }
 
+    fun moderateSavedDraft() {
+        val draft = job ?: return
+        if (draft.state != "DRAFT" || busy) return
+
+        errorMessage = null
+        infoMessage = "Iniciando inspección y moderación..."
+        isModerating = true
+
+        LiraStickerApi.startModeration(draft.id) { result ->
+            isModerating = false
+
+            result.onSuccess { moderatedJob ->
+                job = moderatedJob
+                infoMessage = when (moderatedJob.state.uppercase()) {
+                    "APPROVED" ->
+                        "Aprobado. El sticker permanece privado; todavía no se ha enviado ni publicado."
+                    "PENDING_REVIEW" ->
+                        "En revisión. Sigue privado y no se puede enviar."
+                    "REJECTED" ->
+                        "Rechazado. No se puede distribuir."
+                    "FAILED" ->
+                        "La inspección o moderación falló. El borrador no se ha publicado."
+                    else ->
+                        "Estado recibido: ${moderatedJob.state}."
+                }
+            }.onFailure { error ->
+                errorMessage = error.localizedMessage
+                    ?: "No se pudo iniciar la moderación."
                 infoMessage = null
             }
         }
@@ -320,41 +341,56 @@ fun LiraStickerScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // ENVÍO A MODERACIÓN
+            // BORRADOR PRIVADO Y MODERACIÓN
 
-            Button(
-                onClick = {
-                    val uri = selectedUri ?: return@Button
-                    uploadExportedVideo(uri)
-                },
-                enabled = selectedUri != null &&
-                    !busy &&
-                    job == null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(15.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StickerAccent,
-                    contentColor = Color.White,
-                    disabledContainerColor = StickerSurface,
-                    disabledContentColor = StickerGray
-                )
-            ) {
-                if (isUploading) {
+            if (isUploading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(19.dp),
-                        color = Color.White,
+                        color = StickerAccent,
                         strokeWidth = 2.dp
                     )
-
-                    Text("  Enviando vídeo...")
-                } else {
                     Text(
-                        text = "Enviar a moderación",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = "  Guardando borrador privado...",
+                        color = StickerGray,
+                        fontSize = 13.sp
                     )
+                }
+            }
+
+            if (job?.state == "DRAFT") {
+                Button(
+                    onClick = { moderateSavedDraft() },
+                    enabled = !busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StickerAccent,
+                        contentColor = Color.White,
+                        disabledContainerColor = StickerSurface,
+                        disabledContentColor = StickerGray
+                    )
+                ) {
+                    if (isModerating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(19.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Text("  Moderando...")
+                    } else {
+                        Text(
+                            text = "Iniciar moderación",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 
@@ -362,8 +398,7 @@ fun LiraStickerScreen(
 
             if (job != null) {
                 val currentJob = job!!
-
-                Spacer(modifier = Modifier.height(22.dp))
+                                Spacer(modifier = Modifier.height(22.dp))
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -376,7 +411,7 @@ fun LiraStickerScreen(
                     ) {
 
                         Text(
-                            text = "ESTADO DEL TRABAJO",
+                            text = "MIS STICKERS · BORRADOR PRIVADO",
                             color = StickerGray,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -545,7 +580,7 @@ fun LiraStickerScreen(
             Spacer(modifier = Modifier.height(25.dp))
 
             Text(
-                text = "La aprobación de moderación no publica automáticamente el sticker.",
+                text = "Los borradores son privados. Los stickers pendientes de revisión o rechazados no se pueden distribuir. La aprobación tampoco publica ni envía automáticamente.",
                 color = StickerGray,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
@@ -562,6 +597,7 @@ private fun readableStickerState(
 ): String {
     return when (state.uppercase()) {
         "RECEIVED" -> "Vídeo recibido"
+        "DRAFT" -> "Guardado en Mis stickers · Privado"
         "QUARANTINED" -> "Vídeo en cuarentena"
         "INSPECTING" -> "Inspeccionando vídeo"
         "INSPECTED" -> "Inspección completada"
@@ -576,4 +612,3 @@ private fun readableStickerState(
         else -> "Estado: $state"
     }
 }
-
