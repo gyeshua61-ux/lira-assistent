@@ -9,6 +9,7 @@ const { pipeline } = require('node:stream/promises');
 
 const STATES = Object.freeze({
   RECEIVED: 'RECEIVED',
+  DRAFT: 'DRAFT',
   QUARANTINED: 'QUARANTINED',
   INSPECTING: 'INSPECTING',
   INSPECTED: 'INSPECTED',
@@ -23,7 +24,8 @@ const STATES = Object.freeze({
 });
 
 const TRANSITIONS = Object.freeze({
-  RECEIVED: new Set(['QUARANTINED', 'FAILED', 'DELETING', 'EXPIRED']),
+  RECEIVED: new Set(['DRAFT', 'QUARANTINED', 'FAILED', 'DELETING', 'EXPIRED']),
+  DRAFT: new Set(['QUARANTINED', 'FAILED', 'DELETING', 'EXPIRED']),
   QUARANTINED: new Set(['INSPECTING', 'FAILED', 'DELETING', 'EXPIRED']),
   INSPECTING: new Set(['INSPECTED', 'REJECTED', 'FAILED', 'DELETING', 'EXPIRED']),
   INSPECTED: new Set(['MODERATING', 'FAILED', 'DELETING', 'EXPIRED']),
@@ -396,7 +398,7 @@ async function validateInspectorArtifactReport(report, record, artifactsDirector
       throw new QuarantineError(
         'INSPECTION_ARTIFACT_REPORT_INVALID',
         'El informe contiene un archivo extraído con datos inválidos.',
-        409
+                409
       );
           }
         if (
@@ -837,8 +839,7 @@ function createQuarantine(options = {}) {
       await fsyncDirectory(directories.locks).catch(() => {});
     }
   }
-
-  async function verifyOriginal(record) {
+    async function verifyOriginal(record) {
     const filePath = originalPath(record.id);
     let stat;
 
@@ -896,7 +897,7 @@ function createQuarantine(options = {}) {
     return updated;
   }
 
-  async function receiveFile({ ownerId, source } = {}) {
+  async function receiveFile({ ownerId, source, draft = false } = {}) {
     assertInitialized();
 
     const owner = requireString(ownerId, 'ownerId', DEFAULTS.maxOwnerIdLength);
@@ -962,10 +963,11 @@ function createQuarantine(options = {}) {
       }
 
       const timestamp = new Date(now()).toISOString();
+      const initialState = draft === true ? STATES.DRAFT : STATES.QUARANTINED;
       const record = {
         id,
         ownerId: owner,
-        state: STATES.QUARANTINED,
+        state: initialState,
         sha256: digest.digest('hex'),
         sizeBytes: receivedBytes,
         createdAt: timestamp,
@@ -977,7 +979,7 @@ function createQuarantine(options = {}) {
         error: null,
         history: [
           { state: STATES.RECEIVED, at: timestamp },
-          { state: STATES.QUARANTINED, at: timestamp }
+          { state: initialState, at: timestamp }
         ]
       };
 
@@ -987,6 +989,28 @@ function createQuarantine(options = {}) {
       await fs.rm(destination, { force: true }).catch(() => {});
       throw error;
     }
+  }
+
+  async function startModeration(id, ownerId) {
+    const owner = requireString(ownerId, 'ownerId', DEFAULTS.maxOwnerIdLength);
+    return withLock(id, async () => {
+      let record = await readRecord(id);
+      if (record.ownerId !== owner) {
+        throw new QuarantineError('JOB_NOT_FOUND', 'No existe ese borrador de stickers.', 404);
+      }
+      if (record.state !== STATES.DRAFT) {
+        throw new QuarantineError('INVALID_DRAFT_STATE', 'El sticker ya no está disponible como borrador.', 409);
+      }
+      try {
+        await verifyOriginal(record);
+      } catch (error) {
+        return sanitizeRecord(await transitionLocked(record, STATES.FAILED, {
+          error: { code: error.code || 'ORIGINAL_INTEGRITY_FAILED', message: String(error.message || 'No se pudo verificar el archivo original.').slice(0, 500) }
+        }));
+      }
+      record = await transitionLocked(record, STATES.QUARANTINED, { error: null });
+      return sanitizeRecord(record);
+    });
   }
 
   function sanitizeRecord(record) {
@@ -1174,6 +1198,90 @@ function createQuarantine(options = {}) {
 
       let artifactsDirectory;
       let artifactManifest;
+
+      try {
+        if (
+          !report.artifacts?.directory ||
+          !path.isAbsolute(report.artifacts.directory)
+        ) {
+          throw new QuarantineError(
+            'INSPECTION_ARTIFACTS_INVALID',
+            'El inspector no devolvió una ubicación privada válida.',
+            409
+          );
+        }
+
+        const artifactInputStat = await fs.lstat(report.artifacts.directory);
+        if (
+          artifactInputStat.isSymbolicLink() ||
+          !artifactInputStat.isDirectory()
+        ) {
+          throw new QuarantineError(
+            'INSPECTION_ARTIFACTS_INVALID',
+            'Los resultados del inspector deben ser un directorio real.',
+            409
+          );
+                  }
+
+        artifactsDirectory = await fs.realpath(report.artifacts.directory);
+        const artifactStat = await fs.lstat(artifactsDirectory);
+
+        if (
+          !artifactStat.isDirectory() ||
+          artifactStat.isSymbolicLink() ||
+          artifactsDirectory === outputRoot ||
+          !isInside(outputRoot, artifactsDirectory)
+        ) {
+          throw new QuarantineError(
+            'INSPECTION_ARTIFACTS_INVALID',
+            'Los resultados del inspector están fuera del directorio autorizado.',
+            409
+          );
+        }
+
+        if (report.inspector === 'LIRA_MEDIA_INSPECTOR') {
+          artifactManifest = await validateInspectorArtifactReport(
+            report,
+            record,
+            artifactsDirectory
+          );
+        } else {
+          const collected = await collectInspectionArtifactManifest(artifactsDirectory);
+          artifactManifest = collected.files;
+        }
+
+        await verifyOriginal(record);
+
+        record = await transitionLocked(record, STATES.INSPECTED, {
+          inspection: compactInspection(
+            report,
+            artifactsDirectory,
+            outputRoot,
+            artifactManifest
+          ),
+          error: null
+        });
+      } catch (error) {
+        record = await transitionLocked(record, STATES.FAILED, {
+          inspection: artifactsDirectory
+            ? compactInspection(
+                report,
+                artifactsDirectory,
+                outputRoot,
+                artifactManifest || null
+              )
+            : compactInspection(report, null, null, null),
+          error: {
+            code: error.code || 'ARTIFACT_VALIDATION_FAILED',
+            message: String(error.message).slice(0, 500)
+          }
+        });
+      }
+
+      return sanitizeRecord(record);
+    });
+      }
+        let artifactManifest;
 
       try {
         if (
@@ -1573,8 +1681,7 @@ function createQuarantine(options = {}) {
               bytesRead - offset,
               position + offset
             );
-
-            if (!written.bytesWritten) {
+                        if (!written.bytesWritten) {
               throw new QuarantineError(
                 'RELEASE_COPY_FAILED',
                 'No se pudo completar la transferencia.',
@@ -1760,6 +1867,7 @@ function createQuarantine(options = {}) {
   return Object.freeze({
     init,
     receiveFile,
+    startModeration,
     getJob,
     runInspection,
     beginModeration,
@@ -1776,4 +1884,3 @@ module.exports = {
   QuarantineError,
   STATES
 };
-      
