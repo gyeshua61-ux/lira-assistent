@@ -72,10 +72,6 @@ fun LiraStickerScreen(
         mutableStateOf(false)
     }
 
-    var isModerating by remember {
-        mutableStateOf(false)
-    }
-
     var isDeleting by remember {
         mutableStateOf(false)
     }
@@ -88,11 +84,11 @@ fun LiraStickerScreen(
         mutableStateOf<String?>(null)
     }
 
-    val busy = isUploading || isRefreshing || isModerating || isDeleting
+    val busy = isUploading || isRefreshing || isDeleting
 
     /*
-     * Primero guarda el vídeo como borrador privado.
-     * La moderación solo comienza después de recibir el ID persistido.
+     * Guarda el vídeo exportado como borrador privado.
+     * La creación no inicia ni espera un proceso de moderación.
      */
     fun uploadExportedVideo(uri: Uri) {
         selectedUri = uri
@@ -110,46 +106,13 @@ fun LiraStickerScreen(
             result.onSuccess { draft ->
                 job = draft
                 infoMessage = if (draft.state == "DRAFT") {
-                    "Guardado en Mis stickers. El borrador sigue privado hasta que inicies la moderación."
+                    "Guardado en Mis stickers. Tu sticker está guardado como borrador privado."
                 } else {
                     "El servidor guardó el trabajo con un estado inesperado: ${draft.state}."
                 }
             }.onFailure { error ->
                 errorMessage = error.localizedMessage
                     ?: "No se pudo guardar el borrador."
-                infoMessage = null
-            }
-        }
-    }
-
-    fun moderateSavedDraft() {
-        val draft = job ?: return
-        if (draft.state != "DRAFT" || busy) return
-
-        errorMessage = null
-        infoMessage = "Iniciando inspección y moderación..."
-        isModerating = true
-
-        LiraStickerApi.startModeration(draft.id) { result ->
-            isModerating = false
-
-            result.onSuccess { moderatedJob ->
-                job = moderatedJob
-                infoMessage = when (moderatedJob.state.uppercase()) {
-                    "APPROVED" ->
-                        "Aprobado. El sticker permanece privado; todavía no se ha enviado ni publicado."
-                    "PENDING_REVIEW" ->
-                        "En revisión. Sigue privado y no se puede enviar."
-                    "REJECTED" ->
-                        "Rechazado. No se puede distribuir."
-                    "FAILED" ->
-                        "La inspección o moderación falló. El borrador no se ha publicado."
-                    else ->
-                        "Estado recibido: ${moderatedJob.state}."
-                }
-            }.onFailure { error ->
-                errorMessage = error.localizedMessage
-                    ?: "No se pudo iniciar la moderación."
                 infoMessage = null
             }
         }
@@ -277,7 +240,7 @@ fun LiraStickerScreen(
                         text = if (selectedUri == null) {
                             "Crea tu sticker a partir de un vídeo."
                         } else {
-                            "Ya hay un vídeo exportado para moderación."
+                            "Ya hay un vídeo exportado."
                         },
                         color = StickerWhite,
                         fontSize = 15.sp,
@@ -341,7 +304,7 @@ fun LiraStickerScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // BORRADOR PRIVADO Y MODERACIÓN
+            // BORRADOR PRIVADO
 
             if (isUploading) {
                 Row(
@@ -362,43 +325,11 @@ fun LiraStickerScreen(
                 }
             }
 
-            if (job?.state == "DRAFT") {
-                Button(
-                    onClick = { moderateSavedDraft() },
-                    enabled = !busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(15.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = StickerAccent,
-                        contentColor = Color.White,
-                        disabledContainerColor = StickerSurface,
-                        disabledContentColor = StickerGray
-                    )
-                ) {
-                    if (isModerating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(19.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-                        Text("  Moderando...")
-                    } else {
-                        Text(
-                            text = "Iniciar moderación",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
             // ESTADO DEL TRABAJO
 
             if (job != null) {
                 val currentJob = job!!
-                                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -432,17 +363,6 @@ fun LiraStickerScreen(
                             fontSize = 11.sp
                         )
 
-                        currentJob.moderation
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { moderation ->
-
-                                Text(
-                                    text = "Moderación: $moderation",
-                                    color = StickerGray,
-                                    fontSize = 12.sp
-                                )
-                            }
-
                         currentJob.error
                             ?.takeIf { it.isNotBlank() }
                             ?.let { message ->
@@ -458,7 +378,7 @@ fun LiraStickerScreen(
                             text = if (currentJob.published) {
                                 "Sticker publicado."
                             } else {
-                                "Todavía no publicado. La aprobación no genera ni publica automáticamente el sticker."
+                                "Sticker guardado como borrador privado. Todavía no se ha publicado ni enviado."
                             },
                             color = StickerGray,
                             fontSize = 12.sp,
@@ -558,7 +478,7 @@ fun LiraStickerScreen(
                 Text(
                     text = message,
                     color = StickerRed,
-                    fontSize = 13.sp,
+                                        fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
             }
@@ -580,7 +500,7 @@ fun LiraStickerScreen(
             Spacer(modifier = Modifier.height(25.dp))
 
             Text(
-                text = "Los borradores son privados. Los stickers pendientes de revisión o rechazados no se pueden distribuir. La aprobación tampoco publica ni envía automáticamente.",
+                text = "Los stickers que creas se guardan en privado. Guardarlos no los publica ni los envía automáticamente.",
                 color = StickerGray,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
