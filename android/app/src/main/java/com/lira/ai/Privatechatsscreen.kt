@@ -398,9 +398,7 @@ fun PrivateChatsScreen(
                             }
                         )
                     }
-                }
-            }
-                            }
+                                    }
             }
                         Spacer(Modifier.height(12.dp))
                                                                         HorizontalDivider(
@@ -800,15 +798,7 @@ fun PrivateChatsScreen(
                                 if (messageText.isEmpty()) {
                                     Text(
                                         "Escribe un mensaje...",
-                                        color = ChatMuted,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                                inner()
-                            }
-                        }
-                    )
-                                                            color = ChatMuted,
+                                                                                color = ChatMuted,
                                         fontSize = 13.sp
                                     )
                                                                     }
@@ -1606,8 +1596,7 @@ private fun ChatSendIcon() {
             lineTo(size.width * 0.61f, size.height * 0.90f)
             lineTo(size.width * 0.47f, size.height * 0.57f)
             close()
-
-            moveTo(size.width * 0.47f, size.height * 0.57f)
+                        moveTo(size.width * 0.47f, size.height * 0.57f)
             lineTo(size.width * 0.90f, size.height * 0.10f)
         }
 
