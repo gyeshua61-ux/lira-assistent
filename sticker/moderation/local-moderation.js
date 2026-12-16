@@ -1,3 +1,4 @@
+
 'use strict';
 
 const {
@@ -20,8 +21,16 @@ const {
   createOnnxAudioClassifier
 } = require('./local-audio-classifier');
 
+const {
+  createLocalWhisperTranscriber
+} = require('./local-whisper-transcriber');
+
+const {
+  createLocalTextAnalyzer
+} = require('./local-text-analyzer');
+
 const LOCAL_ENGINE_NAME = 'LIRA_LOCAL_STICKER_MODERATION';
-const LOCAL_ENGINE_VERSION = '1.1.0';
+const LOCAL_ENGINE_VERSION = '1.2.0';
 
 function isObject(value) {
   return Boolean(value) &&
@@ -33,6 +42,33 @@ function reviewResult(category) {
   return {
     status: 'review',
     categories: [category]
+  };
+}
+
+function combineAnalyzerResults(results) {
+  const categories = results.flatMap(result =>
+    Array.isArray(result.categories)
+      ? result.categories
+      : []
+  );
+
+  if (results.some(result => result.status === 'failed')) {
+    return {
+      status: 'failed',
+      categories
+    };
+  }
+
+  if (results.some(result => result.status !== 'passed')) {
+    return {
+      status: 'review',
+      categories
+    };
+  }
+
+  return {
+    status: 'passed',
+    categories
   };
 }
 
@@ -79,6 +115,83 @@ function createStructuralContextAnalyzer() {
   };
 }
 
+function createCombinedAudioAnalyzer(options) {
+  const audioAnalyzer = options.audioAnalyzer;
+  const whisperTranscriber = options.whisperTranscriber;
+  const textAnalyzer = options.textAnalyzer;
+
+  return async function analyzeAudio(audioPath, context = {}) {
+    if (
+      typeof audioPath !== 'string' ||
+      !pathIsAbsolute(audioPath) ||
+      !isObject(context)
+    ) {
+      return reviewResult('AUDIO_INPUT_INVALID');
+    }
+
+    const results = [];
+
+    try {
+      const audioResult = await audioAnalyzer(
+        audioPath,
+        context
+      );
+
+      if (!isObject(audioResult)) {
+        return reviewResult('AUDIO_CLASSIFIER_RESULT_INVALID');
+      }
+
+      results.push(audioResult);
+
+      if (audioResult.status !== 'passed') {
+        return combineAnalyzerResults(results);
+      }
+
+      const transcription =
+        await whisperTranscriber.transcribeAudioSegment(
+          audioPath
+        );
+
+      if (
+        !isObject(transcription) ||
+        transcription.status !== 'passed' ||
+        typeof transcription.text !== 'string'
+      ) {
+        return reviewResult(
+          Array.isArray(transcription?.categories) &&
+          transcription.categories.length
+            ? transcription.categories[0]
+            : 'WHISPER_RESULT_INVALID'
+        );
+      }
+
+      const textResult = await textAnalyzer.analyzeText(
+        transcription.text,
+        {
+          sha256: context.sha256,
+          streamIndex: context.streamIndex,
+          metadata: context.metadata
+        }
+      );
+
+      if (!isObject(textResult)) {
+        return reviewResult('TEXT_ANALYZER_RESULT_INVALID');
+      }
+
+      results.push(textResult);
+
+      return combineAnalyzerResults(results);
+    } catch {
+      return reviewResult('COMBINED_AUDIO_ANALYSIS_FAILED');
+    }
+  };
+}
+
+function pathIsAbsolute(value) {
+  return typeof value === 'string' &&
+    require('node:path').isAbsolute(value);
+}
+
 function createLocalModerationEngine(options = {}) {
   if (!isObject(options)) {
     throw new TypeError(
@@ -106,10 +219,28 @@ function createLocalModerationEngine(options = {}) {
       options.audioClassifierOptions || {}
     );
 
-  const audioAnalyzer = options.audioAnalyzer ||
+  const baseAudioAnalyzer = options.audioAnalyzer ||
     createLocalAudioAnalyzer({
       classifier: audioClassifier
     });
+
+  const whisperTranscriber =
+    options.whisperTranscriber ||
+    createLocalWhisperTranscriber(
+      options.whisperOptions || {}
+    );
+
+  const textAnalyzer =
+    options.textAnalyzer ||
+    createLocalTextAnalyzer(
+      options.textAnalyzerOptions || {}
+    );
+
+  const audioAnalyzer = createCombinedAudioAnalyzer({
+    audioAnalyzer: baseAudioAnalyzer,
+    whisperTranscriber,
+    textAnalyzer
+  });
 
   const contextAnalyzer = options.contextAnalyzer ||
     createStructuralContextAnalyzer();
@@ -131,8 +262,8 @@ function createLocalModerationEngine(options = {}) {
 module.exports = {
   createLocalModerationEngine,
   createStructuralContextAnalyzer,
+  createCombinedAudioAnalyzer,
   LOCAL_ENGINE_NAME,
   LOCAL_ENGINE_VERSION
 };
-
 
