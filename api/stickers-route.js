@@ -142,6 +142,83 @@ function serializeError(res, error) {
 }
 
 /*
+ * POST /api/stickers/drafts
+ *
+ * Guarda el vídeo como borrador privado. No ejecuta inspección ni moderación.
+ */
+router.post('/stickers/drafts', async (req, res) => {
+  const contentType = getContentType(req);
+  if (!VIDEO_TYPES.has(contentType)) {
+    req.resume();
+    return res.status(415).json({
+      success: false,
+      error: 'El formato del vídeo no está permitido.'
+    });
+  }
+
+  const contentLength = Number(req.headers['content-length']);
+  if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_BYTES) {
+    req.resume();
+    return res.status(413).json({
+      success: false,
+      error: 'El vídeo supera el límite de 100 MB.'
+    });
+  }
+
+  try {
+    await ensureInitialized();
+    const draft = await quarantine.receiveFile({
+      ownerId: req.user.uid,
+      source: req,
+      draft: true
+    });
+
+    return res.status(201).json({
+      success: true,
+      published: false,
+      job: serializeJob(draft)
+    });
+  } catch (error) {
+    return serializeError(res, error);
+  }
+});
+
+/*
+ * POST /api/stickers/drafts/:jobId/moderate
+ *
+ * Solo el propietario puede iniciar la moderación de su borrador.
+ */
+router.post('/stickers/drafts/:jobId/moderate', async (req, res) => {
+  try {
+    await ensureInitialized();
+    await quarantine.startModeration(req.params.jobId, req.user.uid);
+    await moderationPipeline.process(req.params.jobId);
+
+    const finalJob = await quarantine.getJob(
+      req.params.jobId,
+      req.user.uid
+    );
+
+    const statusCode =
+      finalJob.state === STATES.APPROVED
+        ? 200
+        : finalJob.state === STATES.PENDING_REVIEW
+          ? 202
+          : finalJob.state === STATES.REJECTED || finalJob.state === STATES.FAILED
+            ? 422
+            : 202;
+
+    return res.status(statusCode).json({
+      success: finalJob.state === STATES.APPROVED,
+      published: false,
+      job: serializeJob(finalJob)
+    });
+  } catch (error) {
+    return serializeError(res, error);
+  }
+});
+
+/*
  * POST /api/stickers/moderate
  *
  * Envía el vídeo como cuerpo binario.
