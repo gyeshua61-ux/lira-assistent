@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -15,18 +16,27 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** Estado devuelto por la API de borradores y moderación de stickers. */
+/** Datos de un borrador privado de sticker. */
 data class LiraStickerJob(
     val id: String,
     val state: String,
     val sha256: String?,
     val sizeBytes: Long,
+    val contentType: String?,
     val createdAt: String?,
     val updatedAt: String?,
     val expiresAt: String?,
-    val moderation: String?,
     val error: String?,
     val published: Boolean = false
+)
+
+/** Página del listado privado de stickers. */
+data class LiraStickerDraftPage(
+    val items: List<LiraStickerJob>,
+    val total: Int,
+    val limit: Int,
+    val offset: Int,
+    val hasMore: Boolean
 )
 
 object LiraStickerApi {
@@ -170,7 +180,7 @@ object LiraStickerApi {
         }
     }
 
-    /** Guarda el vídeo como borrador privado; todavía no lo modera. */
+    /** Guarda el vídeo como borrador privado. */
     fun uploadDraft(
         contentResolver: ContentResolver,
         uri: Uri,
@@ -200,17 +210,18 @@ object LiraStickerApi {
         }
     }
 
-    /** Inicia la inspección y moderación de un borrador guardado. */
-    fun startModeration(
-        jobId: String,
-        callback: (Result<LiraStickerJob>) -> Unit
+    /** Lista los borradores privados del usuario autenticado. */
+    fun listDrafts(
+        limit: Int = 50,
+        offset: Int = 0,
+        callback: (Result<LiraStickerDraftPage>) -> Unit
     ) {
-        if (!isValidJobId(jobId)) {
+        if (limit !in 1..100 || offset < 0) {
             deliver(
                 callback,
                 Result.failure(
                     IllegalArgumentException(
-                        "El identificador del trabajo no es válido."
+                        "Los parámetros del listado no son válidos."
                     )
                 )
             )
@@ -218,11 +229,11 @@ object LiraStickerApi {
         }
 
         withAuthentication(callback) { token ->
-            executeStartModeration(jobId, token)
+            executeListDrafts(limit, offset, token)
         }
     }
 
-    /** Consulta el estado actual del trabajo del usuario autenticado. */
+    /** Consulta el estado de un borrador propio. */
     fun getJob(
         jobId: String,
         callback: (Result<LiraStickerJob>) -> Unit
@@ -244,7 +255,7 @@ object LiraStickerApi {
         }
     }
 
-    /** Elimina el borrador o trabajo del usuario autenticado. */
+    /** Elimina un borrador propio. */
     fun deleteJob(
         jobId: String,
         callback: (Result<LiraStickerJob>) -> Unit
@@ -265,8 +276,7 @@ object LiraStickerApi {
             executeDeleteJob(jobId, token)
         }
     }
-
-    private fun executeUpload(
+        private fun executeUpload(
         contentResolver: ContentResolver,
         uri: Uri,
         contentType: String,
@@ -281,6 +291,7 @@ object LiraStickerApi {
                 connection.setChunkedStreamingMode(BUFFER_SIZE)
 
                 var totalBytes = 0L
+
                 connection.outputStream.use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
 
@@ -290,6 +301,7 @@ object LiraStickerApi {
                         if (count == 0) continue
 
                         totalBytes += count
+
                         if (totalBytes > MAX_UPLOAD_BYTES) {
                             throw IllegalArgumentException(
                                 "El vídeo no puede superar los 100 MB."
@@ -298,6 +310,7 @@ object LiraStickerApi {
 
                         output.write(buffer, 0, count)
                     }
+
                     output.flush()
                 }
 
@@ -307,23 +320,10 @@ object LiraStickerApi {
                     )
                 }
 
-                val statusCode = connection.responseCode
-                val response = parseResponse(
-                    readResponseBody(connection, statusCode),
-                    statusCode
-                )
-
-                if (statusCode !in 200..299) {
-                    throwHttpError(
-                        statusCode,
-                        response,
-                        "No se pudo guardar el vídeo."
-                    )
-                }
-
+                val response = readJsonResponse(connection)
                 val jobJson = response.optJSONObject("job")
                     ?: throw IOException(
-                        "El servidor no devolvió el trabajo de stickers."
+                        "El servidor no devolvió el borrador guardado."
                     )
 
                 return parseJob(
@@ -336,29 +336,39 @@ object LiraStickerApi {
         }
     }
 
-    private fun executeStartModeration(
-        jobId: String,
+    private fun executeListDrafts(
+        limit: Int,
+        offset: Int,
         token: String
-    ): LiraStickerJob {
+    ): LiraStickerDraftPage {
         val response = executeJsonRequest(
-            method = "POST",
-            path = "$DRAFTS_PATH/$jobId/moderate",
-            token = token,
-            allowConflictJob = true,
-            allowUnprocessableJob = true
+            method = "GET",
+            path = "$DRAFTS_PATH?limit=$limit&offset=$offset",
+            token = token
         )
 
-        val jobJson = response.body.optJSONObject("job")
+        val array = response.optJSONArray("items")
             ?: throw IOException(
-                response.body.optString(
-                    "error",
-                    "El servidor no devolvió el resultado de moderación."
-                )
+                "El servidor no devolvió la lista de stickers."
             )
 
-        return parseJob(
-            jobJson,
-            response.body.optBoolean("published", false)
+        val items = ArrayList<LiraStickerJob>(array.length())
+
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index)
+                ?: throw IOException(
+                    "La lista contiene un elemento no válido."
+                )
+
+            items.add(parseJob(item, false))
+        }
+
+        return LiraStickerDraftPage(
+            items = items,
+            total = response.optInt("total", items.size),
+            limit = response.optInt("limit", limit),
+            offset = response.optInt("offset", offset),
+            hasMore = response.optBoolean("hasMore", false)
         )
     }
 
@@ -372,14 +382,14 @@ object LiraStickerApi {
             token = token
         )
 
-        val jobJson = response.body.optJSONObject("job")
+        val jobJson = response.optJSONObject("job")
             ?: throw IOException(
-                "El servidor no devolvió el trabajo solicitado."
+                "El servidor no devolvió el borrador solicitado."
             )
 
         return parseJob(
             jobJson,
-            response.body.optBoolean("published", false)
+            response.optBoolean("published", false)
         )
     }
 
@@ -393,60 +403,47 @@ object LiraStickerApi {
             token = token
         )
 
-        val jobJson = response.body.optJSONObject("job")
+        val jobJson = response.optJSONObject("job")
             ?: throw IOException(
-                "El servidor no confirmó la eliminación del trabajo."
+                "El servidor no confirmó la eliminación del borrador."
             )
-                    return parseJob(
+
+        return parseJob(
             jobJson,
-            response.body.optBoolean("published", false)
+            response.optBoolean("published", false)
         )
     }
-
-    private data class JsonHttpResponse(
-        val statusCode: Int,
-        val body: JSONObject
-    )
 
     private fun executeJsonRequest(
         method: String,
         path: String,
-        token: String,
-        allowConflictJob: Boolean = false,
-        allowUnprocessableJob: Boolean = false
-    ): JsonHttpResponse {
+        token: String
+    ): JSONObject {
         val connection = openConnection(path, method, token)
 
         try {
-            if (method == "POST") {
-                connection.doOutput = true
-                connection.outputStream.use { output ->
-                    output.flush()
-                }
-            }
-
-            val statusCode = connection.responseCode
-            val body = parseResponse(
-                readResponseBody(connection, statusCode),
-                statusCode
-            )
-
-            val acceptedErrorStatus =
-                (allowConflictJob && statusCode == HttpURLConnection.HTTP_CONFLICT) ||
-                    (allowUnprocessableJob && statusCode == 422)
-
-            if (statusCode !in 200..299 && !acceptedErrorStatus) {
-                throwHttpError(
-                    statusCode,
-                    body,
-                    "No se pudo completar la operación de stickers."
-                )
-            }
-
-            return JsonHttpResponse(statusCode, body)
+            return readJsonResponse(connection)
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun readJsonResponse(
+        connection: HttpURLConnection
+    ): JSONObject {
+        val statusCode = connection.responseCode
+        val responseText = readResponseBody(connection, statusCode)
+        val response = parseResponse(responseText, statusCode)
+
+        if (statusCode !in 200..299) {
+            throwHttpError(
+                statusCode,
+                response,
+                "No se pudo completar la operación de stickers."
+            )
+        }
+
+        return response
     }
 
     private fun openConnection(
@@ -462,10 +459,12 @@ object LiraStickerApi {
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.useCaches = false
+
         connection.setRequestProperty(
             "Authorization",
             "Bearer $token"
         )
+
         connection.setRequestProperty(
             "Accept",
             "application/json"
@@ -501,10 +500,11 @@ object LiraStickerApi {
             JSONObject(responseText)
         } catch (error: Exception) {
             val message = if (statusCode !in 200..299) {
-                "Error HTTP $statusCode: el servidor devolvió una respuesta sin formato JSON."
+                "Error HTTP $statusCode: respuesta JSON no válida."
             } else {
                 "El servidor devolvió una respuesta no válida."
             }
+
             throw IOException(message, error)
         }
     }
@@ -526,9 +526,10 @@ object LiraStickerApi {
         published: Boolean
     ): LiraStickerJob {
         val jobId = jobJson.optString("id")
+
         if (!isValidJobId(jobId)) {
             throw IOException(
-                "El servidor devolvió un identificador de trabajo no válido."
+                "El servidor devolvió un identificador de sticker no válido."
             )
         }
 
@@ -537,10 +538,10 @@ object LiraStickerApi {
             state = jobJson.optString("state", "UNKNOWN"),
             sha256 = nullableString(jobJson, "sha256"),
             sizeBytes = jobJson.optLong("sizeBytes", 0L),
+            contentType = nullableString(jobJson, "contentType"),
             createdAt = nullableString(jobJson, "createdAt"),
             updatedAt = nullableString(jobJson, "updatedAt"),
             expiresAt = nullableString(jobJson, "expiresAt"),
-            moderation = nullableJsonString(jobJson, "moderation"),
             error = nullableString(jobJson, "error"),
             published = published
         )
@@ -557,19 +558,6 @@ object LiraStickerApi {
             value == JSONObject.NULL ||
             value.toString().isBlank()
         ) {
-            null
-        } else {
-            value.toString()
-        }
-    }
-
-    private fun nullableJsonString(
-        json: JSONObject,
-        key: String
-    ): String? {
-        val value = json.opt(key)
-
-        return if (value == null || value == JSONObject.NULL) {
             null
         } else {
             value.toString()
