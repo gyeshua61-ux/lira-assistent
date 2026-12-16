@@ -1,4 +1,3 @@
-
 'use strict';
 
 const test = require('node:test');
@@ -49,6 +48,29 @@ function makeWavBuffer(samples = 1600) {
   return buffer;
 }
 
+function makeWavWithJunkChunk(samples = 1600) {
+  const standardWav = makeWavBuffer(samples);
+
+  const junkChunk = Buffer.alloc(12);
+
+  junkChunk.write('JUNK', 0, 4, 'ascii');
+  junkChunk.writeUInt32LE(4, 4);
+  junkChunk.write('TEST', 8, 4, 'ascii');
+
+  const extendedWav = Buffer.concat([
+    standardWav.subarray(0, 36),
+    junkChunk,
+    standardWav.subarray(36)
+  ]);
+
+  extendedWav.writeUInt32LE(
+    extendedWav.length - 8,
+    4
+  );
+
+  return extendedWav;
+}
+
 async function createWavFixture(t) {
   const directory = await fs.mkdtemp(
     path.join(os.tmpdir(), 'lira-whisper-test-')
@@ -69,7 +91,7 @@ async function createWavFixture(t) {
 }
 
 test('normaliza texto Unicode y espacios', () => {
-  const result = normalizeText('  Ｈｅｌｌｏ   LIRA \n mundo  ');
+  const result = normalizeText('  Ｈｅｌｌｏ   LIRA \\n mundo  ');
 
   assert.equal(result, 'Hello LIRA mundo');
 });
@@ -206,6 +228,30 @@ test('el texto que supera el límite requiere revisión', async () => {
 
 test('valida un WAV PCM mono de 16 kHz', async t => {
   const { audioPath } = await createWavFixture(t);
+
+  const result = await validateWav(audioPath);
+
+  assert.equal(result, true);
+});
+
+test('valida un WAV PCM mono de 16 kHz con bloque JUNK antes del audio', async t => {
+  const directory = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'lira-whisper-junk-test-')
+  );
+
+  t.after(async () => {
+    await fs.rm(directory, {
+      recursive: true,
+      force: true
+    });
+  });
+
+  const audioPath = path.join(directory, 'audio-junk.wav');
+
+  await fs.writeFile(
+    audioPath,
+    makeWavWithJunkChunk()
+  );
 
   const result = await validateWav(audioPath);
 
