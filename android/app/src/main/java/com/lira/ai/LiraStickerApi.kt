@@ -1,11 +1,11 @@
 package com.lira.ai
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
-import org.json.JSONArray
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -52,6 +53,8 @@ object LiraStickerApi {
     private const val CONNECT_TIMEOUT_MS = 30_000
     private const val READ_TIMEOUT_MS = 180_000
 
+    private const val PREVIEW_DIRECTORY = "lira-sticker-previews"
+
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -66,6 +69,8 @@ object LiraStickerApi {
     private val jobIdPattern = Regex(
         "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
     )
+
+    private val sha256Pattern = Regex("^[0-9a-fA-F]{64}$")
 
     private fun <T> deliver(
         callback: (Result<T>) -> Unit,
@@ -89,6 +94,7 @@ object LiraStickerApi {
                     ?: IllegalStateException(
                         "Firebase no devolvió un token válido."
                     )
+
                 deliver(callback, Result.failure(error))
                 return@getToken
             }
@@ -97,6 +103,7 @@ object LiraStickerApi {
                 val result = runCatching {
                     operation(token)
                 }
+
                 deliver(callback, result)
             }
         }
@@ -115,7 +122,7 @@ object LiraStickerApi {
             ?.trim()
             ?.lowercase(Locale.ROOT)
 
-        if (resolvedType in allowedVideoTypes) {
+        if (resolvedType != null && resolvedType in allowedVideoTypes) {
             return resolvedType
         }
 
@@ -133,7 +140,9 @@ object LiraStickerApi {
             else -> null
         }
 
-        return extensionType?.takeIf { it in allowedVideoTypes }
+        return extensionType?.takeIf {
+            it in allowedVideoTypes
+        }
     }
 
     private fun openVideoInputStream(
@@ -146,6 +155,7 @@ object LiraStickerApi {
                     ?: throw IllegalArgumentException(
                         "La ruta del vídeo no es válida."
                     )
+
                 val file = File(filePath)
 
                 if (!file.exists() || !file.isFile || !file.canRead()) {
@@ -153,11 +163,13 @@ object LiraStickerApi {
                         "No se puede leer el vídeo exportado."
                     )
                 }
+
                 if (file.length() <= 0L) {
                     throw IllegalArgumentException(
                         "El vídeo exportado está vacío."
                     )
                 }
+
                 if (file.length() > MAX_UPLOAD_BYTES) {
                     throw IllegalArgumentException(
                         "El vídeo no puede superar los 100 MB."
@@ -180,7 +192,7 @@ object LiraStickerApi {
         }
     }
 
-    /** Guarda el vídeo como borrador privado. */
+    /** Guarda el vídeo exportado como borrador privado. */
     fun uploadDraft(
         contentResolver: ContentResolver,
         uri: Uri,
@@ -276,18 +288,95 @@ object LiraStickerApi {
             executeDeleteJob(jobId, token)
         }
     }
-        private fun executeUpload(
+
+    /**
+     * Descarga el vídeo original de un borrador propio.
+     *
+     * El archivo se guarda en la caché privada de la aplicación.
+     * Se puede comprobar su SHA-256 y tamaño esperado.
+     */
+    fun downloadOriginalMedia(
+        context: Context,
+        jobId: String,
+        expectedSha256: String? = null,
+        expectedSizeBytes: Long? = null,
+        callback: (Result<File>) -> Unit
+    ) {
+        if (!isValidJobId(jobId)) {
+            deliver(
+                callback,
+                Result.failure(
+                    IllegalArgumentException(
+                        "El identificador del trabajo no es válido."
+                    )
+                )
+            )
+            return
+        }
+
+        if (
+            expectedSha256 != null &&
+            !sha256Pattern.matches(expectedSha256)
+        ) {
+            deliver(
+                callback,
+                Result.failure(
+                    IllegalArgumentException(
+                        "El SHA-256 esperado no tiene un formato válido."
+                    )
+                )
+            )
+            return
+        }
+
+        if (
+            expectedSizeBytes != null &&
+            (expectedSizeBytes <= 0L ||
+                expectedSizeBytes > MAX_UPLOAD_BYTES)
+        ) {
+            deliver(
+                callback,
+                Result.failure(
+                    IllegalArgumentException(
+                        "El tamaño esperado del vídeo no es válido."
+                    )
+                )
+            )
+            return
+        }
+
+        val appContext = context.applicationContext
+
+        withAuthentication(callback) { token ->
+            executeDownloadOriginalMedia(
+                context = appContext,
+                jobId = jobId,
+                expectedSha256 = expectedSha256,
+                expectedSizeBytes = expectedSizeBytes,
+                token = token
+            )
+        }
+    }
+
+    private fun executeUpload(
         contentResolver: ContentResolver,
         uri: Uri,
         contentType: String,
         token: String
     ): LiraStickerJob {
         openVideoInputStream(contentResolver, uri).use { input ->
-            val connection = openConnection(DRAFTS_PATH, "POST", token)
+            val connection = openConnection(
+                path = DRAFTS_PATH,
+                method = "POST",
+                token = token
+            )
 
             try {
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", contentType)
+                connection.setRequestProperty(
+                    "Content-Type",
+                    contentType
+                )
                 connection.setChunkedStreamingMode(BUFFER_SIZE)
 
                 var totalBytes = 0L
@@ -321,6 +410,7 @@ object LiraStickerApi {
                 }
 
                 val response = readJsonResponse(connection)
+
                 val jobJson = response.optJSONObject("job")
                     ?: throw IOException(
                         "El servidor no devolvió el borrador guardado."
@@ -413,13 +503,244 @@ object LiraStickerApi {
             response.optBoolean("published", false)
         )
     }
+        /**
+     * Descarga el archivo original desde el endpoint privado.
+     *
+     * No publica el archivo ni modifica el borrador.
+     */
+    private fun executeDownloadOriginalMedia(
+        context: Context,
+        jobId: String,
+        expectedSha256: String?,
+        expectedSizeBytes: Long?,
+        token: String
+    ): File {
+        val previewDirectory = File(
+            context.cacheDir,
+            PREVIEW_DIRECTORY
+        )
+
+        if (!previewDirectory.exists() && !previewDirectory.mkdirs()) {
+            throw IOException(
+                "No se pudo preparar la carpeta privada de previsualizaciones."
+            )
+        }
+
+        if (!previewDirectory.isDirectory) {
+            throw IOException(
+                "La ubicación privada de previsualizaciones no es válida."
+            )
+        }
+
+        val temporaryFile = File.createTempFile(
+            "${jobId.take(8)}-",
+            ".part",
+            previewDirectory
+        )
+
+        var keepTemporaryFile = false
+        var connection: HttpURLConnection? = null
+
+        try {
+            connection = openConnection(
+                path = "$JOBS_PATH/$jobId/media",
+                method = "GET",
+                token = token
+            )
+
+            connection.setRequestProperty(
+                "Accept",
+                "video/*, application/octet-stream"
+            )
+
+            connection.setRequestProperty(
+                "Accept-Encoding",
+                "identity"
+            )
+
+            val statusCode = connection.responseCode
+
+            if (statusCode !in 200..299) {
+                val responseText = readResponseBody(
+                    connection,
+                    statusCode
+                )
+
+                val response = parseResponse(
+                    responseText,
+                    statusCode
+                )
+
+                throwHttpError(
+                    statusCode,
+                    response,
+                    "No se pudo descargar el vídeo original."
+                )
+            }
+
+            val contentType = connection.contentType
+                ?.substringBefore(';')
+                ?.trim()
+                ?.lowercase(Locale.ROOT)
+
+            if (
+                contentType == null ||
+                contentType !in allowedVideoTypes
+            ) {
+                throw IOException(
+                    "El servidor devolvió un formato de vídeo no permitido."
+                )
+            }
+
+            val declaredLength = connection.getHeaderFieldLong(
+                "Content-Length",
+                -1L
+            )
+
+            if (declaredLength == 0L || declaredLength > MAX_UPLOAD_BYTES) {
+                throw IOException(
+                    "El tamaño del vídeo descargado no es válido."
+                )
+            }
+
+            if (
+                expectedSizeBytes != null &&
+                declaredLength > 0L &&
+                declaredLength != expectedSizeBytes
+            ) {
+                throw IOException(
+                    "El tamaño anunciado por el servidor no coincide."
+                )
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            var totalBytes = 0L
+
+            connection.inputStream.use { input ->
+                temporaryFile.outputStream().use { output ->
+                    val buffer = ByteArray(BUFFER_SIZE)
+
+                    while (true) {
+                        val count = input.read(buffer)
+
+                        if (count < 0) break
+                        if (count == 0) continue
+
+                        totalBytes += count
+
+                        if (totalBytes > MAX_UPLOAD_BYTES) {
+                            throw IOException(
+                                "El vídeo descargado supera los 100 MB."
+                            )
+                        }
+
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+
+                    output.flush()
+                }
+            }
+
+            if (totalBytes <= 0L) {
+                throw IOException(
+                    "El servidor devolvió un vídeo vacío."
+                )
+            }
+
+            if (
+                declaredLength > 0L &&
+                totalBytes != declaredLength
+            ) {
+                throw IOException(
+                    "La descarga quedó incompleta."
+                )
+            }
+
+            if (
+                expectedSizeBytes != null &&
+                totalBytes != expectedSizeBytes
+            ) {
+                throw IOException(
+                    "El tamaño del vídeo no coincide con el borrador."
+                )
+            }
+
+            val actualSha256 = bytesToHex(digest.digest())
+
+            if (
+                expectedSha256 != null &&
+                !actualSha256.equals(
+                    expectedSha256,
+                    ignoreCase = true
+                )
+            ) {
+                throw IOException(
+                    "La verificación SHA-256 del vídeo no coincide."
+                )
+            }
+
+            val extension = extensionForVideoType(contentType)
+
+            val finalFile = File(
+                previewDirectory,
+                "$jobId-${actualSha256.take(12)}-${System.nanoTime()}.$extension"
+            )
+
+            if (!temporaryFile.renameTo(finalFile)) {
+                throw IOException(
+                    "No se pudo guardar el vídeo descargado en la caché privada."
+                )
+            }
+
+            keepTemporaryFile = true
+            return finalFile
+        } finally {
+            connection?.disconnect()
+
+            if (!keepTemporaryFile) {
+                temporaryFile.delete()
+            }
+        }
+    }
+
+    private fun extensionForVideoType(contentType: String): String {
+        return when (contentType.lowercase(Locale.ROOT)) {
+            "video/mp4" -> "mp4"
+            "video/quicktime" -> "mov"
+            "video/webm" -> "webm"
+            "video/3gpp" -> "3gp"
+            "video/x-matroska" -> "mkv"
+            else -> throw IOException(
+                "No existe una extensión permitida para este vídeo."
+            )
+        }
+    }
+
+    private fun bytesToHex(bytes: ByteArray): String {
+        val digits = "0123456789abcdef"
+        val result = StringBuilder(bytes.size * 2)
+
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xff
+
+            result.append(digits[value ushr 4])
+            result.append(digits[value and 0x0f])
+        }
+
+        return result.toString()
+    }
 
     private fun executeJsonRequest(
         method: String,
         path: String,
         token: String
     ): JSONObject {
-        val connection = openConnection(path, method, token)
+        val connection = openConnection(
+            path = path,
+            method = method,
+            token = token
+        )
 
         try {
             return readJsonResponse(connection)
@@ -432,8 +753,16 @@ object LiraStickerApi {
         connection: HttpURLConnection
     ): JSONObject {
         val statusCode = connection.responseCode
-        val responseText = readResponseBody(connection, statusCode)
-        val response = parseResponse(responseText, statusCode)
+
+        val responseText = readResponseBody(
+            connection,
+            statusCode
+        )
+
+        val response = parseResponse(
+            responseText,
+            statusCode
+        )
 
         if (statusCode !in 200..299) {
             throwHttpError(
@@ -485,7 +814,10 @@ object LiraStickerApi {
 
         return stream.use { input ->
             BufferedReader(
-                InputStreamReader(input, Charsets.UTF_8)
+                InputStreamReader(
+                    input,
+                    Charsets.UTF_8
+                )
             ).use { reader ->
                 reader.readText()
             }
@@ -518,7 +850,9 @@ object LiraStickerApi {
             .takeIf { it.isNotBlank() }
             ?: fallback
 
-        throw IOException("Error HTTP $statusCode: $serverMessage")
+        throw IOException(
+            "Error HTTP $statusCode: $serverMessage"
+        )
     }
 
     private fun parseJob(
