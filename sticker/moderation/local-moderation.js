@@ -16,8 +16,12 @@ const {
   createOnnxVisualClassifier
 } = require('./local-visual-classifier');
 
+const {
+  createOnnxAudioClassifier
+} = require('./local-audio-classifier');
+
 const LOCAL_ENGINE_NAME = 'LIRA_LOCAL_STICKER_MODERATION';
-const LOCAL_ENGINE_VERSION = '1.0.0';
+const LOCAL_ENGINE_VERSION = '1.1.0';
 
 function isObject(value) {
   return Boolean(value) &&
@@ -96,9 +100,15 @@ function createLocalModerationEngine(options = {}) {
     });
   }
 
+  const audioClassifier =
+    options.audioClassifier ||
+    createOnnxAudioClassifier(
+      options.audioClassifierOptions || {}
+    );
+
   const audioAnalyzer = options.audioAnalyzer ||
     createLocalAudioAnalyzer({
-      classifier: options.audioClassifier
+      classifier: audioClassifier
     });
 
   const contextAnalyzer = options.contextAnalyzer ||
@@ -124,3 +134,5 @@ module.exports = {
   LOCAL_ENGINE_NAME,
   LOCAL_ENGINE_VERSION
 };
+
+
