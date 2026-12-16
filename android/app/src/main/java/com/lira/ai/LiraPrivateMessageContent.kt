@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.material3.Text
@@ -29,7 +28,7 @@ fun LiraPrivateMessageContent(
             }
         }
 
-        "image", "video" -> {
+        "image", "video", "sticker" -> {
             if (!message.mediaUrl.isNullOrBlank()) {
                 LiraPrivateMediaMessage(
                     mediaUrl = message.mediaUrl.orEmpty(),
@@ -38,7 +37,16 @@ fun LiraPrivateMessageContent(
                 )
             } else {
                 Text(
-                    text = "Archivo multimedia no disponible.",
+                    text = if (
+                        message.messageType.equals(
+                            "sticker",
+                            ignoreCase = true
+                        )
+                    ) {
+                        "Sticker no disponible."
+                    } else {
+                        "Archivo multimedia no disponible."
+                    },
                     color = Color(0xFFB8BDC5),
                     fontSize = 12.sp,
                     modifier = modifier
