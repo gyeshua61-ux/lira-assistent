@@ -30,7 +30,7 @@ jobs:
   moderation:
     name: Moderation Pipeline Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -40,6 +40,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Install moderation dependencies
+        working-directory: sticker/moderation
+        run: npm install --no-audit --no-fund
 
       - name: Check moderation package
         working-directory: sticker/moderation
