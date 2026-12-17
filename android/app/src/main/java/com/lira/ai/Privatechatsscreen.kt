@@ -48,6 +48,7 @@ private data class ChatTheme(
     val receivedBubble: Color
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivateChatsScreen(
     onBack: () -> Unit = {},
@@ -398,7 +399,7 @@ fun PrivateChatsScreen(
                                 showFilterMenu = false
                             }
                         )
-                                            }
+                                                                    }
                                     }
             }
                         Spacer(Modifier.height(12.dp))
@@ -798,7 +799,7 @@ fun PrivateChatsScreen(
                             Box {
                                 if (messageText.isEmpty()) {
                                     Text(
-                                                                               "Escribe un mensaje...",
+                                                                                                                       "Escribe un mensaje...",
                                                                                 color = ChatMuted,
                                         fontSize = 13.sp
                                     )
@@ -1198,7 +1199,7 @@ fun PrivateChatsScreen(
                                             messages = messages + sentMessage
                                             messageRefreshCounter++
                                         }
-                                        showStickerPanel = false
+                                                                                showStickerPanel = false
                                     },
                                     onFailure = { error ->
                                         errorMessage =
@@ -1588,16 +1589,6 @@ private fun ChatPhoneIcon(
         drawPath(phone, ChatWhite, style = Stroke(stroke))
     }
 }
-@Composable
-private fun ChatMicrophoneIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier.size(23.dp)) {
-        val stroke = 2.dp.toPx()
-
-        drawRoundRect(
-            ChatWhite,
-            Offset(size.width * 0.38f, size.height * 0.08f),
-            Size(size.width * 0.24f, size.height * 0.48f),
-            CornerRadius(size.width * 0.12f),
             style = Stroke(stroke)
         )
 
