@@ -1,13 +1,8 @@
-
 package com.lira.ai
 
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,13 +36,12 @@ private enum class ProfilePostsTab(
     LIKES("Me gusta")
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun LiraProfilePostsSection(
     liraId: String,
     onStatsChanged: () -> Unit
 ) {
-    val context = LocalContext.current
-
     var selectedTab by remember(liraId) {
         mutableStateOf(ProfilePostsTab.PUBLICATIONS)
     }
@@ -65,26 +58,6 @@ fun LiraProfilePostsSection(
         mutableStateOf(true)
     }
 
-    var isUploading by remember {
-        mutableStateOf(false)
-    }
-
-    var selectedUri by remember {
-        mutableStateOf<Uri?>(null)
-    }
-
-    var selectedType by remember {
-        mutableStateOf("")
-    }
-
-    var caption by remember {
-        mutableStateOf("")
-    }
-
-    var uploadError by remember {
-        mutableStateOf("")
-    }
-
     var listError by remember {
         mutableStateOf("")
     }
@@ -95,21 +68,6 @@ fun LiraProfilePostsSection(
 
     var activeRequestId by remember(liraId) {
         mutableIntStateOf(0)
-    }
-
-    val mediaPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            selectedUri = uri
-            selectedType = context.contentResolver.getType(uri)
-                ?.substringBefore(';')
-                ?.trim()
-                ?.lowercase()
-                .orEmpty()
-
-            uploadError = ""
-        }
     }
 
     LaunchedEffect(
@@ -167,63 +125,6 @@ fun LiraProfilePostsSection(
         }
     }
 
-    fun publishSelectedMedia() {
-        val uri = selectedUri ?: return
-
-        if (isUploading) return
-
-        if (selectedType.isBlank()) {
-            uploadError = "No se pudo identificar el formato del archivo."
-            return
-        }
-
-        isUploading = true
-        uploadError = ""
-
-        Thread {
-            try {
-                val bytes = context.contentResolver
-                    .openInputStream(uri)
-                    ?.use { it.readBytes() }
-                    ?: throw IllegalArgumentException(
-                        "No se pudo leer el archivo seleccionado."
-                    )
-
-                LiraPostsApi.createPost(
-                    fileBytes = bytes,
-                    contentType = selectedType,
-                    caption = caption
-                ) { result ->
-                    postsMainHandler.post {
-                        isUploading = false
-
-                        result.fold(
-                            onSuccess = {
-                                selectedUri = null
-                                selectedType = ""
-                                caption = ""
-                                selectedTab = ProfilePostsTab.PUBLICATIONS
-                                refreshKey += 1
-                                uploadError = ""
-                                onStatsChanged()
-                            },
-                            onFailure = { error ->
-                                uploadError = error.localizedMessage
-                                    ?: "No se pudo publicar el contenido."
-                            }
-                        )
-                    }
-                }
-            } catch (error: Exception) {
-                postsMainHandler.post {
-                    isUploading = false
-                    uploadError = error.localizedMessage
-                        ?: "No se pudo procesar el archivo."
-                }
-            }
-        }.start()
-    }
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.Start
@@ -233,188 +134,7 @@ fun LiraProfilePostsSection(
         )
 
         Spacer(
-            modifier = Modifier.height(22.dp)
-        )
-
-        Text(
-            text = "Crear publicación",
-            color = PostsWhite,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(
-            modifier = Modifier.height(12.dp)
-        )
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = PostsSurface
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp)
-            ) {
-                Text(
-                    text = "Comparte algo nuevo",
-                    color = PostsWhite,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-
-                Spacer(
-                    modifier = Modifier.height(12.dp)
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        mediaPicker.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageAndVideo
-                            )
-                        )
-                    },
-                    enabled = !isUploading,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = PostsWhite
-                    )
-                ) {
-                    Text(
-                        if (selectedUri == null) {
-                            "Seleccionar foto o video"
-                        } else {
-                            "Cambiar archivo seleccionado"
-                        }
-                    )
-                }
-
-                if (selectedUri != null) {
-                    Spacer(
-                        modifier = Modifier.height(8.dp)
-                    )
-
-                    Surface(
-                        color = PostsSurfaceRaised,
-                        shape = RoundedCornerShape(9.dp)
-                    ) {
-                        Text(
-                            text = selectedUri?.lastPathSegment
-                                ?: "Archivo multimedia seleccionado",
-                            color = PostsMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(
-                                horizontal = 10.dp,
-                                vertical = 8.dp
-                            )
-                        )
-                    }
-                }
-
-                Spacer(
-                    modifier = Modifier.height(12.dp)
-                )
-
-                OutlinedTextField(
-                    value = caption,
-                    onValueChange = {
-                        if (it.length <= 2200) {
-                            caption = it
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = {
-                        Text("Descripción")
-                    },
-                    placeholder = {
-                        Text("Escribe algo sobre esta publicación")
-                    },
-                    minLines = 2,
-                    maxLines = 5,
-                    enabled = !isUploading,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = PostsWhite,
-                        unfocusedTextColor = PostsWhite,
-                        focusedBorderColor = PostsWhite.copy(alpha = 0.65f),
-                        unfocusedBorderColor = PostsMuted.copy(alpha = 0.30f),
-                        focusedLabelColor = PostsWhite,
-                        unfocusedLabelColor = PostsMuted,
-                        cursorColor = PostsWhite
-                    )
-                )
-
-                Spacer(
-                    modifier = Modifier.height(6.dp)
-                )
-
-                Text(
-                    text = "${caption.length}/2200",
-                    color = PostsMuted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.align(Alignment.End)
-                )
-
-                if (uploadError.isNotBlank()) {
-                    Spacer(
-                        modifier = Modifier.height(8.dp)
-                    )
-
-                    Text(
-                        text = uploadError,
-                        color = Color(0xFFFF7777),
-                        fontSize = 12.sp
-                    )
-                }
-
-                Spacer(
-                    modifier = Modifier.height(12.dp)
-                )
-
-                Button(
-                    onClick = {
-                        publishSelectedMedia()
-                    },
-                    enabled = selectedUri != null && !isUploading,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PostsWhite,
-                        contentColor = Color.Black,
-                        disabledContainerColor = PostsMuted.copy(alpha = 0.20f),
-                        disabledContentColor = PostsMuted
-                    )
-                ) {
-                    Text(
-                        text = if (isUploading) {
-                            "Publicando..."
-                        } else {
-                            "Publicar"
-                        },
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        Spacer(
-            modifier = Modifier.height(28.dp)
-        )
-        
-        Text(
-            text = "Tu actividad",
-            color = PostsWhite,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(
-            modifier = Modifier.height(10.dp)
+            modifier = Modifier.height(4.dp)
         )
 
         Row(
@@ -660,6 +380,7 @@ private fun ProfilePostCard(
             if (post.mediaType.equals("video", ignoreCase = true)) {
                 LiraProfileCoverVideo(
                     url = post.mediaUrl,
+                    playWithAudio = false,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(240.dp)
@@ -677,8 +398,7 @@ private fun ProfilePostCard(
                 Spacer(
                     modifier = Modifier.height(10.dp)
                 )
-
-                Text(
+                                Text(
                     text = post.caption,
                     color = PostsWhite,
                     fontSize = 14.sp,
@@ -777,5 +497,4 @@ private fun LiraPostImage(
         }
     }
 }
-
-
+                
