@@ -67,12 +67,14 @@ data class LiraStickerPanelItem(
     val isFavorite: Boolean = false,
     val isRecent: Boolean = false,
     val hasAudio: Boolean = false,
-    val sizeLabel: String = ""
+    val sizeLabel: String = "",
+    val isReceived: Boolean = false
 )
 
 private enum class LiraStickerTab(val title: String) {
     RECENT("Recientes"),
     FAVORITES("Favoritos"),
+    SAVED("Guardados"),
     MINE("Mis stickers")
 }
 
@@ -118,11 +120,27 @@ fun LiraStickerPanel(
     var searchVisible by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
 
+    fun loadSavedStickerItems(): List<LiraStickerPanelItem> {
+        return LiraSavedStickerStore
+            .load(context, currentUserId)
+            .map { savedSticker ->
+                LiraStickerPanelItem(
+                    id = savedSticker.id,
+                    title = "Sticker guardado",
+                    symbol = "▶",
+                    isFavorite = savedSticker.id in favoriteIds,
+                    isRecent = false,
+                    hasAudio = false,
+                    sizeLabel = "",
+                    isReceived = true
+                )
+            }
+    }
+
     /*
      * La API devuelve los borradores privados ordenados del más nuevo al más
-     * antiguo. Al regresar del creador, este panel se vuelve a componer y
-     * consulta de nuevo el servidor, por lo que el sticker recién guardado
-     * aparece sin tener que cerrar sesión ni reiniciar la aplicación.
+     * antiguo. Los stickers recibidos se leen del almacenamiento local y
+     * aparecen en la pestaña Guardados.
      */
     fun loadStickerCollection() {
         if (isLoadingCollection) return
@@ -144,7 +162,7 @@ fun LiraStickerPanel(
 
                 favoriteIds = storedFavorites
 
-                collectionItems = page.items
+                val ownStickers = page.items
                     .filter { draft ->
                         draft.state.uppercase(Locale.ROOT) !in setOf(
                             "DELETED",
@@ -165,7 +183,10 @@ fun LiraStickerPanel(
                             sizeLabel = formatStickerSize(draft.sizeBytes)
                         )
                     }
+
+                collectionItems = ownStickers + loadSavedStickerItems()
             }.onFailure { error ->
+                collectionItems = loadSavedStickerItems()
                 collectionError = error.localizedMessage
                     ?.takeIf { it.isNotBlank() }
                     ?: "No se pudo cargar tu colección de stickers."
@@ -211,7 +232,8 @@ fun LiraStickerPanel(
             val matchesTab = when (selectedTab) {
                 LiraStickerTab.RECENT -> sticker.isRecent
                 LiraStickerTab.FAVORITES -> sticker.isFavorite
-                LiraStickerTab.MINE -> true
+                LiraStickerTab.SAVED -> sticker.isReceived
+                LiraStickerTab.MINE -> !sticker.isReceived
             }
             val matchesSearch = searchText.isBlank() ||
                 sticker.title.contains(searchText, ignoreCase = true)
@@ -376,7 +398,7 @@ fun LiraStickerPanel(
                     modifier = Modifier.weight(1f)
                 )
             } else if (visibleStickers.isEmpty()) {
-                EmptyStickerCollection(
+                                EmptyStickerCollection(
                     selectedTab = selectedTab,
                     searchText = searchText,
                     modifier = Modifier.weight(1f)
@@ -559,6 +581,7 @@ private fun EmptyStickerCollection(
             searchText.isNotBlank() -> "No se encontraron stickers"
             selectedTab == LiraStickerTab.RECENT -> "Aún no hay stickers recientes"
             selectedTab == LiraStickerTab.FAVORITES -> "Aún no tienes favoritos"
+            selectedTab == LiraStickerTab.SAVED -> "Aún no has guardado stickers"
             else -> "Tu colección está vacía"
         }
         Text(
@@ -578,7 +601,10 @@ private fun EmptyStickerCollection(
             selectedTab == LiraStickerTab.RECENT -> {
                 "Los stickers que envíes aparecerán aquí automáticamente."
             }
-            else -> "Los stickers que guardes aparecerán aquí automáticamente."
+            selectedTab == LiraStickerTab.SAVED -> {
+                "Los stickers que guardes desde un mensaje aparecerán aquí."
+            }
+            else -> "Los stickers que crees aparecerán aquí automáticamente."
         }
         Text(
             description,
