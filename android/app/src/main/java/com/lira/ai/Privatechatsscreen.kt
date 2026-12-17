@@ -402,6 +402,10 @@ fun PrivateChatsScreen(
                     fontSize = 27.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
+                                        color = ChatWhite,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                                     )
 
                 Text(
@@ -798,8 +802,7 @@ fun PrivateChatsScreen(
                 )
                                 )
             }
-
-            if (errorMessage.isNotBlank()) {
+                        if (errorMessage.isNotBlank()) {
                 Text(
                     errorMessage,
                     color = ChatError,
@@ -1198,7 +1201,7 @@ fun PrivateChatsScreen(
                     Text(
                         "Elige el estilo de esta conversación.",
                         color = ChatSilver,
-                        fontSize = 12.sp
+                                                fontSize = 12.sp
                     )
                                         themes.forEach { theme ->
                         val selected =
@@ -1598,7 +1601,7 @@ private fun ChatGroupIcon() {
         )
 
         drawCircle(
-            ChatWhite,
+                        ChatWhite,
             size.minDimension * 0.11f,
             Offset(size.width * 0.70f, size.height * 0.36f),
             style = Stroke(stroke)
