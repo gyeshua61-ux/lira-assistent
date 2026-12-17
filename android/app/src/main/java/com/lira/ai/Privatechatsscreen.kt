@@ -397,8 +397,7 @@ fun PrivateChatsScreen(
                             onClick = {
                                 selectedFilter = "Todos"
                                 showFilterMenu = false
-                            }
-                        )
+                                                        )
                                                                     }
                                     }
             }
@@ -613,7 +612,7 @@ fun PrivateChatsScreen(
                                     contact.conversationId,
                                     "video",
                                     contact.participantName,
-                                    contact.participantPhotoUrl
+                                    contact.participantPhotoUrl.orEmpty()
                                 )
                             )
                         }
@@ -631,7 +630,7 @@ fun PrivateChatsScreen(
                                     contact.conversationId,
                                     "audio",
                                     contact.participantName,
-                                    contact.participantPhotoUrl
+                                    contact.participantPhotoUrl.orEmpty()
                                 )
                             )
                         }
@@ -798,7 +797,7 @@ fun PrivateChatsScreen(
                         textStyle = TextStyle(
                             color = ChatWhite,
                             fontSize = 14.sp
-                        ),
+                                                    ),
                         decorationBox = { inner ->
                             Box {
                                 if (messageText.isEmpty()) {
@@ -1198,7 +1197,7 @@ fun PrivateChatsScreen(
                                         if (
                                             selectedConversation
                                                 ?.conversationId == conversationId
-                                        ) {
+                                                                                    ) {
                                             messages = messages + sentMessage
                                             messageRefreshCounter++
                                         }
@@ -1599,6 +1598,11 @@ private fun ChatMicrophoneIcon(modifier: Modifier = Modifier) {
 
         drawRoundRect(
             ChatWhite,
+            Offset(size.width * 0.38f, size.height * 0.08f),
+            Size(size.width * 0.24f, size.height * 0.48f),
+            CornerRadius(size.width * 0.12f),
+            style = Stroke(stroke)
+                        ChatWhite,
             Offset(size.width * 0.38f, size.height * 0.08f),
             Size(size.width * 0.24f, size.height * 0.48f),
             CornerRadius(size.width * 0.12f),
