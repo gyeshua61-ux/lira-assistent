@@ -1,3 +1,4 @@
+
 'use strict';
 
 const express = require('express');
@@ -130,6 +131,7 @@ router.get('/posts/profile/:liraId', async (req, res) => {
 
 router.post(
   '/posts',
+  
   express.raw({
     type: [...IMAGE_TYPES, ...VIDEO_TYPES],
     limit: '50mb'
@@ -178,7 +180,7 @@ router.post(
         .doc(req.user.uid).get();
       if (!profileSnapshot.exists) {
         return res.status(404).json({
-                    success: false,
+          success: false,
           error: 'No se encontró el perfil de tu cuenta.'
         });
       }
@@ -261,3 +263,4 @@ router.post(
 );
 
 module.exports = router;
+
