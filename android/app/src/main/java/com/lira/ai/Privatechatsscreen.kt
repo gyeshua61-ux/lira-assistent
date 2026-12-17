@@ -398,7 +398,7 @@ fun PrivateChatsScreen(
 
         matchesSearch && matchesFilter
     }
-            if (showStickerCreator) {
+                if (showStickerCreator) {
         LiraStickerScreen(
             onBack = {
                 showStickerCreator = false
@@ -798,7 +798,7 @@ fun PrivateChatsScreen(
                                 }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
-                                                    ) {
+                                                                                ) {
                             Box(
                                 Modifier
                                     .size(34.dp)
@@ -1056,104 +1056,6 @@ private fun ConversationListScreen(
             Text(
                 "Mensajes",
                 color = ChatWhite,
-                            },
-            text = {
-                Text(
-                    "¿Quieres eliminar este mensaje de la conversación?",
-                    color = ChatSilver
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !isDeletingMessage,
-                    onClick = {
-                        deleteSelectedMessage(false)
-                    }
-                ) {
-                    Text(
-                        "Eliminar para mí",
-                        color = ChatWhite
-                    )
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (canDeleteForEveryone) {
-                        TextButton(
-                            enabled = !isDeletingMessage,
-                            onClick = {
-                                deleteSelectedMessage(true)
-                            }
-                        ) {
-                            Text(
-                                "Para todos",
-                                color = ChatError
-                            )
-                        }
-                    }
-
-                    TextButton(
-                        enabled = !isDeletingMessage,
-                        onClick = {
-                            pendingDeleteMessage = null
-                        }
-                    ) {
-                        Text(
-                            "Cancelar",
-                            color = ChatSilver
-                        )
-                    }
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun ConversationListScreen(
-    conversations: List<LiraPrivateConversation>,
-    searchText: String,
-    selectedFilter: String,
-    isLoading: Boolean,
-    errorMessage: String,
-    showFilterMenu: Boolean,
-    onBack: () -> Unit,
-    onSearchChange: (String) -> Unit,
-    onOpenGroups: () -> Unit,
-    onRefresh: () -> Unit,
-    onFilterMenuChange: (Boolean) -> Unit,
-    onFilterSelected: (String) -> Unit,
-    onNewConversation: () -> Unit,
-    onConversationSelected: (LiraPrivateConversation) -> Unit,
-    onFavorite: (LiraPrivateConversation) -> Unit,
-    onArchive: (LiraPrivateConversation) -> Unit
-) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(ChatBlack)
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = 18.dp,
-                    vertical = 16.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "‹",
-                color = ChatWhite,
-                fontSize = 30.sp,
-                modifier = Modifier.clickable(onClick = onBack)
-            )
-
-            Spacer(Modifier.width(12.dp))
-
-            Text(
-                "Mensajes",
-                color = ChatWhite,
                 fontSize = 25.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -1296,7 +1198,7 @@ private fun ConversationListScreen(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(
                     horizontal = 17.dp,
-                    vertical = 8.dp
+                                        vertical = 8.dp
                 )
             )
         }
@@ -1687,16 +1589,7 @@ private fun PrivateChatConversationScreen(
                         onEdit = {
                             onEdit(message)
                         },
-                        onDeleteForMe = {
-                            onDelete(message)
-                        },
-                        onDeleteForEveryone = {
-                            onDelete(message)
-                        }
-                    )
-                }
-            }
-                    }
+                                            }
 
         if (showVoiceNoteComposer) {
             LiraVoiceNoteRecorder(
@@ -2096,7 +1989,7 @@ private fun ChatStickerIcon(modifier: Modifier = Modifier) {
             size.minDimension * 0.035f,
             Offset(size.width * 0.62f, size.height * 0.42f)
         )
-                val smile = Path().apply {
+                        val smile = Path().apply {
             moveTo(size.width * 0.34f, size.height * 0.58f)
             cubicTo(
                 size.width * 0.42f,
@@ -2176,5 +2069,3 @@ private fun ChatSendIcon(
         )
     }
 }
-
-                
