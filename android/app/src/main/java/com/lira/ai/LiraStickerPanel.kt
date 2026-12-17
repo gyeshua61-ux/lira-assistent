@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -398,7 +399,7 @@ fun LiraStickerPanel(
                     modifier = Modifier.weight(1f)
                 )
             } else if (visibleStickers.isEmpty()) {
-                                EmptyStickerCollection(
+                EmptyStickerCollection(
                     selectedTab = selectedTab,
                     searchText = searchText,
                     modifier = Modifier.weight(1f)
@@ -642,7 +643,7 @@ private fun StickerGridItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
+                .aspectRatio(1f)
                 .clip(RoundedCornerShape(15.dp))
                 .background(StickerPanelSurface)
                 .border(
