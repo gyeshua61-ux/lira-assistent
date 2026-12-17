@@ -342,8 +342,7 @@ fun PrivateChatsScreen(
             )
         }
     }
-
-    LaunchedEffect(refreshCounter) {
+        LaunchedEffect(refreshCounter) {
         loadConversations()
     }
 
@@ -593,7 +592,6 @@ fun PrivateChatsScreen(
             onVoiceNoteCancel = {
                 if (!isSendingVoiceNote) {
                     showVoiceNoteComposer = false
-                    isSendingVoiceNote = false
                 }
             },
             onVoiceNoteSending = {
@@ -613,8 +611,14 @@ fun PrivateChatsScreen(
                     selectedConversation?.conversationId ==
                     contact.conversationId
                 ) {
-                    messages = messages
-                        if (showNewConversation) {
+                    messages = messages + sent
+                }
+                refreshCounter++
+            }
+        )
+    }
+
+    if (showNewConversation) {
         AlertDialog(
             onDismissRequest = {
                 if (!isCreatingConversation) {
@@ -698,13 +702,11 @@ fun PrivateChatsScreen(
                                     showNewConversation = false
                                     recipientLiraId = ""
 
-                                    conversations = (
-                                        listOf(conversation) +
-                                            conversations.filterNot {
-                                                it.conversationId ==
-                                                    conversation.conversationId
-                                            }
-                                        )
+                                    conversations = listOf(conversation) +
+                                        conversations.filterNot {
+                                            it.conversationId ==
+                                                conversation.conversationId
+                                        }
 
                                     selectedConversation = conversation
                                     refreshCounter++
@@ -746,8 +748,7 @@ fun PrivateChatsScreen(
             }
         )
     }
-
-    val activeConversationId = selectedConversation?.conversationId
+        val activeConversationId = selectedConversation?.conversationId
 
     if (
         showThemePicker &&
@@ -1172,20 +1173,20 @@ private fun ConversationListScreen(
                         "Favoritos",
                         "No leídos",
                         "Archivados"
-                    ).forEach {
+                    ).forEach { filter ->
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    if (selectedFilter == it) {
-                                        "✓  $it"
+                                    if (selectedFilter == filter) {
+                                        "✓  $filter"
                                     } else {
-                                        it
+                                        filter
                                     },
                                     color = ChatWhite
                                 )
                             },
                             onClick = {
-                                onFilterSelected(it)
+                                onFilterSelected(filter)
                                 onFilterMenuChange(false)
                             }
                         )
@@ -1213,7 +1214,60 @@ private fun ConversationListScreen(
                         .weight(1f)
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center
-                    @Composable
+                ) {
+                    CircularProgressIndicator(
+                        color = ChatWhite
+                    )
+                }
+            }
+
+            conversations.isEmpty() -> {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No hay conversaciones en esta sección.",
+                        color = ChatSilver,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    Modifier.weight(1f),
+                    contentPadding = PaddingValues(
+                        horizontal = 14.dp,
+                        vertical = 8.dp
+                    )
+                ) {
+                    items(
+                        conversations,
+                        key = { it.conversationId }
+                    ) { conversation ->
+                        ConversationRow(
+                            conversation = conversation,
+                            onClick = {
+                                onConversationSelected(conversation)
+                            },
+                            onFavorite = {
+                                onFavorite(conversation)
+                            },
+                            onArchive = {
+                                onArchive(conversation)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable
 private fun ConversationRow(
     conversation: LiraPrivateConversation,
     onClick: () -> Unit,
@@ -1737,7 +1791,8 @@ private fun PrivateChatConversationScreen(
                         onError = onVoiceNoteError
                     )
                 }
-                                Spacer(Modifier.width(8.dp))
+
+                Spacer(Modifier.width(8.dp))
 
                 if (messageText.isBlank()) {
                     Text(
@@ -1823,4 +1878,3 @@ private fun formatChatTime(value: String?): String {
         ""
     }
 }
-   
