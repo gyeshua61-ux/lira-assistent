@@ -15,7 +15,10 @@ data class LiraPrivateCallSession(
     val status: String,
     val callType: String,
     val serverUrl: String? = null,
-    val participantToken: String? = null
+    val participantToken: String? = null,
+    val notificationStatus: String? = null,
+    val notificationSent: Boolean? = null,
+    val registeredDevices: Int? = null
 )
 
 object LiraPrivateCallApi {
@@ -33,7 +36,9 @@ object LiraPrivateCallApi {
         if (fcmToken.isBlank() || fcmToken.length > 4096) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("El token del dispositivo no es válido.")
+                    IllegalArgumentException(
+                        "El token del dispositivo no es válido."
+                    )
                 )
             )
             return
@@ -57,7 +62,9 @@ object LiraPrivateCallApi {
         if (fcmToken.isBlank()) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("Falta el token del dispositivo.")
+                    IllegalArgumentException(
+                        "Falta el token del dispositivo."
+                    )
                 )
             )
             return
@@ -82,7 +89,9 @@ object LiraPrivateCallApi {
         if (!isValidConversationId(conversationId)) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("La conversación no es válida.")
+                    IllegalArgumentException(
+                        "La conversación no es válida."
+                    )
                 )
             )
             return
@@ -91,7 +100,9 @@ object LiraPrivateCallApi {
         if (callType !in listOf("audio", "video")) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("El tipo de llamada no es válido.")
+                    IllegalArgumentException(
+                        "El tipo de llamada no es válido."
+                    )
                 )
             )
             return
@@ -107,9 +118,29 @@ object LiraPrivateCallApi {
             path = "/api/private-calls",
             body = body
         ) { result ->
-            callback(result.mapCatching { json ->
-                parseSession(json.getJSONObject("result"))
-            })
+            callback(
+                result.mapCatching { json ->
+                    val session = parseSession(
+                        json.getJSONObject("result")
+                    )
+
+                    val notification = json.optJSONObject(
+                        "notification"
+                    )
+
+                    session.copy(
+                        notificationStatus = notification
+                            ?.optString("status")
+                            ?.takeIf { it.isNotBlank() },
+
+                        notificationSent = notification
+                            ?.optBoolean("sent"),
+
+                        registeredDevices = notification
+                            ?.optInt("registeredDevices")
+                    )
+                }
+            )
         }
     }
 
@@ -120,7 +151,9 @@ object LiraPrivateCallApi {
         if (!isValidCallId(callId)) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("El identificador de llamada no es válido.")
+                    IllegalArgumentException(
+                        "El identificador de llamada no es válido."
+                    )
                 )
             )
             return
@@ -131,9 +164,13 @@ object LiraPrivateCallApi {
             path = "/api/private-calls/$callId/accept",
             body = JSONObject()
         ) { result ->
-            callback(result.mapCatching { json ->
-                parseSession(json.getJSONObject("result"))
-            })
+            callback(
+                result.mapCatching { json ->
+                    parseSession(
+                        json.getJSONObject("result")
+                    )
+                }
+            )
         }
     }
 
@@ -144,7 +181,9 @@ object LiraPrivateCallApi {
         if (!isValidCallId(callId)) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("El identificador de llamada no es válido.")
+                    IllegalArgumentException(
+                        "El identificador de llamada no es válido."
+                    )
                 )
             )
             return
@@ -154,9 +193,13 @@ object LiraPrivateCallApi {
             method = "GET",
             path = "/api/private-calls/$callId"
         ) { result ->
-            callback(result.mapCatching { json ->
-                parseSession(json.getJSONObject("result"))
-            })
+            callback(
+                result.mapCatching { json ->
+                    parseSession(
+                        json.getJSONObject("result")
+                    )
+                }
+            )
         }
     }
 
@@ -168,7 +211,9 @@ object LiraPrivateCallApi {
         if (!isValidCallId(callId)) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("El identificador de llamada no es válido.")
+                    IllegalArgumentException(
+                        "El identificador de llamada no es válido."
+                    )
                 )
             )
             return
@@ -177,7 +222,9 @@ object LiraPrivateCallApi {
         if (action !in listOf("reject", "cancel", "end")) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("La acción de llamada no es válida.")
+                    IllegalArgumentException(
+                        "La acción de llamada no es válida."
+                    )
                 )
             )
             return
@@ -202,7 +249,9 @@ object LiraPrivateCallApi {
         val callType = item.optString("callType", "")
 
         if (callId.isBlank() || status.isBlank()) {
-            throw Exception("La respuesta de llamada está incompleta.")
+            throw Exception(
+                "La respuesta de llamada está incompleta."
+            )
         }
 
         return LiraPrivateCallSession(
@@ -210,19 +259,30 @@ object LiraPrivateCallApi {
             status = status,
             callType = callType,
             serverUrl = item.optString("serverUrl")
-                .takeIf { it.isNotBlank() && it != "null" },
+                .takeIf {
+                    it.isNotBlank() && it != "null"
+                },
             participantToken = item.optString("participantToken")
-                .takeIf { it.isNotBlank() && it != "null" }
+                .takeIf {
+                    it.isNotBlank() && it != "null"
+                }
         )
     }
 
-    private fun isValidConversationId(value: String): Boolean {
-        return Regex("^[a-f0-9]{64}$").matches(value)
+    private fun isValidConversationId(
+        value: String
+    ): Boolean {
+        return Regex("^[a-f0-9]{64}$")
+            .matches(value)
     }
 
-    private fun isValidCallId(value: String): Boolean {
-        return Regex("^[a-f0-9-]{36}$", RegexOption.IGNORE_CASE)
-            .matches(value)
+    private fun isValidCallId(
+        value: String
+    ): Boolean {
+        return Regex(
+            "^[a-f0-9-]{36}$",
+            RegexOption.IGNORE_CASE
+        ).matches(value)
     }
 
     private fun request(
@@ -249,6 +309,7 @@ object LiraPrivateCallApi {
                     mainHandler.post {
                         callback(Result.success(response))
                     }
+
                 } catch (error: Exception) {
                     mainHandler.post {
                         callback(Result.failure(error))
@@ -276,6 +337,7 @@ object LiraPrivateCallApi {
                 "Accept",
                 "application/json"
             )
+
             connection.setRequestProperty(
                 "Authorization",
                 "Bearer $token"
@@ -283,6 +345,7 @@ object LiraPrivateCallApi {
 
             if (body != null) {
                 connection.doOutput = true
+
                 connection.setRequestProperty(
                     "Content-Type",
                     "application/json; charset=utf-8"
@@ -298,6 +361,7 @@ object LiraPrivateCallApi {
             }
 
             val statusCode = connection.responseCode
+
             val stream = if (statusCode in 200..299) {
                 connection.inputStream
             } else {
@@ -306,7 +370,10 @@ object LiraPrivateCallApi {
 
             val responseText = stream?.use {
                 BufferedReader(
-                    InputStreamReader(it, Charsets.UTF_8)
+                    InputStreamReader(
+                        it,
+                        Charsets.UTF_8
+                    )
                 ).use { reader ->
                     reader.readText()
                 }
@@ -341,6 +408,7 @@ object LiraPrivateCallApi {
             }
 
             return response
+
         } finally {
             connection.disconnect()
         }
