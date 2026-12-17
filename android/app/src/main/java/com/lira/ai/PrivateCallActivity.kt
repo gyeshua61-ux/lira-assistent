@@ -3,6 +3,10 @@ package com.lira.ai
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
@@ -10,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +61,10 @@ private data class PrivateCallLaunch(
     val conversationId: String,
     val outgoing: Boolean,
     val rejoin: Boolean,
+    val contactName: String,
+    val contactLiraId: String,
+    val contactPhotoUrl: String,
+    val callAction: String,
     val revision: Int
 )
 
@@ -66,11 +76,23 @@ class PrivateCallActivity : ComponentActivity() {
         const val EXTRA_CONVERSATION_ID = "conversation_id"
         const val EXTRA_OUTGOING = "outgoing"
         const val EXTRA_REJOIN = "rejoin_call"
+        const val EXTRA_CONTACT_NAME = "contact_name"
+        const val EXTRA_CONTACT_LIRA_ID = "contact_lira_id"
+        const val EXTRA_CONTACT_PHOTO_URL = "contact_photo_url"
+        const val EXTRA_CALL_ACTION = "call_action"
+        const val EXTRA_CALLER_NAME = "caller_name"
+        const val EXTRA_CALLER_LIRA_ID = "caller_lira_id"
+        const val EXTRA_CALLER_PHOTO_URL = "caller_photo_url"
+        const val ACTION_ACCEPT = "accept"
+        const val ACTION_REJECT = "reject"
 
         fun createOutgoingIntent(
             context: Context,
             conversationId: String,
-            callType: String
+            callType: String,
+            contactName: String = "",
+            contactPhotoUrl: String = "",
+            contactLiraId: String = ""
         ): Intent {
             return Intent(
                 context,
@@ -78,6 +100,9 @@ class PrivateCallActivity : ComponentActivity() {
             ).apply {
                 putExtra(EXTRA_CONVERSATION_ID, conversationId)
                 putExtra(EXTRA_CALL_TYPE, callType)
+                putExtra(EXTRA_CONTACT_NAME, contactName)
+                putExtra(EXTRA_CONTACT_PHOTO_URL, contactPhotoUrl)
+                putExtra(EXTRA_CONTACT_LIRA_ID, contactLiraId)
                 putExtra(EXTRA_OUTGOING, true)
             }
         }
@@ -85,7 +110,11 @@ class PrivateCallActivity : ComponentActivity() {
         fun createIncomingIntent(
             context: Context,
             callId: String,
-            callType: String
+            callType: String,
+            callerName: String = "",
+            callerLiraId: String = "",
+            callerPhotoUrl: String = "",
+            callAction: String = ""
         ): Intent {
             return Intent(
                 context,
@@ -93,6 +122,10 @@ class PrivateCallActivity : ComponentActivity() {
             ).apply {
                 putExtra(EXTRA_CALL_ID, callId)
                 putExtra(EXTRA_CALL_TYPE, callType)
+                putExtra(EXTRA_CONTACT_NAME, callerName)
+                putExtra(EXTRA_CONTACT_LIRA_ID, callerLiraId)
+                putExtra(EXTRA_CONTACT_PHOTO_URL, callerPhotoUrl)
+                putExtra(EXTRA_CALL_ACTION, callAction)
                 putExtra(EXTRA_OUTGOING, false)
             }
         }
@@ -113,6 +146,13 @@ class PrivateCallActivity : ComponentActivity() {
                 source.getStringExtra(EXTRA_CONVERSATION_ID) ?: "",
             outgoing = source.getBooleanExtra(EXTRA_OUTGOING, false),
             rejoin = source.getBooleanExtra(EXTRA_REJOIN, false),
+            contactName = source.getStringExtra(EXTRA_CONTACT_NAME)
+                ?: source.getStringExtra(EXTRA_CALLER_NAME).orEmpty(),
+            contactLiraId = source.getStringExtra(EXTRA_CONTACT_LIRA_ID)
+                ?: source.getStringExtra(EXTRA_CALLER_LIRA_ID).orEmpty(),
+            contactPhotoUrl = source.getStringExtra(EXTRA_CONTACT_PHOTO_URL)
+                ?: source.getStringExtra(EXTRA_CALLER_PHOTO_URL).orEmpty(),
+            callAction = source.getStringExtra(EXTRA_CALL_ACTION).orEmpty(),
             revision = revision
         )
     }
@@ -133,7 +173,11 @@ class PrivateCallActivity : ComponentActivity() {
                         conversationId = launch.conversationId,
                         callType = launch.callType,
                         outgoing = launch.outgoing,
-                        rejoinRequested = launch.rejoin
+                        rejoinRequested = launch.rejoin,
+                        contactName = launch.contactName,
+                        contactLiraId = launch.contactLiraId,
+                        contactPhotoUrl = launch.contactPhotoUrl,
+                        callAction = launch.callAction
                     )
                 }
             }
@@ -171,7 +215,11 @@ private fun PrivateCallScreen(
     conversationId: String,
     callType: String,
     outgoing: Boolean,
-    rejoinRequested: Boolean
+    rejoinRequested: Boolean,
+    contactName: String,
+    contactLiraId: String,
+    contactPhotoUrl: String,
+    callAction: String
 ) {
     var callId by remember { mutableStateOf(initialCallId) }
     var status by remember {
@@ -350,7 +398,7 @@ private fun PrivateCallScreen(
             participantToken = token,
             callType = callType
         ) { result ->
-            result.fold(
+                        result.fold(
                 onSuccess = {
                     connected = true
                     waitingForAcceptance = false
@@ -682,6 +730,13 @@ private fun PrivateCallScreen(
         }
     }
 
+    LaunchedEffect(callAction, callId) {
+        when (callAction) {
+            PrivateCallActivity.ACTION_ACCEPT -> requestCallPermissions()
+            PrivateCallActivity.ACTION_REJECT -> finishCall("reject")
+        }
+    }
+
     LaunchedEffect(rejoinRequested, initialCallId) {
         if (!rejoinRequested || initialCallId.isBlank()) {
             return@LaunchedEffect
@@ -743,8 +798,7 @@ private fun PrivateCallScreen(
                 finished = true
                 return@LaunchedEffect
             }
-
-            val result = getCallSession(callId)
+                        val result = getCallSession(callId)
 
             result.fold(
                 onSuccess = { session ->
@@ -842,7 +896,28 @@ private fun PrivateCallScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            if (contactName.isNotBlank() || contactLiraId.isNotBlank()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = contactName.ifBlank { "Contacto LIRA" },
+                        color = CallText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (contactLiraId.isNotBlank()) {
+                        Text(
+                            text = "@${contactLiraId.removePrefix("@")}",
+                            color = CallMutedText,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            } else {
+                Spacer(modifier = Modifier.height(20.dp))
+            }
 
             if (callType == "video") {
                 Box(
@@ -872,6 +947,8 @@ private fun PrivateCallScreen(
                             verticalArrangement = Arrangement.Center
                         ) {
                             CallAvatar(
+                                name = contactName,
+                                photoUrl = contactPhotoUrl,
                                 size = 112.dp,
                                 textSize = 48.sp
                             )
@@ -973,6 +1050,8 @@ private fun PrivateCallScreen(
                 Spacer(modifier = Modifier.weight(1f))
 
                 CallAvatar(
+                    name = contactName,
+                    photoUrl = contactPhotoUrl,
                     size = 154.dp,
                     textSize = 68.sp
                 )
@@ -980,7 +1059,7 @@ private fun PrivateCallScreen(
                 Spacer(modifier = Modifier.height(27.dp))
 
                 Text(
-                    text = "Llamada privada",
+                    text = contactName.ifBlank { "Llamada privada" },
                     color = CallText,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.SemiBold
@@ -1116,9 +1195,43 @@ private fun PrivateCallScreen(
 }
 @Composable
 private fun CallAvatar(
-    size: androidx.compose.ui.unit.Dp,
+    name: String,
+    photoUrl: String,
+        size: androidx.compose.ui.unit.Dp,
     textSize: androidx.compose.ui.unit.TextUnit
 ) {
+    var avatarBitmap by remember(photoUrl) {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+
+    LaunchedEffect(photoUrl) {
+        avatarBitmap = if (photoUrl.startsWith("https://")) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val connection = URL(photoUrl).openConnection().apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                    }
+                    connection.getInputStream().use { stream ->
+                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } else {
+            null
+        }
+    }
+
+    val initials = name.trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+        .take(2)
+        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+        .joinToString("")
+        .ifBlank { "L" }
+
     Surface(
         modifier = Modifier.size(size),
         shape = CircleShape,
@@ -1132,12 +1245,20 @@ private fun CallAvatar(
                 .background(Color(0xFF343945)),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "L",
-                color = Color.White,
-                fontSize = textSize,
-                fontWeight = FontWeight.Bold
-            )
+            if (avatarBitmap != null) {
+                Image(
+                    bitmap = avatarBitmap!!,
+                    contentDescription = "Foto de $name",
+                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                )
+            } else {
+                Text(
+                    text = initials,
+                    color = Color.White,
+                    fontSize = textSize,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
