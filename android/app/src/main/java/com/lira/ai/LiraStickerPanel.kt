@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.content.Context
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,7 +81,8 @@ fun LiraStickerPanel(
     stickers: List<LiraStickerPanelItem> = emptyList(),
     onClose: () -> Unit,
     onCreateSticker: () -> Unit,
-    onStickerSelected: (LiraStickerPanelItem) -> Unit = {}
+    onStickerSelected: (LiraStickerPanelItem) -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current.applicationContext
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
@@ -156,8 +157,8 @@ fun LiraStickerPanel(
                     .mapIndexed { index, draft ->
                         LiraStickerPanelItem(
                             id = draft.id,
-                            title = "Vídeo",
-                            symbol = "▶",
+                            title = "Sticker",
+                            symbol = "✦",
                             isFavorite = draft.id in storedFavorites,
                             isRecent = index < RECENT_STICKER_LIMIT,
                             hasAudio = false,
@@ -219,69 +220,53 @@ fun LiraStickerPanel(
     }
 
     Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = StickerPanelBlack
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 370.dp, max = 520.dp),
+        color = StickerPanelBlack,
+        shape = RoundedCornerShape(
+            topStart = 24.dp,
+            topEnd = 24.dp
+        )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 17.dp)
+                .padding(horizontal = 16.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 15.dp, bottom = 13.dp),
+                    .padding(top = 7.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PanelAction(
-                    symbol = "‹",
-                    contentDescription = "Volver",
-                    onClick = onClose,
-                    symbolSize = 34
-                )
-
                 Text(
                     text = "Stickers",
                     color = StickerPanelWhite,
-                    fontSize = 21.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 8.dp)
+                    modifier = Modifier.weight(1f)
                 )
 
                 PanelAction(
                     symbol = "⌕",
                     contentDescription = "Buscar stickers",
                     onClick = { searchVisible = !searchVisible },
-                    symbolSize = 28
+                    symbolSize = 27
                 )
+
                 PanelAction(
                     symbol = "↻",
                     contentDescription = "Actualizar colección",
                     onClick = { loadStickerCollection() },
-                    symbolSize = 23
+                    symbolSize = 22
                 )
+
                 PanelAction(
-                    symbol = "◷",
-                    contentDescription = "Stickers recientes",
-                    onClick = { selectedTab = LiraStickerTab.RECENT },
-                    symbolSize = 23,
-                    selected = selectedTab == LiraStickerTab.RECENT
-                )
-                PanelAction(
-                    symbol = "♡",
-                    contentDescription = "Stickers favoritos",
-                    onClick = { selectedTab = LiraStickerTab.FAVORITES },
-                    symbolSize = 25,
-                    selected = selectedTab == LiraStickerTab.FAVORITES
-                )
-                PanelAction(
-                    symbol = "+",
-                    contentDescription = "Crear sticker",
-                    onClick = onCreateSticker,
-                    symbolSize = 27,
-                    accent = true
+                    symbol = "×",
+                    contentDescription = "Cerrar panel",
+                    onClick = onClose,
+                    symbolSize = 25
                 )
             }
 
@@ -291,7 +276,7 @@ fun LiraStickerPanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(StickerPanelSurface)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("⌕", color = StickerPanelGray, fontSize = 20.sp)
@@ -323,18 +308,20 @@ fun LiraStickerPanel(
                             "×",
                             color = StickerPanelGray,
                             fontSize = 20.sp,
-                            modifier = Modifier.clickable { searchText = "" }
+                            modifier = Modifier.clickable {
+                                searchText = ""
+                            }
                         )
                     }
                 }
-                Spacer(Modifier.height(13.dp))
+                Spacer(Modifier.height(9.dp))
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 13.dp),
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LiraStickerTab.values().forEach { tab ->
@@ -351,17 +338,17 @@ fun LiraStickerPanel(
                             } else {
                                 StickerPanelMuted
                             },
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (selectedTab == tab) {
                                 FontWeight.SemiBold
                             } else {
                                 FontWeight.Normal
                             }
                         )
-                        Spacer(Modifier.height(7.dp))
+                        Spacer(Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
-                                .width(if (selectedTab == tab) 24.dp else 8.dp)
+                                .width(if (selectedTab == tab) 23.dp else 7.dp)
                                 .height(2.dp)
                                 .clip(CircleShape)
                                 .background(
@@ -389,8 +376,6 @@ fun LiraStickerPanel(
                     modifier = Modifier.weight(1f)
                 )
             } else if (visibleStickers.isEmpty()) {
-
-
                 EmptyStickerCollection(
                     selectedTab = selectedTab,
                     searchText = searchText,
@@ -402,9 +387,12 @@ fun LiraStickerPanel(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 7.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalArrangement = Arrangement.spacedBy(17.dp)
+                    contentPadding = PaddingValues(
+                        top = 5.dp,
+                        bottom = 10.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(
                         items = visibleStickers,
@@ -433,50 +421,52 @@ fun LiraStickerPanel(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 9.dp, bottom = 15.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .padding(top = 7.dp, bottom = 10.dp)
+                    .clip(RoundedCornerShape(15.dp))
                     .clickable(onClick = onCreateSticker),
                 color = StickerPanelSurface,
-                shape = RoundedCornerShape(18.dp)
+                shape = RoundedCornerShape(15.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(
+                        horizontal = 13.dp,
+                        vertical = 10.dp
+                    ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(35.dp)
                             .clip(CircleShape)
                             .background(StickerPanelBlue),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("+", color = Color.White, fontSize = 25.sp)
+                        Text("+", color = Color.White, fontSize = 24.sp)
                     }
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 12.dp)
+                            .padding(start = 11.dp)
                     ) {
                         Text(
-                            "Crear o importar stickers",
+                            "Crear sticker",
                             color = StickerPanelWhite,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            "Abre el creador de stickers de LIRA",
+                            "Crear desde un video de tu galería",
                             color = StickerPanelGray,
-                            fontSize = 11.sp
+                            fontSize = 10.sp
                         )
                     }
-                    Text("›", color = StickerPanelGray, fontSize = 26.sp)
+                    Text("›", color = StickerPanelGray, fontSize = 23.sp)
                 }
             }
         }
     }
 }
-
 @Composable
 private fun PanelAction(
     symbol: String,
@@ -494,7 +484,7 @@ private fun PanelAction(
     Box(
         modifier = Modifier
             .padding(start = 2.dp)
-            .size(34.dp)
+            .size(33.dp)
             .clip(CircleShape)
             .background(if (accent) StickerPanelBlue else Color.Transparent)
             .clickable(onClick = onClick),
@@ -551,19 +541,19 @@ private fun EmptyStickerCollection(
     ) {
         Box(
             modifier = Modifier
-                .size(98.dp)
-                .clip(RoundedCornerShape(26.dp, 38.dp, 30.dp, 24.dp))
+                .size(82.dp)
+                .clip(RoundedCornerShape(23.dp))
                 .background(StickerPanelSurface)
                 .border(
                     width = 1.dp,
-                    color = StickerPanelGray.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(26.dp, 38.dp, 30.dp, 24.dp)
+                    color = StickerPanelGray.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(23.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text("✦", color = StickerPanelWhite, fontSize = 43.sp)
+            Text("✦", color = StickerPanelWhite, fontSize = 37.sp)
         }
-        Spacer(Modifier.height(19.dp))
+        Spacer(Modifier.height(15.dp))
         val title = when {
             errorMessage != null -> "No se pudo cargar la colección"
             searchText.isNotBlank() -> "No se encontraron stickers"
@@ -574,7 +564,7 @@ private fun EmptyStickerCollection(
         Text(
             title,
             color = StickerPanelWhite,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center
         )
@@ -586,9 +576,9 @@ private fun EmptyStickerCollection(
                 "Toca el corazón de un sticker para guardarlo en Favoritos."
             }
             selectedTab == LiraStickerTab.RECENT -> {
-                "Los stickers que guardes aparecerán aquí automáticamente."
+                "Los stickers que envíes aparecerán aquí automáticamente."
             }
-            else -> "Los vídeos que guardes aparecerán aquí automáticamente."
+            else -> "Los stickers que guardes aparecerán aquí automáticamente."
         }
         Text(
             description,
@@ -626,27 +616,27 @@ private fun StickerGridItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(76.dp)
-                .clip(RoundedCornerShape(17.dp, 27.dp, 22.dp, 13.dp))
+                .height(68.dp)
+                .clip(RoundedCornerShape(15.dp))
                 .background(StickerPanelSurface)
                 .border(
-                    width = 1.2.dp,
-                    color = StickerPanelWhite.copy(alpha = 0.9f),
-                    shape = RoundedCornerShape(17.dp, 27.dp, 22.dp, 13.dp)
+                    width = 1.dp,
+                    color = StickerPanelWhite.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(15.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = sticker.symbol,
-                fontSize = 39.sp,
+                fontSize = 34.sp,
                 color = StickerPanelWhite
             )
 
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(23.dp)
+                    .padding(4.dp)
+                    .size(22.dp)
                     .clip(CircleShape)
                     .background(Color(0xCC08090B))
                     .clickable(onClick = onFavoriteToggle),
@@ -659,7 +649,7 @@ private fun StickerGridItem(
                     } else {
                         StickerPanelWhite
                     },
-                    fontSize = 15.sp
+                    fontSize = 14.sp
                 )
             }
 
