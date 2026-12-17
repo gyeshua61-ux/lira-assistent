@@ -9,7 +9,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun LiraPrivateMessageContent(
     message: LiraPrivateMessage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isStickerPlaying: Boolean = false
 ) {
     when (message.messageType.lowercase()) {
 
@@ -33,6 +34,7 @@ fun LiraPrivateMessageContent(
             if (!message.mediaUrl.isNullOrBlank()) {
                 LiraPrivateStickerMessage(
                     mediaUrl = message.mediaUrl.orEmpty(),
+                    isPlaying = isStickerPlaying,
                     modifier = modifier
                 )
             } else {
