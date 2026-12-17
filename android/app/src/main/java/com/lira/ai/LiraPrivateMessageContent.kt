@@ -12,6 +12,7 @@ fun LiraPrivateMessageContent(
     modifier: Modifier = Modifier
 ) {
     when (message.messageType.lowercase()) {
+
         "voice" -> {
             if (!message.mediaUrl.isNullOrBlank()) {
                 LiraVoiceNotePlayer(
@@ -28,7 +29,23 @@ fun LiraPrivateMessageContent(
             }
         }
 
-        "image", "video", "sticker" -> {
+        "sticker" -> {
+            if (!message.mediaUrl.isNullOrBlank()) {
+                LiraPrivateStickerMessage(
+                    mediaUrl = message.mediaUrl.orEmpty(),
+                    modifier = modifier
+                )
+            } else {
+                Text(
+                    text = "Sticker no disponible.",
+                    color = Color(0xFFB8BDC5),
+                    fontSize = 12.sp,
+                    modifier = modifier
+                )
+            }
+        }
+
+        "image", "video" -> {
             if (!message.mediaUrl.isNullOrBlank()) {
                 LiraPrivateMediaMessage(
                     mediaUrl = message.mediaUrl.orEmpty(),
@@ -37,16 +54,7 @@ fun LiraPrivateMessageContent(
                 )
             } else {
                 Text(
-                    text = if (
-                        message.messageType.equals(
-                            "sticker",
-                            ignoreCase = true
-                        )
-                    ) {
-                        "Sticker no disponible."
-                    } else {
-                        "Archivo multimedia no disponible."
-                    },
+                    text = "Archivo multimedia no disponible.",
                     color = Color(0xFFB8BDC5),
                     fontSize = 12.sp,
                     modifier = modifier
