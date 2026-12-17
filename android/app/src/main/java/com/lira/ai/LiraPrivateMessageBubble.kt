@@ -1,6 +1,9 @@
 package com.lira.ai
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,25 +11,63 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiraPrivateMessageBubble(
     message: LiraPrivateMessage,
     mine: Boolean,
-    sentBubble: androidx.compose.ui.graphics.Color,
-    receivedBubble: androidx.compose.ui.graphics.Color,
+    sentBubble: Color,
+    receivedBubble: Color,
     modifier: Modifier = Modifier
 ) {
     val isSticker = message.messageType.equals(
         "sticker",
         ignoreCase = true
     )
+
+    val context = LocalContext.current.applicationContext
+    val currentUserId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    val mediaUrl = message.mediaUrl.orEmpty()
+
+    var saveMenuExpanded by remember(message.messageId) {
+        mutableStateOf(false)
+    }
+
+    var isStickerSaved by remember(
+        message.messageId,
+        currentUserId,
+        mediaUrl
+    ) {
+        mutableStateOf(
+            !mine &&
+                mediaUrl.isNotBlank() &&
+                LiraSavedStickerStore.contains(
+                    context = context,
+                    userId = currentUserId,
+                    mediaUrl = mediaUrl
+                )
+        )
+    }
+
+    var saveError by remember(message.messageId) {
+        mutableStateOf<String?>(null)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -37,10 +78,87 @@ fun LiraPrivateMessageBubble(
         }
     ) {
         if (isSticker) {
-            LiraPrivateMessageContent(
-                message = message,
-                modifier = Modifier.widthIn(max = 116.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 116.dp)
+                    .combinedClickable(
+                        enabled = !mine &&
+                            mediaUrl.isNotBlank() &&
+                            currentUserId.isNotBlank(),
+                        onClick = {
+                            saveMenuExpanded = true
+                        },
+                        onLongClick = {
+                            saveMenuExpanded = true
+                        }
+                    )
+            ) {
+                LiraPrivateMessageContent(
+                    message = message,
+                    modifier = Modifier.widthIn(max = 116.dp)
+                )
+
+                if (!mine && mediaUrl.isNotBlank()) {
+                    DropdownMenu(
+                        expanded = saveMenuExpanded,
+                        onDismissRequest = {
+                            saveMenuExpanded = false
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = Color(0xFF24272D)
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isStickerSaved) {
+                                        "Guardado"
+                                    } else {
+                                        "Guardar sticker"
+                                    },
+                                    color = Color(0xFFF0F1F3),
+                                    fontSize = 13.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Text(
+                                    text = if (isStickerSaved) "✓" else "☆",
+                                    color = Color(0xFFF0F1F3),
+                                    fontSize = 18.sp
+                                )
+                            },
+                            enabled = !isStickerSaved,
+                            onClick = {
+                                val saved = LiraSavedStickerStore.save(
+                                    context = context,
+                                    userId = currentUserId,
+                                    mediaUrl = mediaUrl,
+                                    contentType = message.contentType
+                                        ?: "video/mp4"
+                                )
+
+                                if (saved) {
+                                    isStickerSaved = true
+                                    saveError = null
+                                    saveMenuExpanded = false
+                                } else {
+                                    saveError =
+                                        "No se pudo guardar este sticker."
+                                    saveMenuExpanded = false
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (!mine && !saveError.isNullOrBlank()) {
+                Text(
+                    text = saveError.orEmpty(),
+                    color = Color(0xFFFF7777),
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
         } else {
             Column(
                 modifier = Modifier
@@ -69,7 +187,7 @@ fun LiraPrivateMessageBubble(
 
         Text(
             text = formatPrivateMessageTime(message.createdAt),
-            color = androidx.compose.ui.graphics.Color(0xFF777D87),
+            color = Color(0xFF777D87),
             fontSize = 9.sp
         )
     }
