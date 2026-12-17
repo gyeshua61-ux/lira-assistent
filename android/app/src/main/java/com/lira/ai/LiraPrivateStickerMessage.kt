@@ -2,9 +2,9 @@ package com.lira.ai
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,7 +26,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
-private val LiraStickerMessageSize = 116.dp
+private val LiraStickerMessageSize = 110.dp
 
 @Composable
 fun LiraPrivateStickerMessage(
@@ -78,7 +78,6 @@ fun LiraPrivateStickerMessage(
 
     Box(
         modifier = modifier
-            .widthIn(max = LiraStickerMessageSize)
             .size(LiraStickerMessageSize),
         contentAlignment = Alignment.Center
     ) {
@@ -88,18 +87,20 @@ fun LiraPrivateStickerMessage(
                 color = Color(0xFFB8BDC5),
                 fontSize = 10.sp,
                 lineHeight = 14.sp,
-                modifier = Modifier.padding(5.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(5.dp)
             )
         } else {
             AndroidView(
-                modifier = Modifier.size(LiraStickerMessageSize),
+                modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
                     PlayerView(viewContext).apply {
                         player = stickerPlayer
                         useController = false
 
                         setResizeMode(
-                            AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         )
 
                         setShutterBackgroundColor(
@@ -121,7 +122,7 @@ fun LiraPrivateStickerMessage(
                     view.useController = false
 
                     view.setResizeMode(
-                        AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     )
                 }
             )
