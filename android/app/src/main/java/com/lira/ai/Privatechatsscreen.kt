@@ -397,7 +397,8 @@ fun PrivateChatsScreen(
                             onClick = {
                                 selectedFilter = "Todos"
                                 showFilterMenu = false
-                                                        )
+                            }
+                                                    )
                                                                     }
                                     }
             }
@@ -485,7 +486,7 @@ fun PrivateChatsScreen(
                                     errorMessage = ""
                                     showChatOptions = false
                                     showThemePicker = false
-                                                                                                         },
+                                                                     },
                                 onToggleFavorite = {
                                     updateConversationPreference(
                                         conversation,
@@ -797,13 +798,13 @@ fun PrivateChatsScreen(
                         textStyle = TextStyle(
                             color = ChatWhite,
                             fontSize = 14.sp
-                                                    ),
+                        ),
                         decorationBox = { inner ->
                             Box {
                                 if (messageText.isEmpty()) {
-                                    Text(
-                                                                                                                        "Escribe un mensaje...",
-                                                                                 color = ChatMuted,
+                                                                     Text(
+                                                                                                                       "Escribe un mensaje...",
+                                                                                color = ChatMuted,
                                         fontSize = 13.sp
                                     )
                                                                     }
@@ -972,7 +973,8 @@ fun PrivateChatsScreen(
                         val cleanId = recipientLiraId
                             .trim()
                             .removePrefix("@")
-                                                    if (cleanId.isBlank()) {
+
+                        if (cleanId.isBlank()) {
                             errorMessage = "Escribe un identificador LIRA."
                         } else {
                             isCreatingConversation = true
@@ -1197,10 +1199,10 @@ fun PrivateChatsScreen(
                                         if (
                                             selectedConversation
                                                 ?.conversationId == conversationId
-                                                                                    ) {
+                                        ) {
                                             messages = messages + sentMessage
                                             messageRefreshCounter++
-                                        }
+                                                                                    }
                                                                                 showStickerPanel = false
                                     },
                                     onFailure = { error ->
@@ -1477,6 +1479,7 @@ private fun ChatGroupIcon() {
         )
     }
 }
+
 @Composable
 private fun ChatStickerIcon(modifier: Modifier = Modifier) {
     Canvas(modifier.size(25.dp)) {
@@ -1599,12 +1602,7 @@ private fun ChatMicrophoneIcon(modifier: Modifier = Modifier) {
         drawRoundRect(
             ChatWhite,
             Offset(size.width * 0.38f, size.height * 0.08f),
-            Size(size.width * 0.24f, size.height * 0.48f),
-            CornerRadius(size.width * 0.12f),
-            style = Stroke(stroke)
-                        ChatWhite,
-            Offset(size.width * 0.38f, size.height * 0.08f),
-            Size(size.width * 0.24f, size.height * 0.48f),
+                        Size(size.width * 0.24f, size.height * 0.48f),
             CornerRadius(size.width * 0.12f),
             style = Stroke(stroke)
         )
