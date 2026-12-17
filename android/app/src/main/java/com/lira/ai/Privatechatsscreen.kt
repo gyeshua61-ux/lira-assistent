@@ -1,5 +1,6 @@
 package com.lira.ai
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,7 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -40,6 +46,7 @@ private data class ChatTheme(
     val receivedBubble: Color
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivateChatsScreen(
     onBack: () -> Unit = {},
@@ -108,6 +115,7 @@ fun PrivateChatsScreen(
     var showThemePicker by remember { mutableStateOf(false) }
     var showVoiceNoteComposer by remember { mutableStateOf(false) }
     var showStickerPanel by remember { mutableStateOf(false) }
+    var activeStickerMessageId by remember { mutableStateOf<String?>(null) }
     var showStickerCreator by remember { mutableStateOf(false) }
 
     var isLoadingConversations by remember { mutableStateOf(false) }
@@ -350,6 +358,7 @@ fun PrivateChatsScreen(
         selectedConversation?.conversationId,
         messageRefreshCounter
     ) {
+        activeStickerMessageId = null
         val conversationId = selectedConversation?.conversationId
 
         if (conversationId == null) {
@@ -389,57 +398,10 @@ fun PrivateChatsScreen(
 
         matchesSearch && matchesFilter
     }
-
-    if (showStickerCreator) {
+        if (showStickerCreator) {
         LiraStickerScreen(
             onBack = {
                 showStickerCreator = false
-            }
-        )
-    } else if (
-        showStickerPanel &&
-        selectedConversation != null
-    ) {
-        LiraStickerPanel(
-            onClose = {
-                showStickerPanel = false
-            },
-            onCreateSticker = {
-                showStickerPanel = false
-                showStickerCreator = true
-            },
-            onStickerSelected = { sticker ->
-                val conversation = selectedConversation
-
-                if (conversation != null) {
-                    showStickerPanel = false
-                    isSendingMessage = true
-
-                    LiraStickerChatSender.sendSticker(
-                        context = context,
-                        conversationId = conversation.conversationId,
-                        stickerId = sticker.id
-                    ) { result ->
-                        isSendingMessage = false
-
-                        result.fold(
-                            onSuccess = { sent ->
-                                if (
-                                    selectedConversation?.conversationId ==
-                                    conversation.conversationId
-                                ) {
-                                    messages = messages + sent
-                                }
-
-                                refreshCounter++
-                            },
-                            onFailure = {
-                                errorMessage = it.localizedMessage
-                                    ?: "No se pudo enviar el sticker."
-                            }
-                        )
-                    }
-                }
             }
         )
     } else if (selectedConversation == null) {
@@ -499,6 +461,12 @@ fun PrivateChatsScreen(
             messages = messages,
             currentUid = currentUid,
             theme = activeTheme,
+            activeStickerMessageId = activeStickerMessageId,
+            onStickerTap = { message ->
+                activeStickerMessageId =
+                    if (activeStickerMessageId == message.messageId) null
+                    else message.messageId
+            },
             messageText = messageText,
             isLoading = isLoadingMessages,
             isSending = isSendingMessage,
@@ -509,6 +477,7 @@ fun PrivateChatsScreen(
             isSendingVoiceNote = isSendingVoiceNote,
             onBack = {
                 selectedConversation = null
+                activeStickerMessageId = null
                 messageText = ""
                 replyMessage = null
                 editingMessage = null
@@ -550,9 +519,6 @@ fun PrivateChatsScreen(
                         contact.participantLiraId
                     )
                 )
-            },
-            onRefresh = {
-                messageRefreshCounter++
             },
             onOptions = {
                 showChatOptions = true
@@ -616,6 +582,58 @@ fun PrivateChatsScreen(
                 refreshCounter++
             }
         )
+    }
+
+    if (
+        showStickerPanel &&
+        selectedConversation != null &&
+        !showStickerCreator
+    ) {
+        ModalBottomSheet(
+            onDismissRequest = { showStickerPanel = false },
+            sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = false
+            ),
+            containerColor = ChatGraphite,
+            contentColor = ChatWhite,
+            tonalElevation = 0.dp
+        ) {
+            LiraStickerPanel(
+                stickers = emptyList(),
+                modifier = Modifier.fillMaxWidth(),
+                onClose = { showStickerPanel = false },
+                onCreateSticker = {
+                    showStickerPanel = false
+                    showStickerCreator = true
+                },
+                onStickerSelected = { sticker ->
+                    val conversation = selectedConversation
+                    if (conversation != null && !isSendingMessage) {
+                        showStickerPanel = false
+                        isSendingMessage = true
+                        LiraStickerChatSender.sendSticker(
+                            context = context,
+                            conversationId = conversation.conversationId,
+                            stickerId = sticker.id
+                        ) { result ->
+                            isSendingMessage = false
+                            result.fold(
+                                onSuccess = { sent ->
+                                    if (selectedConversation?.conversationId ==
+                                        conversation.conversationId
+                                    ) messages = messages + sent
+                                    refreshCounter++
+                                },
+                                onFailure = {
+                                    errorMessage = it.localizedMessage
+                                        ?: "No se pudo enviar el sticker."
+                                }
+                            )
+                        }
+                    }
+                }
+            )
+        }
     }
 
     if (showNewConversation) {
@@ -779,7 +797,7 @@ fun PrivateChatsScreen(
                                     )
 
                         Row(
-                            modifier = Modifier
+                                                        modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
@@ -1179,702 +1197,43 @@ private fun ConversationListScreen(
                                 Text(
                                     if (selectedFilter == filter) {
                                         "✓  $filter"
-                                    } else {
-                                        filter
-                                    },
-                                    color = ChatWhite
-                                )
-                            },
-                            onClick = {
-                                onFilterSelected(filter)
-                                onFilterMenuChange(false)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (errorMessage.isNotBlank()) {
-            Text(
-                errorMessage,
-                color = ChatError,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(
-                    horizontal = 17.dp,
-                    vertical = 8.dp
-                )
-            )
-        }
-
-        when {
-            isLoading && conversations.isEmpty() -> {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        color = ChatWhite
-                    )
-                }
-            }
-
-            conversations.isEmpty() -> {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "No hay conversaciones en esta sección.",
-                        color = ChatSilver,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            else -> {
-                LazyColumn(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(
-                        horizontal = 14.dp,
-                        vertical = 8.dp
-                    )
-                ) {
-                    items(
-                        conversations,
-                        key = { it.conversationId }
-                    ) { conversation ->
-                        ConversationRow(
-                            conversation = conversation,
-                            onClick = {
-                                onConversationSelected(conversation)
-                            },
-                            onFavorite = {
-                                onFavorite(conversation)
-                            },
-                            onArchive = {
-                                onArchive(conversation)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-@Composable
-private fun ConversationRow(
-    conversation: LiraPrivateConversation,
-    onClick: () -> Unit,
-    onFavorite: () -> Unit,
-    onArchive: () -> Unit
+                                        @Composable
+private fun ChatStickerIcon(
+    modifier: Modifier = Modifier,
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp
 ) {
-    var menuExpanded by remember(conversation.conversationId) {
-        mutableStateOf(false)
-    }
+    Canvas(modifier.size(iconSize)) {
+        val stroke = 1.8.dp.toPx()
 
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(
-                    horizontal = 5.dp,
-                    vertical = 12.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ContactAvatar(
-                initial = conversation.participantName
-                    .firstOrNull()
-                    ?.uppercase() ?: "U"
-            )
+        drawRoundRect(
+            ChatSilver,
+            Offset(size.width * 0.12f, size.height * 0.12f),
+            Size(size.width * 0.76f, size.height * 0.76f),
+            CornerRadius(6.dp.toPx()),
+            style = Stroke(stroke)
+        )
 
-            Spacer(Modifier.width(12.dp))
+        drawCircle(
+            ChatSilver,
+            size.minDimension * 0.035f,
+            Offset(size.width * 0.39f, size.height * 0.42f)
+        )
 
-            Column(
-                Modifier.weight(1f)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        conversation.participantName,
-                        color = ChatWhite,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1
-                    )
+        drawCircle(
+            ChatSilver,
+            size.minDimension * 0.035f,
+            Offset(size.width * 0.62f, size.height * 0.42f)
+        )
 
-                    Text(
-                        formatChatTime(conversation.lastMessageAt),
-                        color = ChatMuted,
-                        fontSize = 10.sp
-                    )
-                }
-
-                Spacer(Modifier.height(5.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        conversation.lastMessage.ifBlank {
-                            "@${conversation.participantLiraId}"
-                        },
-                        color = ChatSilver,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    if (conversation.isUnread) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(ChatSilver)
-                        )
-                    }
-
-                    if (conversation.isFavorite) {
-                        Text(
-                            " ★",
-                            color = ChatSilver,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-
-            Box {
-                Text(
-                    "⋮",
-                    color = ChatSilver,
-                    fontSize = 22.sp,
-                    modifier = Modifier
-                        .clickable {
-                            menuExpanded = true
-                        }
-                        .padding(
-                            horizontal = 9.dp,
-                            vertical = 5.dp
-                        )
-                )
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = {
-                        menuExpanded = false
-                    },
-                    containerColor = ChatGraphite
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (conversation.isFavorite) {
-                                    "Quitar de favoritos"
-                                } else {
-                                    "Añadir a favoritos"
-                                },
-                                color = ChatWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onFavorite()
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (conversation.isArchived) {
-                                    "Desarchivar"
-                                } else {
-                                    "Archivar"
-                                },
-                                color = ChatWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onArchive()
-                        }
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(
-            color = ChatCharcoal.copy(alpha = 0.45f),
-            thickness = 0.6.dp
+        drawArc(
+            ChatSilver,
+            15f,
+            150f,
+            false,
+            Offset(size.width * 0.34f, size.height * 0.42f),
+            Size(size.width * 0.34f, size.height * 0.30f),
+            style = Stroke(stroke)
         )
     }
 }
-
-@Composable
-private fun PrivateChatConversationScreen(
-    contact: LiraPrivateConversation,
-    messages: List<LiraPrivateMessage>,
-    currentUid: String,
-    theme: ChatTheme,
-    messageText: String,
-    isLoading: Boolean,
-    isSending: Boolean,
-    errorMessage: String,
-    replyMessage: LiraPrivateMessage?,
-    editingMessage: LiraPrivateMessage?,
-    showVoiceNoteComposer: Boolean,
-    isSendingVoiceNote: Boolean,
-    onBack: () -> Unit,
-    onOpenProfile: () -> Unit,
-    onVideoCall: () -> Unit,
-    onAudioCall: () -> Unit,
-    onRefresh: () -> Unit,
-    onOptions: () -> Unit,
-    onMessageChange: (String) -> Unit,
-    onSend: () -> Unit,
-    onOpenStickers: () -> Unit,
-    onStartVoiceNote: () -> Unit,
-    onReply: (LiraPrivateMessage) -> Unit,
-    onCopy: (LiraPrivateMessage) -> Unit,
-    onEdit: (LiraPrivateMessage) -> Unit,
-    onDelete: (LiraPrivateMessage) -> Unit,
-    onClearComposer: () -> Unit,
-    onVoiceNoteCancel: () -> Unit,
-    onVoiceNoteSending: (Boolean) -> Unit,
-    onVoiceNoteSent: (LiraPrivateMessage) -> Unit,
-    onVoiceNoteError: (String) -> Unit,
-    onMediaSent: (LiraPrivateMessage) -> Unit
-) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(theme.background)
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(ChatBlack.copy(alpha = 0.96f))
-                .padding(
-                    horizontal = 11.dp,
-                    vertical = 11.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "‹",
-                color = ChatWhite,
-                fontSize = 30.sp,
-                modifier = Modifier.clickable(onClick = onBack)
-            )
-
-            Spacer(Modifier.width(8.dp))
-
-            ContactAvatar(
-                initial = contact.participantName
-                    .firstOrNull()
-                    ?.uppercase() ?: "U",
-                modifier = Modifier.clickable(onClick = onOpenProfile)
-            )
-
-            Spacer(Modifier.width(10.dp))
-
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clickable(onClick = onOpenProfile)
-            ) {
-                Text(
-                    contact.participantName,
-                    color = ChatWhite,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-
-                Text(
-                    if (contact.participantLiraId.isNotBlank()) {
-                        "@${contact.participantLiraId.removePrefix("@")}"
-                    } else {
-                        "Cuenta LIRA"
-                    },
-                    color = ChatMuted,
-                    fontSize = 11.sp
-                )
-            }
-
-            Text(
-                "▣",
-                color = ChatWhite,
-                fontSize = 21.sp,
-                modifier = Modifier
-                    .clickable(onClick = onVideoCall)
-                    .padding(
-                        horizontal = 8.dp,
-                        vertical = 5.dp
-                    )
-            )
-
-            Text(
-                "☎",
-                color = ChatWhite,
-                fontSize = 21.sp,
-                modifier = Modifier
-                    .clickable(onClick = onAudioCall)
-                    .padding(
-                        horizontal = 8.dp,
-                        vertical = 5.dp
-                    )
-            )
-
-            Text(
-                "↻",
-                color = ChatSilver,
-                fontSize = 20.sp,
-                modifier = Modifier
-                    .clickable(onClick = onRefresh)
-                    .padding(horizontal = 5.dp)
-            )
-
-            Text(
-                "⋮",
-                color = ChatWhite,
-                fontSize = 23.sp,
-                modifier = Modifier
-                    .clickable(onClick = onOptions)
-                    .padding(start = 5.dp)
-            )
-        }
-
-        if (errorMessage.isNotBlank()) {
-            Text(
-                errorMessage,
-                color = ChatError,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(
-                    horizontal = 13.dp,
-                    vertical = 6.dp
-                )
-            )
-        }
-
-        if (isLoading && messages.isEmpty()) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    color = ChatWhite
-                )
-            }
-        } else {
-            LazyColumn(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    horizontal = 13.dp,
-                    vertical = 16.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
-                if (messages.isEmpty()) {
-                    item {
-                        Text(
-                            "Esta conversación acaba de comenzar.",
-                            color = ChatMuted,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 30.dp)
-                        )
-                    }
-                }
-
-                items(
-                    messages,
-                    key = { it.messageId }
-                ) { message ->
-                    LiraPrivateMessageBubble(
-                        message = message,
-                        mine = message.senderUid == currentUid,
-                        sentBubble = theme.sentBubble,
-                        receivedBubble = theme.receivedBubble,
-                        onReply = {
-                            onReply(message)
-                        },
-                        onCopy = {
-                            onCopy(message)
-                        },
-                        onEdit = {
-                            onEdit(message)
-                        },
-                        onDeleteForMe = {
-                            onDelete(message)
-                        },
-                        onDeleteForEveryone = {
-                            onDelete(message)
-                        }
-                    )
-                }
-            }
-        }
-
-        if (showVoiceNoteComposer) {
-            LiraVoiceNoteRecorder(
-                isSending = isSendingVoiceNote,
-                onCancel = {
-                    if (!isSendingVoiceNote) {
-                        onVoiceNoteCancel()
-                    }
-                },
-                onSend = { audioBytes, durationMs ->
-                    onVoiceNoteSending(true)
-
-                    LiraVoiceNotesApi.sendVoiceNote(
-                        conversationId = contact.conversationId,
-                        audioBytes = audioBytes,
-                        durationMs = durationMs
-                    ) { result ->
-                        onVoiceNoteSending(false)
-
-                        result.fold(
-                            onSuccess = {
-                                onVoiceNoteSent(it)
-                            },
-                            onFailure = {
-                                onVoiceNoteError(
-                                    it.localizedMessage
-                                        ?: "No se pudo enviar la nota de voz."
-                                )
-                            }
-                        )
-                    }
-                }
-            )
-        }
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(ChatBlack.copy(alpha = 0.97f))
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(
-                    horizontal = 9.dp,
-                    vertical = 9.dp
-                )
-        ) {
-            if (
-                replyMessage != null ||
-                editingMessage != null
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ChatCharcoal)
-                        .padding(
-                            horizontal = 11.dp,
-                            vertical = 8.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        Modifier.weight(1f)
-                    ) {
-                        Text(
-                            if (editingMessage != null) {
-                                "Editando mensaje"
-                            } else {
-                                "Respondiendo"
-                            },
-                            color = ChatWhite,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-
-                        Text(
-                            (editingMessage ?: replyMessage)
-                                ?.text.orEmpty(),
-                            color = ChatSilver,
-                            fontSize = 11.sp,
-                            maxLines = 1
-                        )
-                    }
-
-                    Text(
-                        "×",
-                        color = ChatWhite,
-                        fontSize = 21.sp,
-                        modifier = Modifier.clickable {
-                            onClearComposer()
-                        }
-                    )
-                }
-
-                Spacer(Modifier.height(7.dp))
-            }
-
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "▧",
-                    color = ChatSilver,
-                    fontSize = 23.sp,
-                    modifier = Modifier
-                        .clickable(onClick = onOpenStickers)
-                        .padding(horizontal = 6.dp)
-                )
-
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(25.dp))
-                        .background(ChatGraphite)
-                        .padding(
-                            horizontal = 13.dp,
-                            vertical = 12.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BasicTextField(
-                        value = messageText,
-                        onValueChange = {
-                            if (it.length <= 4000) {
-                                onMessageChange(it)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        singleLine = false,
-                        maxLines = 4,
-                        textStyle = TextStyle(
-                            color = ChatWhite,
-                            fontSize = 14.sp
-                        ),
-                        decorationBox = { inner ->
-                            Box {
-                                if (messageText.isEmpty()) {
-                                    Text(
-                                        "Escribe un mensaje...",
-                                        color = ChatMuted,
-                                        fontSize = 13.sp
-                                    )
-                                }
-
-                                inner()
-                            }
-                        }
-                    )
-
-                    Spacer(Modifier.width(8.dp))
-
-                    LiraPrivateMediaPreview(
-                        conversationId = contact.conversationId,
-                        enabled = !isSending,
-                        onMessageSent = { sent ->
-                            onMediaSent(sent)
-                        },
-                        onError = onVoiceNoteError
-                    )
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                if (messageText.isBlank()) {
-                    Text(
-                        "●",
-                        color = ChatWhite,
-                        fontSize = 21.sp,
-                        modifier = Modifier
-                            .clickable {
-                                if (
-                                    !showVoiceNoteComposer &&
-                                    !isSendingVoiceNote
-                                ) {
-                                    onStartVoiceNote()
-                                }
-                            }
-                            .padding(horizontal = 7.dp)
-                    )
-                } else {
-                    Box(
-                        Modifier
-                            .size(43.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isSending) {
-                                    ChatCharcoal
-                                } else {
-                                    ChatAccent
-                                }
-                            )
-                            .clickable(
-                                enabled = !isSending,
-                                onClick = onSend
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSending) {
-                            CircularProgressIndicator(
-                                Modifier.size(18.dp),
-                                color = ChatWhite,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text(
-                                "➤",
-                                color = ChatBlack,
-                                fontSize = 20.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContactAvatar(
-    initial: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier
-            .size(46.dp)
-            .clip(CircleShape)
-            .background(ChatCharcoal),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            initial,
-            color = ChatWhite,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-private fun formatChatTime(value: String?): String {
-    if (value.isNullOrBlank()) return ""
-
-    return try {
-        value.substringAfter("T").take(5)
-    } catch (_: Exception) {
-        ""
-    }
-}
+    
