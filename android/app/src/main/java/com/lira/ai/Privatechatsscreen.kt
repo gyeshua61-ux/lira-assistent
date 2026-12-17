@@ -478,7 +478,7 @@ fun PrivateChatsScreen(
                         ) { conversation ->
                             PrivateConversationItem(
                                 conversation = conversation,
-                                onClick = {
+                                                                onClick = {
                                     selectedConversation = conversation
                                     messageText = ""
                                     showVoiceNoteComposer = false
@@ -958,7 +958,7 @@ fun PrivateChatsScreen(
                             color = ChatError,
                             fontSize = 12.sp
                         )
-                    }
+                                            }
                 }
             },
             confirmButton = {
@@ -1149,69 +1149,68 @@ fun PrivateChatsScreen(
     }
 
     if (showStickerPanel && selectedConversation != null) {
-        Dialog(
+        ModalBottomSheet(
             onDismissRequest = {
                 showStickerPanel = false
             },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false
-            )
+            sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = false
+            ),
+            containerColor = ChatGraphite,
+            contentColor = ChatWhite,
+            tonalElevation = 0.dp
         ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = ChatBlack
-            ) {
-                LiraStickerPanel(
-                    stickers = emptyList(),
-                    onClose = {
-                        showStickerPanel = false
-                    },
-                    onCreateSticker = {
-                        showStickerPanel = false
-                        showStickerCreator = true
-                    },
-                    onStickerSelected = { sticker ->
-                        val conversationId =
-                            selectedConversation?.conversationId
+            LiraStickerPanel(
+                modifier = Modifier.fillMaxWidth(),
+                stickers = emptyList(),
+                onClose = {
+                    showStickerPanel = false
+                },
+                onCreateSticker = {
+                    showStickerPanel = false
+                    showStickerCreator = true
+                },
+                onStickerSelected = { sticker ->
+                    val conversationId =
+                        selectedConversation?.conversationId
 
-                        if (!isSendingSticker) {
-                            if (conversationId.isNullOrBlank()) {
-                                errorMessage =
-                                    "No hay una conversación activa."
-                            } else {
-                                isSendingSticker = true
-                                errorMessage = ""
+                    if (!isSendingSticker) {
+                        if (conversationId.isNullOrBlank()) {
+                            errorMessage =
+                                "No hay una conversación activa."
+                        } else {
+                            isSendingSticker = true
+                            errorMessage = ""
 
-                                LiraStickerChatSender.sendSticker(
-                                    context = context,
-                                    conversationId = conversationId,
-                                    stickerId = sticker.id
-                                ) { result ->
-                                    isSendingSticker = false
+                            LiraStickerChatSender.sendSticker(
+                                context = context,
+                                conversationId = conversationId,
+                                stickerId = sticker.id
+                            ) { result ->
+                                isSendingSticker = false
 
-                                    result.fold(
-                                        onSuccess = { sentMessage ->
-                                            if (
-                                                selectedConversation
-                                                    ?.conversationId == conversationId
-                                            ) {
-                                                messages = messages + sentMessage
-                                                messageRefreshCounter++
-                                            }
-                                                                                        showStickerPanel = false
-                                        },
-                                        onFailure = { error ->
-                                            errorMessage =
-                                                error.localizedMessage
-                                                    ?: "No se pudo enviar el sticker."
+                                result.fold(
+                                    onSuccess = { sentMessage ->
+                                        if (
+                                            selectedConversation
+                                                ?.conversationId == conversationId
+                                        ) {
+                                            messages = messages + sentMessage
+                                            messageRefreshCounter++
                                         }
-                                    )
-                                }
+                                        showStickerPanel = false
+                                    },
+                                    onFailure = { error ->
+                                        errorMessage =
+                                            error.localizedMessage
+                                                ?: "No se pudo enviar el sticker."
+                                    }
+                                )
                             }
                         }
                     }
-                )
-            }
+                }
+            )
         }
     }
 
