@@ -19,12 +19,20 @@ data class LiraPost(
     val mediaUrl: String,
     val mediaType: String,
     val contentType: String,
-    val createdAt: String?
+    val createdAt: String?,
+    val likesCount: Int = 0,
+    val repostsCount: Int = 0
 )
 
 data class LiraPostsResult(
     val posts: List<LiraPost>,
     val total: Int
+)
+
+data class LiraPostRelationResult(
+    val active: Boolean,
+    val changed: Boolean,
+    val count: Int
 )
 
 object LiraPostsApi {
@@ -50,6 +58,7 @@ object LiraPostsApi {
         "video/webm"
     )
 
+    // Consultar publicaciones de un perfil.
     fun getProfilePosts(
         liraId: String,
         callback: (Result<LiraPostsResult>) -> Unit
@@ -70,10 +79,166 @@ object LiraPostsApi {
             path = "/api/posts/profile/$cleanId",
             contentType = null,
             bytes = null,
+            parser = ::parsePosts,
             callback = callback
         )
     }
 
+    // Consultar los Me gusta de la cuenta autenticada.
+    fun getLikedPosts(
+        liraId: String,
+        callback: (Result<LiraPostsResult>) -> Unit
+    ) {
+        val cleanId = normalizeLiraId(liraId)
+
+        if (cleanId == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El identificador LIRA no es válido."
+                )
+            ))
+            return
+        }
+
+        authenticatedRequest(
+            method = "GET",
+            path = "/api/posts/profile/$cleanId/likes",
+            contentType = null,
+            bytes = null,
+            parser = ::parsePosts,
+            callback = callback
+        )
+    }
+
+    // Consultar los Reposteos de la cuenta autenticada.
+    fun getRepostedPosts(
+        liraId: String,
+        callback: (Result<LiraPostsResult>) -> Unit
+    ) {
+        val cleanId = normalizeLiraId(liraId)
+
+        if (cleanId == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El identificador LIRA no es válido."
+                )
+            ))
+            return
+        }
+
+        authenticatedRequest(
+            method = "GET",
+            path = "/api/posts/profile/$cleanId/reposts",
+            contentType = null,
+            bytes = null,
+            parser = ::parsePosts,
+            callback = callback
+        )
+    }
+
+    // Dar Me gusta.
+    fun likePost(
+        ownerLiraId: String,
+        postId: String,
+        callback: (Result<LiraPostRelationResult>) -> Unit
+    ) {
+        updateRelation(
+            ownerLiraId = ownerLiraId,
+            postId = postId,
+            relation = "like",
+            method = "POST",
+            callback = callback
+        )
+    }
+
+    // Quitar Me gusta.
+    fun unlikePost(
+        ownerLiraId: String,
+        postId: String,
+        callback: (Result<LiraPostRelationResult>) -> Unit
+    ) {
+        updateRelation(
+            ownerLiraId = ownerLiraId,
+            postId = postId,
+            relation = "like",
+            method = "DELETE",
+            callback = callback
+        )
+    }
+
+    // Repostear una publicación.
+    fun repostPost(
+        ownerLiraId: String,
+        postId: String,
+        callback: (Result<LiraPostRelationResult>) -> Unit
+    ) {
+        updateRelation(
+            ownerLiraId = ownerLiraId,
+            postId = postId,
+            relation = "repost",
+            method = "POST",
+            callback = callback
+        )
+    }
+
+    // Retirar un Reposteo.
+    fun unrepostPost(
+        ownerLiraId: String,
+        postId: String,
+        callback: (Result<LiraPostRelationResult>) -> Unit
+    ) {
+        updateRelation(
+            ownerLiraId = ownerLiraId,
+            postId = postId,
+            relation = "repost",
+            method = "DELETE",
+            callback = callback
+        )
+    }
+
+    private fun updateRelation(
+        ownerLiraId: String,
+        postId: String,
+        relation: String,
+        method: String,
+        callback: (Result<LiraPostRelationResult>) -> Unit
+    ) {
+        val cleanId = normalizeLiraId(ownerLiraId)
+        val cleanPostId = postId.trim()
+
+        if (cleanId == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El identificador del propietario no es válido."
+                )
+            ))
+            return
+        }
+
+        if (
+            cleanPostId.isBlank() ||
+            cleanPostId.length > 150 ||
+            !Regex("^[a-zA-Z0-9_-]+$").matches(cleanPostId)
+        ) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El identificador de la publicación no es válido."
+                )
+            ))
+            return
+        }
+
+        authenticatedRequest(
+            method = method,
+            path = "/api/posts/$cleanId/$cleanPostId/$relation",
+            contentType = null,
+            bytes = null,
+            parser = ::parseRelationResult,
+            callback = callback
+        )
+    }
+
+    // Crear una publicación multimedia.
     fun createPost(
         fileBytes: ByteArray,
         contentType: String,
@@ -135,6 +300,7 @@ object LiraPostsApi {
             path = "/api/posts?caption=$encodedCaption",
             contentType = cleanType,
             bytes = fileBytes,
+            parser = ::parsePost,
             callback = callback
         )
     }
@@ -147,107 +313,6 @@ object LiraPostsApi {
 
         return normalized.takeIf {
             Regex("^[a-z0-9_]{3,20}$").matches(it)
-        }
-    }
-
-    private fun <T> authenticatedRequest(
-        method: String,
-        path: String,
-        contentType: String?,
-        bytes: ByteArray?,
-        callback: (Result<T>) -> Unit
-    ) {
-        FirebaseTokenProvider.getToken { tokenResult ->
-            val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
-                return@getToken
-            }
-
-            executor.execute {
-                try {
-                    val connection = URL(
-                        "$BASE_URL$path"
-                    ).openConnection() as HttpURLConnection
-
-                    val result = try {
-                        connection.requestMethod = method
-                        connection.connectTimeout = 20000
-                        connection.readTimeout = 120000
-
-                        connection.setRequestProperty(
-                            "Accept",
-                            "application/json"
-                        )
-                        connection.setRequestProperty(
-                            "Authorization",
-                            "Bearer $token"
-                        )
-
-                        if (bytes != null && contentType != null) {
-                            connection.doOutput = true
-                            connection.setRequestProperty(
-                                "Content-Type",
-                                contentType
-                            )
-                            connection.setFixedLengthStreamingMode(
-                                bytes.size
-                            )
-
-                            connection.outputStream.use {
-                                it.write(bytes)
-                            }
-                        }
-
-                        val status = connection.responseCode
-                        val stream = if (status in 200..299) {
-                            connection.inputStream
-                        } else {
-                            connection.errorStream
-                        }
-
-                        val responseText = stream?.use {
-                            BufferedReader(
-                                InputStreamReader(it, Charsets.UTF_8)
-                            ).readText()
-                        } ?: ""
-
-                        val response = JSONObject(responseText)
-
-                        if (
-                            status !in 200..299 ||
-                            !response.optBoolean("success", false)
-                        ) {
-                            throw Exception(
-                                response.optString(
-                                    "error",
-                                    "No se pudo completar la operación."
-                                )
-                            )
-                        }
-
-                        val data = response.getJSONObject("result")
-
-                        @Suppress("UNCHECKED_CAST")
-                        when (method) {
-                            "GET" -> parsePosts(data) as T
-                            "POST" -> parsePost(data) as T
-                            else -> throw Exception(
-                                "Operación no reconocida."
-                            )
-                        }
-                    } finally {
-                        connection.disconnect()
-                    }
-
-                    mainHandler.post {
-                        callback(Result.success(result))
-                    }
-                } catch (error: Exception) {
-                    mainHandler.post {
-                        callback(Result.failure(error))
-                    }
-                }
-            }
         }
     }
 
@@ -281,7 +346,120 @@ object LiraPostsApi {
             contentType = data.optString("contentType"),
             createdAt = data.opt("createdAt")
                 ?.takeIf { it != JSONObject.NULL }
-                ?.toString()
+                ?.toString(),
+            likesCount = data.optInt("likesCount", 0),
+            repostsCount = data.optInt("repostsCount", 0)
         )
     }
+
+    private fun parseRelationResult(
+        data: JSONObject
+    ): LiraPostRelationResult {
+        return LiraPostRelationResult(
+            active = data.optBoolean("active", false),
+            changed = data.optBoolean("changed", false),
+            count = data.optInt("count", 0)
+        )
+    }
+
+    private fun <T> authenticatedRequest(
+        method: String,
+        path: String,
+        contentType: String?,
+        bytes: ByteArray?,
+        parser: (JSONObject) -> T,
+        callback: (Result<T>) -> Unit
+    ) {
+        FirebaseTokenProvider.getToken { tokenResult ->
+            val token = tokenResult.getOrElse { error ->
+                callback(Result.failure(error))
+                return@getToken
+            }
+
+            executor.execute {
+                try {
+                    val connection = URL(
+                        "$BASE_URL$path"
+                    ).openConnection() as HttpURLConnection
+
+                    val result = try {
+                        connection.requestMethod = method
+                        connection.connectTimeout = 20000
+                        connection.readTimeout = 120000
+
+                        connection.setRequestProperty(
+                            "Accept",
+                            "application/json"
+                        )
+                        connection.setRequestProperty(
+                            "Authorization",
+                            "Bearer $token"
+                        )
+
+                        if (bytes != null && contentType != null) {
+                            connection.doOutput = true
+
+                            connection.setRequestProperty(
+                                "Content-Type",
+                                contentType
+                            )
+
+                            connection.setFixedLengthStreamingMode(
+                                bytes.size
+                            )
+
+                            connection.outputStream.use {
+                                it.write(bytes)
+                            }
+                        }
+
+                        val status = connection.responseCode
+
+                        val stream = if (status in 200..299) {
+                            connection.inputStream
+                        } else {
+                            connection.errorStream
+                        }
+
+                        val responseText = stream?.use {
+                            BufferedReader(
+                                InputStreamReader(
+                                    it,
+                                    Charsets.UTF_8
+                                )
+                            ).readText()
+                        } ?: ""
+
+                        val response = JSONObject(responseText)
+
+                        if (
+                            status !in 200..299 ||
+                            !response.optBoolean("success", false)
+                        ) {
+                            throw Exception(
+                                response.optString(
+                                    "error",
+                                    "No se pudo completar la operación."
+                                )
+                            )
+                        }
+
+                        val data = response.getJSONObject("result")
+                        parser(data)
+                    } finally {
+                        connection.disconnect()
+                    }
+
+                    mainHandler.post {
+                        callback(Result.success(result))
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        callback(Result.failure(error))
+                    }
+                }
+            }
+        }
+    }
 }
+
