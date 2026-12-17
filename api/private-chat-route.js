@@ -54,18 +54,22 @@ function createCloudinarySignature(parameters, secret) {
     .map(key => `${key}=${parameters[key]}`)
     .join('&');
 
-  return crypto.createHash('sha1')
+  return crypto
+    .createHash('sha1')
     .update(serialized + secret)
     .digest('hex');
 }
 
 async function destroyCloudinaryVoiceNote(config, publicId) {
   const timestamp = String(Math.floor(Date.now() / 1000));
+
   const parameters = {
     public_id: publicId,
     timestamp
   };
+
   const form = new FormData();
+
   form.append('public_id', publicId);
   form.append('timestamp', timestamp);
   form.append('api_key', config.apiKey);
@@ -74,10 +78,17 @@ async function destroyCloudinaryVoiceNote(config, publicId) {
     createCloudinarySignature(parameters, config.apiSecret)
   );
 
-  await fetch(
+  const response = await fetch(
     `https://api.cloudinary.com/v1_1/${config.cloudName}/video/destroy`,
-    { method: 'POST', body: form }
+    {
+      method: 'POST',
+      body: form
+    }
   );
+
+  if (!response.ok) {
+    throw new Error('No se pudo eliminar el audio almacenado.');
+  }
 }
 
 function normalizeLiraId(value) {
@@ -136,21 +147,31 @@ function buildConversationResult(
   currentUid,
   memberState = {}
 ) {
-  const otherUid = conversation.participantUids.find(uid => uid !== currentUid);
+  const participants = Array.isArray(conversation.participantUids)
+    ? conversation.participantUids
+    : [];
+
+  const otherUid = participants.find(uid => uid !== currentUid);
   const profiles = conversation.participantProfiles || {};
   const otherProfile = profiles[otherUid] || {};
+
   const lastMessageAt = timestampToIso(conversation.lastMessageAt);
   const lastReadAt = timestampToIso(memberState.lastReadAt);
+
   const isUnread = Boolean(
     conversation.lastMessageSenderUid &&
     conversation.lastMessageSenderUid !== currentUid &&
     lastMessageAt &&
-    (!lastReadAt || Date.parse(lastMessageAt) > Date.parse(lastReadAt))
+    (
+      !lastReadAt ||
+      Date.parse(lastMessageAt) > Date.parse(lastReadAt)
+    )
   );
+
   return {
     conversationId,
     participant: {
-      uid: otherUid,
+      uid: otherUid || '',
       liraId: otherProfile.liraId || '',
       displayName: otherProfile.displayName || 'Usuario LIRA',
       photoUrl: otherProfile.photoUrl || null
@@ -164,6 +185,72 @@ function buildConversationResult(
     isArchived: memberState.isArchived === true,
     isUnread
   };
+}
+
+function buildPrivateMessageResult(messageId, message) {
+  const deletedForUids = Array.isArray(message.deletedForUids)
+    ? message.deletedForUids.filter(uid => typeof uid === 'string')
+    : [];
+
+  const deletedForEveryone = message.deletedForEveryone === true;
+  const durationValue = message.durationMs;
+
+  return {
+    messageId,
+    senderUid: message.senderUid || '',
+    text: deletedForEveryone
+      ? 'Este mensaje fue eliminado'
+      : message.text || '',
+    messageType: deletedForEveryone
+      ? 'text'
+      : message.messageType || 'text',
+    mediaUrl: deletedForEveryone
+      ? null
+      : message.mediaUrl || null,
+    durationMs:
+      !deletedForEveryone &&
+      durationValue !== null &&
+      durationValue !== undefined &&
+      Number.isFinite(Number(durationValue))
+        ? Number(durationValue)
+        : null,
+    contentType: deletedForEveryone
+      ? null
+      : message.contentType || null,
+    createdAt: timestampToIso(message.createdAt),
+    editedAt: timestampToIso(message.editedAt),
+    replyToMessageId: message.replyToMessageId || null,
+    replyToText: message.replyToText || null,
+    replyToSenderUid: message.replyToSenderUid || null,
+    deletedForUids,
+    deletedForEveryone
+  };
+}
+
+function getPrivateMessagePreview(message) {
+  if (message.deletedForEveryone === true) {
+    return 'Este mensaje fue eliminado';
+  }
+
+  const messageType = String(message.messageType || 'text')
+    .toLowerCase();
+
+  switch (messageType) {
+    case 'voice':
+      return 'Nota de voz';
+
+    case 'sticker':
+      return 'Sticker';
+
+    case 'image':
+      return 'Imagen';
+
+    case 'video':
+      return 'Vídeo';
+
+    default:
+      return message.text || '';
+  }
 }
 
 // Listar conversaciones del usuario autenticado.
@@ -183,9 +270,10 @@ router.get('/private-chat/conversations', async (req, res) => {
           .collection('memberStates')
           .doc(req.user.uid)
           .get();
+
         return buildConversationResult(
           document.id,
-          document.data(),
+          document.data() || {},
           req.user.uid,
           memberStateSnapshot.data() || {}
         );
@@ -203,7 +291,6 @@ router.get('/private-chat/conversations', async (req, res) => {
         conversations
       }
     });
-
   } catch (error) {
     console.error('[PRIVATE_CHAT_LIST_ERROR]', {
       code: error.code || 'PRIVATE_CHAT_LIST_ERROR',
@@ -211,55 +298,106 @@ router.get('/private-chat/conversations', async (req, res) => {
     });
 
     return res.status(500).json({
-           success: false,
+      success: false,
       error: 'No se pudieron consultar tus conversaciones.'
     });
   }
 });
+
 // Actualizar preferencias individuales y lectura.
 router.post(
   '/private-chat/conversations/:conversationId/preferences',
   async (req, res) => {
     const conversationId = String(req.params.conversationId || '');
+
     if (!/^[a-f0-9]{64}$/.test(conversationId)) {
-      return res.status(400).json({ success: false, error: 'El identificador de conversación no es válido.' });
+      return res.status(400).json({
+        success: false,
+        error: 'El identificador de conversación no es válido.'
+      });
     }
+
     const body = req.body || {};
     const updates = {};
-    if (typeof body.isFavorite === 'boolean') updates.isFavorite = body.isFavorite;
-    if (typeof body.isArchived === 'boolean') updates.isArchived = body.isArchived;
-    if (body.markRead === true) updates.markRead = true;
-    if (!Object.keys(updates).length) {
-      return res.status(400).json({ success: false, error: 'No se indicó ninguna preferencia válida.' });
+
+    if (typeof body.isFavorite === 'boolean') {
+      updates.isFavorite = body.isFavorite;
     }
+
+    if (typeof body.isArchived === 'boolean') {
+      updates.isArchived = body.isArchived;
+    }
+
+    if (body.markRead === true) {
+      updates.markRead = true;
+    }
+
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({
+        success: false,
+        error: 'No se indicó ninguna preferencia válida.'
+      });
+    }
+
     try {
       const db = getDatabase();
-      const conversationRef = db.collection('privateConversations').doc(conversationId);
-      const memberStateRef = conversationRef.collection('memberStates').doc(req.user.uid);
+
+      const conversationRef = db
+        .collection('privateConversations')
+        .doc(conversationId);
+
+      const memberStateRef = conversationRef
+        .collection('memberStates')
+        .doc(req.user.uid);
+
       await db.runTransaction(async transaction => {
-        const conversationSnapshot = await transaction.get(conversationRef);
+        const conversationSnapshot = await transaction.get(
+          conversationRef
+        );
+
         if (!conversationSnapshot.exists) {
           const error = new Error('La conversación no existe.');
           error.statusCode = 404;
           throw error;
         }
+
         const conversation = conversationSnapshot.data() || {};
+
         if (!isConversationMember(conversation, req.user.uid)) {
-          const error = new Error('No tienes permiso para modificar esta conversación.');
+          const error = new Error(
+            'No tienes permiso para modificar esta conversación.'
+          );
           error.statusCode = 403;
           throw error;
         }
+
         const stateSnapshot = await transaction.get(memberStateRef);
         const nextState = { ...(stateSnapshot.data() || {}) };
-        if (typeof updates.isFavorite === 'boolean') nextState.isFavorite = updates.isFavorite;
-        if (typeof updates.isArchived === 'boolean') nextState.isArchived = updates.isArchived;
-        if (updates.markRead) nextState.lastReadAt = FieldValue.serverTimestamp();
-        transaction.set(memberStateRef, nextState, { merge: true });
+
+        if (typeof updates.isFavorite === 'boolean') {
+          nextState.isFavorite = updates.isFavorite;
+        }
+
+        if (typeof updates.isArchived === 'boolean') {
+          nextState.isArchived = updates.isArchived;
+        }
+
+        if (updates.markRead) {
+          nextState.lastReadAt = FieldValue.serverTimestamp();
+        }
+
+        transaction.set(
+          memberStateRef,
+          nextState,
+          { merge: true }
+        );
       });
+
       const [savedConversation, savedMemberState] = await Promise.all([
         conversationRef.get(),
         memberStateRef.get()
       ]);
+
       return res.json({
         success: true,
         result: buildConversationResult(
@@ -271,12 +409,17 @@ router.post(
       });
     } catch (error) {
       if ([403, 404].includes(error.statusCode)) {
-        return res.status(error.statusCode).json({ success: false, error: error.message });
+        return res.status(error.statusCode).json({
+          success: false,
+          error: error.message
+        });
       }
+
       console.error('[PRIVATE_CHAT_PREFERENCES_ERROR]', {
         code: error.code || 'PRIVATE_CHAT_PREFERENCES_ERROR',
         message: error.message
       });
+
       return res.status(500).json({
         success: false,
         error: 'No se pudieron guardar las preferencias de la conversación.'
@@ -369,7 +512,8 @@ router.post('/private-chat/conversations', async (req, res) => {
 
       if (conversationSnapshot.exists) {
         const existing = conversationSnapshot.data() || {};
-                if (
+
+        if (
           !isConversationMember(existing, req.user.uid) ||
           !isConversationMember(existing, recipientUid)
         ) {
@@ -420,7 +564,6 @@ router.post('/private-chat/conversations', async (req, res) => {
         req.user.uid
       )
     });
-
   } catch (error) {
     if (error.statusCode === 409) {
       return res.status(409).json({
@@ -458,7 +601,9 @@ router.post(
     }
 
     const contentType = String(req.headers['content-type'] || '')
-      .split(';')[0].trim().toLowerCase();
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
 
     if (contentType !== VOICE_CONTENT_TYPE) {
       return res.status(415).json({
@@ -481,7 +626,6 @@ router.post(
       });
     }
 
-    // El contenedor MP4/M4A debe incluir la firma ftyp.
     if (req.body.toString('ascii', 4, 8) !== 'ftyp') {
       return res.status(415).json({
         success: false,
@@ -494,9 +638,11 @@ router.post(
 
     try {
       const db = getDatabase();
+
       const conversationRef = db
         .collection('privateConversations')
         .doc(conversationId);
+
       const conversationSnapshot = await conversationRef.get();
 
       if (!conversationSnapshot.exists) {
@@ -507,6 +653,7 @@ router.post(
       }
 
       const conversation = conversationSnapshot.data() || {};
+
       if (!isConversationMember(conversation, req.user.uid)) {
         return res.status(403).json({
           success: false,
@@ -518,6 +665,7 @@ router.post(
 
       const timestamp = String(Math.floor(Date.now() / 1000));
       const publicId = `voice_${req.user.uid}_${crypto.randomUUID()}`;
+
       const parameters = {
         folder: 'lira/private-voice-notes',
         public_id: publicId,
@@ -525,11 +673,13 @@ router.post(
       };
 
       const form = new FormData();
+
       form.append(
         'file',
         new Blob([req.body], { type: VOICE_CONTENT_TYPE }),
         'lira-voice-note.m4a'
       );
+
       form.append('folder', parameters.folder);
       form.append('public_id', parameters.public_id);
       form.append('timestamp', timestamp);
@@ -541,8 +691,12 @@ router.post(
 
       const uploadResponse = await fetch(
         `https://api.cloudinary.com/v1_1/${config.cloudName}/video/upload`,
-        { method: 'POST', body: form }
+        {
+          method: 'POST',
+          body: form
+        }
       );
+
       const uploaded = await uploadResponse.json();
 
       if (
@@ -555,29 +709,42 @@ router.post(
           status: uploadResponse.status,
           message: uploaded.error?.message || 'Cloudinary upload failed'
         });
+
         throw new Error('No se pudo guardar la nota de voz.');
       }
 
       uploadedPublicId = uploaded.public_id;
+
       const durationSeconds = Number(uploaded.duration);
 
       if (
         durationSeconds < MIN_VOICE_NOTE_SECONDS ||
         durationSeconds > MAX_VOICE_NOTE_SECONDS
       ) {
-        await destroyCloudinaryVoiceNote(config, uploadedPublicId);
+        await destroyCloudinaryVoiceNote(
+          config,
+          uploadedPublicId
+        );
+
         uploadedPublicId = null;
+
         return res.status(400).json({
           success: false,
           error: 'La nota de voz debe durar entre 1 segundo y 5 minutos.'
         });
       }
 
-      const messageRef = conversationRef.collection('messages').doc();
+      const messageRef = conversationRef
+        .collection('messages')
+        .doc();
+
       const durationMs = Math.round(durationSeconds * 1000);
 
       await db.runTransaction(async transaction => {
-        const currentSnapshot = await transaction.get(conversationRef);
+        const currentSnapshot = await transaction.get(
+          conversationRef
+        );
+
         if (!currentSnapshot.exists) {
           const error = new Error('La conversación ya no existe.');
           error.statusCode = 404;
@@ -585,8 +752,12 @@ router.post(
         }
 
         const currentConversation = currentSnapshot.data() || {};
+
         if (!isConversationMember(currentConversation, req.user.uid)) {
-          const error = new Error('No tienes permiso para enviar audio en esta conversación.');
+          const error = new Error(
+            'No tienes permiso para enviar audio en esta conversación.'
+          );
+
           error.statusCode = 403;
           throw error;
         }
@@ -609,29 +780,28 @@ router.post(
           updatedAt: FieldValue.serverTimestamp()
         });
       });
-            const savedMessage = await messageRef.get();
-      const message = savedMessage.data() || {};
+
+      const savedMessage = await messageRef.get();
 
       return res.status(201).json({
         success: true,
-        result: {
-          messageId: messageRef.id,
-          senderUid: message.senderUid,
-          text: '',
-          messageType: 'voice',
-          mediaUrl: message.mediaUrl,
-          durationMs: message.durationMs,
-          contentType: message.contentType,
-          createdAt: timestampToIso(message.createdAt)
-        }
+        result: buildPrivateMessageResult(
+          messageRef.id,
+          savedMessage.data() || {}
+        )
       });
-
     } catch (error) {
       if (uploadedPublicId && config) {
         try {
-          await destroyCloudinaryVoiceNote(config, uploadedPublicId);
+          await destroyCloudinaryVoiceNote(
+            config,
+            uploadedPublicId
+          );
         } catch (cleanupError) {
-          console.error('[PRIVATE_CHAT_VOICE_CLEANUP_ERROR]', cleanupError.message);
+          console.error(
+            '[PRIVATE_CHAT_VOICE_CLEANUP_ERROR]',
+            cleanupError.message
+          );
         }
       }
 
@@ -642,14 +812,21 @@ router.post(
         });
       }
 
+      if (error.statusCode === 503) {
+        return res.status(503).json({
+          success: false,
+          error: error.message
+        });
+      }
+
       console.error('[PRIVATE_CHAT_VOICE_SEND_ERROR]', {
         code: error.code || 'PRIVATE_CHAT_VOICE_SEND_ERROR',
         message: error.message
       });
 
-      return res.status(error.statusCode || 500).json({
+      return res.status(500).json({
         success: false,
-        error: error.message || 'No se pudo enviar la nota de voz.'
+        error: 'No se pudo enviar la nota de voz.'
       });
     }
   }
@@ -696,7 +873,10 @@ router.get(
       }
 
       const requestedLimit = Number(req.query.limit) || 50;
-      const limit = Math.min(Math.max(requestedLimit, 1), 100);
+      const limit = Math.min(
+        Math.max(requestedLimit, 1),
+        100
+      );
 
       let messagesQuery = conversationRef
         .collection('messages')
@@ -704,9 +884,18 @@ router.get(
         .limit(limit);
 
       if (req.query.cursor) {
+        const cursorId = String(req.query.cursor);
+
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(cursorId)) {
+          return res.status(400).json({
+            success: false,
+            error: 'El cursor de mensajes no es válido.'
+          });
+        }
+
         const cursorSnapshot = await conversationRef
           .collection('messages')
-          .doc(String(req.query.cursor))
+          .doc(cursorId)
           .get();
 
         if (!cursorSnapshot.exists) {
@@ -726,22 +915,21 @@ router.get(
       const snapshot = await messagesQuery.get();
       const documents = [...snapshot.docs].reverse();
 
-      const messages = documents.map(document => {
-        const message = document.data() || {};
+      const messages = documents
+        .filter(document => {
+          const message = document.data() || {};
+          const deletedForUids = Array.isArray(message.deletedForUids)
+            ? message.deletedForUids
+            : [];
 
-        return {
-          messageId: document.id,
-          senderUid: message.senderUid,
-          text: message.text || '',
-          messageType: message.messageType || 'text',
-          mediaUrl: message.mediaUrl || null,
-          durationMs: Number.isFinite(Number(message.durationMs))
-            ? Number(message.durationMs)
-            : null,
-          contentType: message.contentType || null,
-          createdAt: timestampToIso(message.createdAt)
-        };
-      });
+          return !deletedForUids.includes(req.user.uid);
+        })
+        .map(document => {
+          return buildPrivateMessageResult(
+            document.id,
+            document.data() || {}
+          );
+        });
 
       return res.json({
         success: true,
@@ -749,10 +937,9 @@ router.get(
           messages,
           nextCursor: snapshot.docs.length
             ? snapshot.docs[snapshot.docs.length - 1].id
-                        : null
+            : null
         }
       });
-
     } catch (error) {
       console.error('[PRIVATE_CHAT_MESSAGES_GET_ERROR]', {
         code: error.code || 'PRIVATE_CHAT_MESSAGES_GET_ERROR',
@@ -766,7 +953,7 @@ router.get(
     }
   }
 );
-// Enviar un mensaje de texto.
+// Enviar un mensaje de texto, opcionalmente como respuesta.
 router.post(
   '/private-chat/conversations/:conversationId/messages',
   async (req, res) => {
@@ -792,6 +979,20 @@ router.post(
       });
     }
 
+    const replyToMessageId = req.body?.replyToMessageId
+      ? String(req.body.replyToMessageId)
+      : null;
+
+    if (
+      replyToMessageId &&
+      !/^[A-Za-z0-9_-]{1,128}$/.test(replyToMessageId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'El mensaje seleccionado para responder no es válido.'
+      });
+    }
+
     try {
       const db = getDatabase();
 
@@ -802,6 +1003,12 @@ router.post(
       const messageRef = conversationRef
         .collection('messages')
         .doc();
+
+      const replyRef = replyToMessageId
+        ? conversationRef
+            .collection('messages')
+            .doc(replyToMessageId)
+        : null;
 
       await db.runTransaction(async transaction => {
         const conversationSnapshot = await transaction.get(
@@ -825,9 +1032,52 @@ router.post(
           throw error;
         }
 
+        let replyMessage = null;
+
+        if (replyRef) {
+          const replySnapshot = await transaction.get(replyRef);
+
+          if (!replySnapshot.exists) {
+            const error = new Error(
+              'El mensaje seleccionado para responder ya no existe.'
+            );
+
+            error.statusCode = 404;
+            throw error;
+          }
+
+          replyMessage = replySnapshot.data() || {};
+
+          const deletedForUids = Array.isArray(
+            replyMessage.deletedForUids
+          )
+            ? replyMessage.deletedForUids
+            : [];
+
+          if (
+            replyMessage.deletedForEveryone === true ||
+            deletedForUids.includes(req.user.uid)
+          ) {
+            const error = new Error(
+              'El mensaje seleccionado ya no está disponible.'
+            );
+
+            error.statusCode = 409;
+            throw error;
+          }
+        }
+
         transaction.set(messageRef, {
           senderUid: req.user.uid,
           text,
+          messageType: 'text',
+          replyToMessageId: replyToMessageId || null,
+          replyToText: replyMessage
+            ? getPrivateMessagePreview(replyMessage)
+            : null,
+          replyToSenderUid: replyMessage
+            ? replyMessage.senderUid || null
+            : null,
           createdAt: FieldValue.serverTimestamp()
         });
 
@@ -840,20 +1090,16 @@ router.post(
       });
 
       const savedMessage = await messageRef.get();
-      const message = savedMessage.data() || {};
 
       return res.status(201).json({
         success: true,
-        result: {
-          messageId: messageRef.id,
-          senderUid: message.senderUid,
-          text: message.text,
-          createdAt: timestampToIso(message.createdAt)
-        }
+        result: buildPrivateMessageResult(
+          messageRef.id,
+          savedMessage.data() || {}
+        )
       });
-
     } catch (error) {
-      if ([403, 404].includes(error.statusCode)) {
+      if ([403, 404, 409].includes(error.statusCode)) {
         return res.status(error.statusCode).json({
           success: false,
           error: error.message
@@ -868,6 +1114,308 @@ router.post(
       return res.status(500).json({
         success: false,
         error: 'No se pudo enviar el mensaje.'
+      });
+    }
+  }
+);
+
+// Editar un mensaje de texto propio.
+router.post(
+  '/private-chat/conversations/:conversationId/messages/:messageId/edit',
+  async (req, res) => {
+    const conversationId = String(
+      req.params.conversationId || ''
+    );
+
+    const messageId = String(
+      req.params.messageId || ''
+    );
+
+    if (!/^[a-f0-9]{64}$/.test(conversationId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'El identificador de conversación no es válido.'
+      });
+    }
+
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(messageId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'El identificador del mensaje no es válido.'
+      });
+    }
+
+    const newText = typeof req.body?.text === 'string'
+      ? req.body.text.trim()
+      : '';
+
+    if (!newText || newText.length > 4000) {
+      return res.status(400).json({
+        success: false,
+        error: 'El texto debe tener entre 1 y 4000 caracteres.'
+      });
+    }
+
+    try {
+      const db = getDatabase();
+
+      const conversationRef = db
+        .collection('privateConversations')
+        .doc(conversationId);
+
+      const messageRef = conversationRef
+        .collection('messages')
+        .doc(messageId);
+
+      await db.runTransaction(async transaction => {
+        const conversationSnapshot = await transaction.get(
+          conversationRef
+        );
+
+        if (!conversationSnapshot.exists) {
+          const error = new Error('La conversación no existe.');
+          error.statusCode = 404;
+          throw error;
+        }
+
+        const conversation = conversationSnapshot.data() || {};
+
+        if (!isConversationMember(conversation, req.user.uid)) {
+          const error = new Error(
+            'No tienes permiso para modificar esta conversación.'
+          );
+
+          error.statusCode = 403;
+          throw error;
+        }
+
+        const messageSnapshot = await transaction.get(messageRef);
+
+        if (!messageSnapshot.exists) {
+          const error = new Error('El mensaje no existe.');
+          error.statusCode = 404;
+          throw error;
+        }
+
+        const message = messageSnapshot.data() || {};
+        const messageType = String(message.messageType || 'text')
+          .toLowerCase();
+
+        if (message.senderUid !== req.user.uid) {
+          const error = new Error(
+            'Solo puedes editar tus propios mensajes.'
+          );
+
+          error.statusCode = 403;
+          throw error;
+        }
+
+        if (
+          messageType !== 'text' ||
+          message.deletedForEveryone === true
+        ) {
+          const error = new Error(
+            'Este tipo de mensaje no se puede editar.'
+          );
+
+          error.statusCode = 409;
+          throw error;
+        }
+
+        transaction.update(messageRef, {
+          text: newText,
+          editedAt: FieldValue.serverTimestamp()
+        });
+
+        if (
+          conversation.lastMessageSenderUid === req.user.uid &&
+          conversation.lastMessage === message.text
+        ) {
+          transaction.update(conversationRef, {
+            lastMessage: newText,
+            updatedAt: FieldValue.serverTimestamp()
+          });
+        }
+      });
+
+      const savedMessage = await messageRef.get();
+
+      return res.json({
+        success: true,
+        result: buildPrivateMessageResult(
+          messageId,
+          savedMessage.data() || {}
+        )
+      });
+    } catch (error) {
+      if ([403, 404, 409].includes(error.statusCode)) {
+        return res.status(error.statusCode).json({
+          success: false,
+          error: error.message
+        });
+      }
+
+      console.error('[PRIVATE_CHAT_MESSAGE_EDIT_ERROR]', {
+        code: error.code || 'PRIVATE_CHAT_MESSAGE_EDIT_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudo editar el mensaje.'
+      });
+    }
+  }
+);
+
+// Eliminar un mensaje para la cuenta actual o para todos.
+router.post(
+  '/private-chat/conversations/:conversationId/messages/:messageId/delete',
+  async (req, res) => {
+    const conversationId = String(
+      req.params.conversationId || ''
+    );
+
+    const messageId = String(
+      req.params.messageId || ''
+    );
+
+    if (!/^[a-f0-9]{64}$/.test(conversationId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'El identificador de conversación no es válido.'
+      });
+    }
+
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(messageId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'El identificador del mensaje no es válido.'
+      });
+    }
+
+    if (typeof req.body?.deleteForEveryone !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        error: 'Debes indicar el tipo de eliminación.'
+      });
+    }
+
+    const deleteForEveryone = req.body.deleteForEveryone;
+
+    try {
+      const db = getDatabase();
+
+      const conversationRef = db
+        .collection('privateConversations')
+        .doc(conversationId);
+
+      const messageRef = conversationRef
+        .collection('messages')
+        .doc(messageId);
+
+      await db.runTransaction(async transaction => {
+        const conversationSnapshot = await transaction.get(
+          conversationRef
+        );
+
+        if (!conversationSnapshot.exists) {
+          const error = new Error('La conversación no existe.');
+          error.statusCode = 404;
+          throw error;
+        }
+
+        const conversation = conversationSnapshot.data() || {};
+
+        if (!isConversationMember(conversation, req.user.uid)) {
+          const error = new Error(
+            'No tienes permiso para modificar esta conversación.'
+          );
+
+          error.statusCode = 403;
+          throw error;
+        }
+
+        const messageSnapshot = await transaction.get(messageRef);
+
+        if (!messageSnapshot.exists) {
+          const error = new Error('El mensaje no existe.');
+          error.statusCode = 404;
+          throw error;
+        }
+
+        const message = messageSnapshot.data() || {};
+
+        if (message.deletedForEveryone === true) {
+          const error = new Error(
+            'Este mensaje ya fue eliminado para todos.'
+          );
+
+          error.statusCode = 409;
+          throw error;
+        }
+
+        if (deleteForEveryone) {
+          if (message.senderUid !== req.user.uid) {
+            const error = new Error(
+              'Solo quien envió el mensaje puede eliminarlo para todos.'
+            );
+
+            error.statusCode = 403;
+            throw error;
+          }
+
+          transaction.update(messageRef, {
+            deletedForEveryone: true,
+            deletedAt: FieldValue.serverTimestamp(),
+            text: 'Este mensaje fue eliminado',
+            messageType: 'text',
+            mediaUrl: null,
+            durationMs: null,
+            contentType: null
+          });
+
+          const oldPreview = getPrivateMessagePreview(message);
+
+          if (
+            conversation.lastMessageSenderUid === message.senderUid &&
+            conversation.lastMessage === oldPreview
+          ) {
+            transaction.update(conversationRef, {
+              lastMessage: 'Este mensaje fue eliminado',
+              updatedAt: FieldValue.serverTimestamp()
+            });
+          }
+        } else {
+          transaction.update(messageRef, {
+            deletedForUids: FieldValue.arrayUnion(req.user.uid)
+          });
+        }
+      });
+
+      return res.json({
+        success: true,
+        result: {
+          messageId,
+          deletedForEveryone: deleteForEveryone
+        }
+      });
+    } catch (error) {
+      if ([403, 404, 409].includes(error.statusCode)) {
+        return res.status(error.statusCode).json({
+          success: false,
+          error: error.message
+        });
+      }
+
+      console.error('[PRIVATE_CHAT_MESSAGE_DELETE_ERROR]', {
+        code: error.code || 'PRIVATE_CHAT_MESSAGE_DELETE_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudo eliminar el mensaje.'
       });
     }
   }
