@@ -1589,7 +1589,16 @@ private fun PrivateChatConversationScreen(
                         onEdit = {
                             onEdit(message)
                         },
-                                            }
+                        onDeleteForMe = {
+                            onDelete(message)
+                        },
+                        onDeleteForEveryone = {
+                            onDelete(message)
+                        }
+                    )
+                }
+            }
+                                }
 
         if (showVoiceNoteComposer) {
             LiraVoiceNoteRecorder(
