@@ -5,16 +5,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,14 +30,21 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
-private val LiraStickerMessageSize = 110.dp
+private val LiraStickerMaximumSize = 130.dp
+private val LiraStickerCornerRadius = 18.dp
 
 @Composable
 fun LiraPrivateStickerMessage(
     mediaUrl: String,
+    isPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+
+    val stickerSize = (
+        configuration.screenWidthDp * 0.32f
+    ).dp.coerceAtMost(LiraStickerMaximumSize)
 
     var playbackError by remember(mediaUrl) {
         mutableStateOf<String?>(null)
@@ -44,12 +55,14 @@ fun LiraPrivateStickerMessage(
             .build()
             .apply {
                 repeatMode = Player.REPEAT_MODE_ONE
-                playWhenReady = true
-                volume = 1f
+                playWhenReady = false
+                volume = 0f
             }
     }
 
     DisposableEffect(stickerPlayer, mediaUrl) {
+        playbackError = null
+
         val listener = object : Player.Listener {
             override fun onPlayerError(
                 error: PlaybackException
@@ -66,19 +79,39 @@ fun LiraPrivateStickerMessage(
         )
 
         stickerPlayer.repeatMode = Player.REPEAT_MODE_ONE
-        stickerPlayer.playWhenReady = true
+        stickerPlayer.volume = 0f
+        stickerPlayer.playWhenReady = false
         stickerPlayer.prepare()
-        stickerPlayer.play()
 
         onDispose {
             stickerPlayer.removeListener(listener)
+            stickerPlayer.pause()
             stickerPlayer.release()
+        }
+    }
+
+    LaunchedEffect(stickerPlayer, isPlaying) {
+        if (isPlaying) {
+            stickerPlayer.seekTo(0)
+            stickerPlayer.volume = 1f
+            stickerPlayer.playWhenReady = true
+            stickerPlayer.play()
+        } else {
+            stickerPlayer.pause()
+            stickerPlayer.playWhenReady = false
+            stickerPlayer.volume = 0f
+            stickerPlayer.seekTo(0)
         }
     }
 
     Box(
         modifier = modifier
-            .size(LiraStickerMessageSize),
+            .size(stickerSize)
+            .clip(
+                RoundedCornerShape(
+                    LiraStickerCornerRadius
+                )
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (playbackError != null) {
@@ -129,3 +162,4 @@ fun LiraPrivateStickerMessage(
         }
     }
 }
+
