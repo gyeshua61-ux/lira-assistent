@@ -108,6 +108,21 @@ fun PrivateChatsScreen(
     var refreshCounter by remember { mutableIntStateOf(0) }
     var messageRefreshCounter by remember { mutableIntStateOf(0) }
 
+    // Control de reproducción: solo un sticker puede sonar a la vez.
+    var activeStickerMessageId by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    // Mensaje seleccionado para responder.
+    var replyMessage by remember {
+        mutableStateOf<LiraPrivateMessage?>(null)
+    }
+
+    // Edición de mensajes propios.
+    var editingMessage by remember {
+        mutableStateOf<LiraPrivateMessage?>(null)
+    }
+
     fun loadConversations() {
         if (currentUid.isBlank()) {
             errorMessage = "No se encontró una sesión activa."
@@ -172,7 +187,8 @@ fun PrivateChatsScreen(
     fun loadMessages(conversationId: String) {
         isLoadingMessages = true
         errorMessage = ""
-                LiraPrivateChatApi.getMessages(
+
+        LiraPrivateChatApi.getMessages(
             conversationId = conversationId,
             limit = 50
         ) { result ->
@@ -202,14 +218,128 @@ fun PrivateChatsScreen(
         }
     }
 
+    fun deleteMessage(
+        message: LiraPrivateMessage,
+        forEveryone: Boolean
+    ) {
+        val conversationId =
+            selectedConversation?.conversationId ?: return
+
+        val operation: (
+            (Result<Unit>) -> Unit
+        ) -> Unit = { callback ->
+            if (forEveryone) {
+                LiraPrivateChatApi.deleteMessageForEveryone(
+                    conversationId,
+                    message.messageId,
+                    callback
+                )
+            } else {
+                LiraPrivateChatApi.deleteMessageForMe(
+                    conversationId,
+                    message.messageId,
+                    callback
+                )
+            }
+        }
+
+        operation { result ->
+            result.fold(
+                onSuccess = {
+                    if (forEveryone) {
+                        messages = messages.map {
+                            if (it.messageId == message.messageId) {
+                                it.copy(
+                                    text = "Este mensaje fue eliminado",
+                                    mediaUrl = null,
+                                    deletedForEveryone = true
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                    } else {
+                        messages = messages.filterNot {
+                            it.messageId == message.messageId
+                        }
+                    }
+                    activeStickerMessageId = null
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo eliminar el mensaje."
+                }
+            )
+        }
+    }
+
+    fun sendCurrentText() {
+        val conversationId =
+            selectedConversation?.conversationId ?: return
+        val cleanText = messageText.trim()
+
+        if (
+            cleanText.isEmpty() ||
+            cleanText.length > 4000 ||
+            isSendingMessage
+        ) return
+
+        val reply = replyMessage
+        isSendingMessage = true
+        errorMessage = ""
+
+        val callback: (Result<LiraPrivateMessage>) -> Unit = { result ->
+            isSendingMessage = false
+
+            result.fold(
+                onSuccess = { sentMessage ->
+                    if (
+                        selectedConversation?.conversationId ==
+                        conversationId
+                    ) {
+                        messages = messages + sentMessage
+                        messageText = ""
+                        replyMessage = null
+                        editingMessage = null
+                    }
+                    messageRefreshCounter++
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudo enviar el mensaje."
+                }
+            )
+        }
+
+        if (reply != null) {
+            LiraPrivateChatApi.sendMessageWithReply(
+                conversationId = conversationId,
+                message = cleanText,
+                replyToMessageId = reply.messageId,
+                callback = callback
+            )
+        } else {
+            LiraPrivateChatApi.sendMessage(
+                conversationId = conversationId,
+                message = cleanText,
+                callback = callback
+            )
+        }
+    }
+
     LaunchedEffect(refreshCounter) {
         loadConversations()
     }
-        LaunchedEffect(
+
+    LaunchedEffect(
         selectedConversation?.conversationId,
         messageRefreshCounter
     ) {
         val conversationId = selectedConversation?.conversationId
+
+        activeStickerMessageId = null
+        replyMessage = null
+        editingMessage = null
 
         if (conversationId != null) {
             messages = emptyList()
@@ -319,7 +449,8 @@ fun PrivateChatsScreen(
                         }
                     )
                 }
-                                Row(
+
+                Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(28.dp))
                         .background(ChatGraphite)
@@ -398,7 +529,18 @@ fun PrivateChatsScreen(
                                 selectedFilter = "Todos"
                                 showFilterMenu = false
                             }
-                                                    )
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                color = ChatCharcoal.copy(alpha = 0.7f)
+            )
+                                                                )
                                                                     }
                                     }
             }
@@ -698,7 +840,7 @@ fun PrivateChatsScreen(
                                 color = ChatMuted,
                                 fontSize = 12.sp,
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                                                    .fillMaxWidth()
                                     .padding(vertical = 30.dp),
                                 textAlign = TextAlign.Center
                             )
@@ -998,7 +1140,7 @@ fun PrivateChatsScreen(
                                         recipientLiraId = ""
                                         messageText = ""
                                         messages = emptyList()
-                                    },
+                                                                            },
                                     onFailure = { error ->
                                         errorMessage =
                                             error.localizedMessage
@@ -1298,7 +1440,7 @@ private fun PrivateConversationItem(
         verticalAlignment = Alignment.CenterVertically
     ) {
         ContactAvatar(
-            initial = conversation.participantName.firstOrNull()?.uppercase() ?: "U"
+                     initial = conversation.participantName.firstOrNull()?.uppercase() ?: "U"
         )
 
         Spacer(Modifier.width(12.dp))
@@ -1663,4 +1805,4 @@ private fun formatChatTime(value: String?): String {
     } catch (_: Exception) {
         ""
     }
-}
+}   
