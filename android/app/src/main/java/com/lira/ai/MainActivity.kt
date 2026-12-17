@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.messaging.FirebaseMessaging
 
 private val LiraBackground = Color(0xFF08090B)
 private val LiraWhite = Color(0xFFF0F1F3)
@@ -129,6 +131,43 @@ fun LIRAApp() {
                     Manifest.permission.POST_NOTIFICATIONS
                 )
             }
+        }
+    }
+
+    LaunchedEffect(currentUser?.uid) {
+        val userId = currentUser?.uid
+
+        if (!userId.isNullOrBlank()) {
+            FirebaseMessaging.getInstance().token
+                .addOnCompleteListener { task ->
+                    if (!task.isSuccessful) {
+                        Log.w(
+                            "LIRA_FCM",
+                            "No se pudo obtener el token FCM.",
+                            task.exception
+                        )
+                        return@addOnCompleteListener
+                    }
+
+                    val token = task.result
+
+                    if (
+                        token.isNullOrBlank() ||
+                        FirebaseAuth.getInstance().currentUser?.uid != userId
+                    ) {
+                        return@addOnCompleteListener
+                    }
+
+                    LiraPrivateCallApi.registerDevice(token) { result ->
+                        result.onFailure { error ->
+                            Log.w(
+                                "LIRA_FCM",
+                                "No se pudo registrar el dispositivo para llamadas.",
+                                error
+                            )
+                        }
+                    }
+                }
         }
     }
 
@@ -447,7 +486,7 @@ fun ProfileCheckScreen(
 
                     if (hasProfile) {
                         onProfileFound()
-                    } else {
+                                            } else {
                         onProfileMissing()
                     }
                 },
@@ -935,7 +974,7 @@ fun AuthScreen(
                     }
 
                     isRegister && password.length < 6 -> {
-                        errorMessage =
+                                                errorMessage =
                             "La contraseña debe tener al menos 6 caracteres."
                     }
 
