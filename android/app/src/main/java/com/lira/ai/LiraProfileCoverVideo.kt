@@ -37,7 +37,7 @@ private fun createCoverPlayer(
 fun LiraProfileCoverVideo(
     url: String,
     modifier: Modifier = Modifier,
-    playWithAudio: Boolean = false
+    playWithAudio: Boolean = true
 ) {
     val context = LocalContext.current
     var showFullVideo by remember(url) {
