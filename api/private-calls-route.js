@@ -26,6 +26,7 @@ function getDatabase() {
   if (!database) {
     database = getFirestore(getFirebaseApp());
   }
+
   return database;
 }
 
@@ -55,6 +56,28 @@ function isParticipant(call, uid) {
     (call.callerUid === uid || call.calleeUid === uid);
 }
 
+function normalizeCallerProfile(profile) {
+  const source = profile || {};
+
+  const displayName = typeof source.displayName === 'string'
+    ? source.displayName.trim().slice(0, 80)
+    : '';
+
+  const liraId = typeof source.liraId === 'string'
+    ? source.liraId.trim().slice(0, 40)
+    : '';
+
+  const photoUrl = typeof source.photoUrl === 'string'
+    ? source.photoUrl.trim().slice(0, 512)
+    : '';
+
+  return {
+    displayName: displayName || 'Usuario LIRA',
+    liraId,
+    photoUrl
+  };
+}
+
 async function createParticipantToken(roomName, uid) {
   const config = getLiveKitConfig();
 
@@ -81,7 +104,20 @@ async function createParticipantToken(roomName, uid) {
   };
 }
 
-async function sendCallNotification(uid, callId, callType) {
+/**
+ * Envía la invitación FCM a todos los dispositivos registrados
+ * del destinatario.
+ *
+ * Los valores del campo data de FCM deben ser cadenas.
+ * Se devuelve el resultado real para que la aplicación pueda
+ * distinguir entre una entrega posible y un dispositivo sin registrar.
+ */
+async function sendCallNotification(
+  uid,
+  callId,
+  callType,
+  callerProfile
+) {
   const db = getDatabase();
 
   const snapshot = await db
@@ -95,9 +131,22 @@ async function sendCallNotification(uid, callId, callType) {
       ref: document.ref,
       token: document.data().token
     }))
-    .filter(item => typeof item.token === 'string' && item.token);
+    .filter(item =>
+      typeof item.token === 'string' &&
+      item.token.trim().length > 0
+    );
 
-  if (!tokens.length) return;
+  if (!tokens.length) {
+    return {
+      sent: false,
+      status: 'no_device',
+      registeredDevices: 0,
+      successCount: 0,
+      failureCount: 0
+    };
+  }
+
+  const profile = normalizeCallerProfile(callerProfile);
 
   const messaging = getMessaging(getFirebaseApp());
 
@@ -105,8 +154,11 @@ async function sendCallNotification(uid, callId, callType) {
     tokens: tokens.map(item => item.token),
     data: {
       type: 'private_call',
-      callId,
-      callType
+      callId: String(callId),
+      callType: String(callType),
+      callerName: profile.displayName,
+      callerLiraId: profile.liraId,
+      callerPhotoUrl: profile.photoUrl
     },
     android: {
       priority: 'high',
@@ -131,6 +183,25 @@ async function sendCallNotification(uid, callId, callType) {
   if (removals.length) {
     await Promise.all(removals);
   }
+
+  const successCount = Number(response.successCount || 0);
+  const failureCount = Number(response.failureCount || 0);
+
+  let status = 'failed';
+
+  if (successCount > 0 && failureCount === 0) {
+    status = 'sent';
+  } else if (successCount > 0) {
+    status = 'partial';
+  }
+
+  return {
+    sent: successCount > 0,
+    status,
+    registeredDevices: tokens.length,
+    successCount,
+    failureCount
+  };
 }
 
 // Registrar o actualizar un dispositivo para recibir llamadas.
@@ -146,6 +217,7 @@ router.post('/private-calls/devices', async (req, res) => {
 
   try {
     const db = getDatabase();
+
     const deviceId = crypto
       .createHash('sha256')
       .update(token)
@@ -160,10 +232,15 @@ router.post('/private-calls/devices', async (req, res) => {
         updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
 
-    return res.json({ success: true });
+    return res.json({
+      success: true
+    });
 
   } catch (error) {
-    console.error('[PRIVATE_CALL_DEVICE_ERROR]', error.message);
+    console.error(
+      '[PRIVATE_CALL_DEVICE_ERROR]',
+      error.message
+    );
 
     return res.status(500).json({
       success: false,
@@ -196,10 +273,15 @@ router.delete('/private-calls/devices', async (req, res) => {
       .doc(deviceId)
       .delete();
 
-    return res.json({ success: true });
+    return res.json({
+      success: true
+    });
 
   } catch (error) {
-    console.error('[PRIVATE_CALL_DEVICE_DELETE_ERROR]', error.message);
+    console.error(
+      '[PRIVATE_CALL_DEVICE_DELETE_ERROR]',
+      error.message
+    );
 
     return res.status(500).json({
       success: false,
@@ -269,7 +351,9 @@ router.post('/private-calls', async (req, res) => {
     const callId = crypto.randomUUID();
     const roomName = `lira_${callId}`;
 
-    const callRef = db.collection('privateCalls').doc(callId);
+    const callRef = db
+      .collection('privateCalls')
+      .doc(callId);
 
     await callRef.set({
       callId,
@@ -279,18 +363,59 @@ router.post('/private-calls', async (req, res) => {
       callType,
       roomName,
       status: 'ringing',
+      notificationStatus: 'pending',
+      notificationSent: false,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
     });
 
+    let notification = {
+      sent: false,
+      status: 'failed',
+      registeredDevices: 0,
+      successCount: 0,
+      failureCount: 0
+    };
+
     try {
-      await sendCallNotification(calleeUid, callId, callType);
+      const callerSnapshot = await db
+        .collection('users')
+        .doc(req.user.uid)
+        .get();
+
+      const callerProfile = normalizeCallerProfile(
+        callerSnapshot.exists
+          ? callerSnapshot.data()
+          : {}
+      );
+
+      notification = await sendCallNotification(
+        calleeUid,
+        callId,
+        callType,
+        callerProfile
+      );
+
     } catch (notificationError) {
       console.error(
         '[PRIVATE_CALL_NOTIFICATION_ERROR]',
         notificationError.message
       );
+
+      notification = {
+        sent: false,
+        status: 'failed',
+        registeredDevices: 0,
+        successCount: 0,
+        failureCount: 0
+      };
     }
+
+    await callRef.update({
+      notificationStatus: notification.status,
+      notificationSent: notification.sent,
+      updatedAt: FieldValue.serverTimestamp()
+    });
 
     return res.status(201).json({
       success: true,
@@ -298,11 +423,15 @@ router.post('/private-calls', async (req, res) => {
         callId,
         status: 'ringing',
         callType
-      }
+      },
+      notification
     });
 
   } catch (error) {
-    console.error('[PRIVATE_CALL_CREATE_ERROR]', error.message);
+    console.error(
+      '[PRIVATE_CALL_CREATE_ERROR]',
+      error.message
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
@@ -377,7 +506,10 @@ router.post('/private-calls/:callId/accept', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('[PRIVATE_CALL_ACCEPT_ERROR]', error.message);
+    console.error(
+      '[PRIVATE_CALL_ACCEPT_ERROR]',
+      error.message
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
@@ -385,7 +517,6 @@ router.post('/private-calls/:callId/accept', async (req, res) => {
     });
   }
 });
-
 // Consultar estado y obtener credenciales al ser aceptada.
 router.get('/private-calls/:callId', async (req, res) => {
   const callId = String(req.params.callId || '');
@@ -428,7 +559,10 @@ router.get('/private-calls/:callId', async (req, res) => {
     if (call.status === 'accepted') {
       Object.assign(
         result,
-        await createParticipantToken(call.roomName, req.user.uid)
+        await createParticipantToken(
+          call.roomName,
+          req.user.uid
+        )
       );
     }
 
@@ -438,7 +572,10 @@ router.get('/private-calls/:callId', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('[PRIVATE_CALL_STATUS_ERROR]', error.message);
+    console.error(
+      '[PRIVATE_CALL_STATUS_ERROR]',
+      error.message
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
@@ -483,30 +620,45 @@ router.post('/private-calls/:callId/end', async (req, res) => {
         throw error;
       }
 
-      if (call.status === 'ended' || call.status === 'rejected') {
+      if (
+        call.status === 'ended' ||
+        call.status === 'rejected'
+      ) {
         return;
       }
 
       if (
         action === 'reject' &&
-        (call.calleeUid !== req.user.uid || call.status !== 'ringing')
+        (
+          call.calleeUid !== req.user.uid ||
+          call.status !== 'ringing'
+        )
       ) {
-        const error = new Error('No puedes rechazar esta llamada.');
+        const error = new Error(
+          'No puedes rechazar esta llamada.'
+        );
         error.statusCode = 409;
         throw error;
       }
 
       if (
         action === 'cancel' &&
-        (call.callerUid !== req.user.uid || call.status !== 'ringing')
+        (
+          call.callerUid !== req.user.uid ||
+          call.status !== 'ringing'
+        )
       ) {
-        const error = new Error('No puedes cancelar esta llamada.');
+        const error = new Error(
+          'No puedes cancelar esta llamada.'
+        );
         error.statusCode = 409;
         throw error;
       }
 
       transaction.update(callRef, {
-        status: action === 'reject' ? 'rejected' : 'ended',
+        status: action === 'reject'
+          ? 'rejected'
+          : 'ended',
         endedAt: FieldValue.serverTimestamp(),
         endedBy: req.user.uid,
         updatedAt: FieldValue.serverTimestamp()
@@ -515,11 +667,19 @@ router.post('/private-calls/:callId/end', async (req, res) => {
 
     return res.json({
       success: true,
-      result: { callId, status: action === 'reject' ? 'rejected' : 'ended' }
+      result: {
+        callId,
+        status: action === 'reject'
+          ? 'rejected'
+          : 'ended'
+      }
     });
 
   } catch (error) {
-    console.error('[PRIVATE_CALL_END_ERROR]', error.message);
+    console.error(
+      '[PRIVATE_CALL_END_ERROR]',
+      error.message
+    );
 
     return res.status(error.statusCode || 500).json({
       success: false,
