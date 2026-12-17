@@ -478,7 +478,7 @@ fun PrivateChatsScreen(
             onBack = {
                 selectedConversation = null
                 activeStickerMessageId = null
-                messageText = ""
+                                messageText = ""
                 replyMessage = null
                 editingMessage = null
                 showVoiceNoteComposer = false
@@ -1056,6 +1056,104 @@ private fun ConversationListScreen(
             Text(
                 "Mensajes",
                 color = ChatWhite,
+                            },
+            text = {
+                Text(
+                    "¿Quieres eliminar este mensaje de la conversación?",
+                    color = ChatSilver
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDeletingMessage,
+                    onClick = {
+                        deleteSelectedMessage(false)
+                    }
+                ) {
+                    Text(
+                        "Eliminar para mí",
+                        color = ChatWhite
+                    )
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (canDeleteForEveryone) {
+                        TextButton(
+                            enabled = !isDeletingMessage,
+                            onClick = {
+                                deleteSelectedMessage(true)
+                            }
+                        ) {
+                            Text(
+                                "Para todos",
+                                color = ChatError
+                            )
+                        }
+                    }
+
+                    TextButton(
+                        enabled = !isDeletingMessage,
+                        onClick = {
+                            pendingDeleteMessage = null
+                        }
+                    ) {
+                        Text(
+                            "Cancelar",
+                            color = ChatSilver
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ConversationListScreen(
+    conversations: List<LiraPrivateConversation>,
+    searchText: String,
+    selectedFilter: String,
+    isLoading: Boolean,
+    errorMessage: String,
+    showFilterMenu: Boolean,
+    onBack: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onOpenGroups: () -> Unit,
+    onRefresh: () -> Unit,
+    onFilterMenuChange: (Boolean) -> Unit,
+    onFilterSelected: (String) -> Unit,
+    onNewConversation: () -> Unit,
+    onConversationSelected: (LiraPrivateConversation) -> Unit,
+    onFavorite: (LiraPrivateConversation) -> Unit,
+    onArchive: (LiraPrivateConversation) -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(ChatBlack)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 18.dp,
+                    vertical = 16.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "‹",
+                color = ChatWhite,
+                fontSize = 30.sp,
+                modifier = Modifier.clickable(onClick = onBack)
+            )
+
+            Spacer(Modifier.width(12.dp))
+
+            Text(
+                "Mensajes",
+                color = ChatWhite,
                 fontSize = 25.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -1427,236 +1525,6 @@ private fun PrivateChatConversationScreen(
     isLoading: Boolean,
     isSending: Boolean,
     errorMessage: String,
-    repl
-                        vertical = 8.dp
-                )
-            )
-        }
-
-        when {
-            isLoading && conversations.isEmpty() -> {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        color = ChatWhite
-                    )
-                }
-            }
-
-            conversations.isEmpty() -> {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "No hay conversaciones en esta sección.",
-                        color = ChatSilver,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            else -> {
-                LazyColumn(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(
-                        horizontal = 14.dp,
-                        vertical = 8.dp
-                    )
-                ) {
-                    items(
-                        conversations,
-                        key = { it.conversationId }
-                    ) { conversation ->
-                        ConversationRow(
-                            conversation = conversation,
-                            onClick = {
-                                onConversationSelected(conversation)
-                            },
-                            onFavorite = {
-                                onFavorite(conversation)
-                            },
-                            onArchive = {
-                                onArchive(conversation)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-@Composable
-private fun ConversationRow(
-    conversation: LiraPrivateConversation,
-    onClick: () -> Unit,
-    onFavorite: () -> Unit,
-    onArchive: () -> Unit
-) {
-    var menuExpanded by remember(conversation.conversationId) {
-        mutableStateOf(false)
-    }
-
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(
-                    horizontal = 5.dp,
-                    vertical = 12.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ContactAvatar(
-                initial = conversation.participantName
-                    .firstOrNull()
-                    ?.uppercase() ?: "U"
-            )
-
-            Spacer(Modifier.width(12.dp))
-
-            Column(
-                Modifier.weight(1f)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        conversation.participantName,
-                        color = ChatWhite,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1
-                    )
-
-                    Text(
-                        formatChatTime(conversation.lastMessageAt),
-                        color = ChatMuted,
-                        fontSize = 10.sp
-                    )
-                }
-
-                Spacer(Modifier.height(5.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        conversation.lastMessage.ifBlank {
-                            "@${conversation.participantLiraId}"
-                        },
-                        color = ChatSilver,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    if (conversation.isUnread) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(ChatSilver)
-                        )
-                    }
-
-                    if (conversation.isFavorite) {
-                        Text(
-                            " ★",
-                            color = ChatSilver,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-
-            Box {
-                Text(
-                    "⋮",
-                    color = ChatSilver,
-                    fontSize = 22.sp,
-                    modifier = Modifier
-                        .clickable {
-                            menuExpanded = true
-                        }
-                        .padding(
-                            horizontal = 9.dp,
-                            vertical = 5.dp
-                        )
-                )
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = {
-                        menuExpanded = false
-                    },
-                    containerColor = ChatGraphite
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (conversation.isFavorite) {
-                                    "Quitar de favoritos"
-                                } else {
-                                    "Añadir a favoritos"
-                                },
-                                color = ChatWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onFavorite()
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (conversation.isArchived) {
-                                    "Desarchivar"
-                                } else {
-                                    "Archivar"
-                                },
-                                color = ChatWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onArchive()
-                        }
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(
-            color = ChatCharcoal.copy(alpha = 0.45f),
-            thickness = 0.6.dp
-        )
-    }
-}
-
-@Composable
-private fun PrivateChatConversationScreen(
-    contact: LiraPrivateConversation,
-    messages: List<LiraPrivateMessage>,
-    currentUid: String,
-    theme: ChatTheme,
-    activeStickerMessageId: String?,
-    onStickerTap: (LiraPrivateMessage) -> Unit,
-    messageText: String,
-    isLoading: Boolean,
-    isSending: Boolean,
-    errorMessage: String,
     replyMessage: LiraPrivateMessage?,
     editingMessage: LiraPrivateMessage?,
     showVoiceNoteComposer: Boolean,
@@ -1668,7 +1536,7 @@ private fun PrivateChatConversationScreen(
     onOptions: () -> Unit,
     onMessageChange: (String) -> Unit,
     onSend: () -> Unit,
-    onOpenStickers: () -> Unit,
+        onOpenStickers: () -> Unit,
     onStartVoiceNote: () -> Unit,
     onReply: (LiraPrivateMessage) -> Unit,
     onCopy: (LiraPrivateMessage) -> Unit,
@@ -2148,7 +2016,7 @@ private fun ChatPhoneCallIcon(modifier: Modifier = Modifier) {
                 size.width * 0.75f,
                 size.height * 0.88f
             )
-            cubicTo(
+                        cubicTo(
                 size.width * 0.91f,
                 size.height * 0.89f,
                 size.width * 0.94f,
@@ -2308,3 +2176,5 @@ private fun ChatSendIcon(
         )
     }
 }
+
+                
