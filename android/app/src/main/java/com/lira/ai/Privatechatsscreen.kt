@@ -486,7 +486,7 @@ fun PrivateChatsScreen(
                                     errorMessage = ""
                                     showChatOptions = false
                                     showThemePicker = false
-                                                                     },
+                                                                                                         },
                                 onToggleFavorite = {
                                     updateConversationPreference(
                                         conversation,
@@ -611,7 +611,9 @@ fun PrivateChatsScreen(
                                 PrivateCallActivity.createOutgoingIntent(
                                     context,
                                     contact.conversationId,
-                                    "video"
+                                    "video",
+                                    contact.participantName,
+                                    contact.participantPhotoUrl
                                 )
                             )
                         }
@@ -627,7 +629,9 @@ fun PrivateChatsScreen(
                                 PrivateCallActivity.createOutgoingIntent(
                                     context,
                                     contact.conversationId,
-                                    "audio"
+                                    "audio",
+                                    contact.participantName,
+                                    contact.participantPhotoUrl
                                 )
                             )
                         }
@@ -799,8 +803,8 @@ fun PrivateChatsScreen(
                             Box {
                                 if (messageText.isEmpty()) {
                                     Text(
-                                                                                                                       "Escribe un mensaje...",
-                                                                                color = ChatMuted,
+                                                                                                                        "Escribe un mensaje...",
+                                                                                 color = ChatMuted,
                                         fontSize = 13.sp
                                     )
                                                                     }
@@ -969,8 +973,7 @@ fun PrivateChatsScreen(
                         val cleanId = recipientLiraId
                             .trim()
                             .removePrefix("@")
-
-                        if (cleanId.isBlank()) {
+                                                    if (cleanId.isBlank()) {
                             errorMessage = "Escribe un identificador LIRA."
                         } else {
                             isCreatingConversation = true
@@ -1475,7 +1478,6 @@ private fun ChatGroupIcon() {
         )
     }
 }
-
 @Composable
 private fun ChatStickerIcon(modifier: Modifier = Modifier) {
     Canvas(modifier.size(25.dp)) {
