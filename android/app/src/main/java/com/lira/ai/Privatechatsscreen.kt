@@ -87,9 +87,11 @@ fun PrivateChatsScreen(
     var conversations by remember {
         mutableStateOf<List<LiraPrivateConversation>>(emptyList())
     }
+
     var messages by remember {
         mutableStateOf<List<LiraPrivateMessage>>(emptyList())
     }
+
     var selectedConversation by remember {
         mutableStateOf<LiraPrivateConversation?>(null)
     }
@@ -102,9 +104,11 @@ fun PrivateChatsScreen(
     var replyMessage by remember {
         mutableStateOf<LiraPrivateMessage?>(null)
     }
+
     var editingMessage by remember {
         mutableStateOf<LiraPrivateMessage?>(null)
     }
+
     var pendingDeleteMessage by remember {
         mutableStateOf<LiraPrivateMessage?>(null)
     }
@@ -115,7 +119,9 @@ fun PrivateChatsScreen(
     var showThemePicker by remember { mutableStateOf(false) }
     var showVoiceNoteComposer by remember { mutableStateOf(false) }
     var showStickerPanel by remember { mutableStateOf(false) }
-    var activeStickerMessageId by remember { mutableStateOf<String?>(null) }
+    var activeStickerMessageId by remember {
+        mutableStateOf<String?>(null)
+    }
     var showStickerCreator by remember { mutableStateOf(false) }
 
     var isLoadingConversations by remember { mutableStateOf(false) }
@@ -350,7 +356,8 @@ fun PrivateChatsScreen(
             )
         }
     }
-        LaunchedEffect(refreshCounter) {
+
+    LaunchedEffect(refreshCounter) {
         loadConversations()
     }
 
@@ -359,6 +366,7 @@ fun PrivateChatsScreen(
         messageRefreshCounter
     ) {
         activeStickerMessageId = null
+
         val conversationId = selectedConversation?.conversationId
 
         if (conversationId == null) {
@@ -398,7 +406,8 @@ fun PrivateChatsScreen(
 
         matchesSearch && matchesFilter
     }
-        if (showStickerCreator) {
+
+    if (showStickerCreator) {
         LiraStickerScreen(
             onBack = {
                 showStickerCreator = false
@@ -464,8 +473,11 @@ fun PrivateChatsScreen(
             activeStickerMessageId = activeStickerMessageId,
             onStickerTap = { message ->
                 activeStickerMessageId =
-                    if (activeStickerMessageId == message.messageId) null
-                    else message.messageId
+                    if (activeStickerMessageId == message.messageId) {
+                        null
+                    } else {
+                        message.messageId
+                    }
             },
             messageText = messageText,
             isLoading = isLoadingMessages,
@@ -590,7 +602,9 @@ fun PrivateChatsScreen(
         !showStickerCreator
     ) {
         ModalBottomSheet(
-            onDismissRequest = { showStickerPanel = false },
+            onDismissRequest = {
+                showStickerPanel = false
+            },
             sheetState = rememberModalBottomSheetState(
                 skipPartiallyExpanded = false
             ),
@@ -601,42 +615,14 @@ fun PrivateChatsScreen(
             LiraStickerPanel(
                 stickers = emptyList(),
                 modifier = Modifier.fillMaxWidth(),
-                onClose = { showStickerPanel = false },
+                onClose = {
+                    showStickerPanel = false
+                },
                 onCreateSticker = {
                     showStickerPanel = false
                     showStickerCreator = true
                 },
-                onStickerSelected = { sticker ->
-                    val conversation = selectedConversation
-                    if (conversation != null && !isSendingMessage) {
-                        showStickerPanel = false
-                        isSendingMessage = true
-                        LiraStickerChatSender.sendSticker(
-                            context = context,
-                            conversationId = conversation.conversationId,
-                            stickerId = sticker.id
-                        ) { result ->
-                            isSendingMessage = false
-                            result.fold(
-                                onSuccess = { sent ->
-                                    if (selectedConversation?.conversationId ==
-                                        conversation.conversationId
-                                    ) messages = messages + sent
-                                    refreshCounter++
-                                },
-                                onFailure = {
-                                    errorMessage = it.localizedMessage
-                                        ?: "No se pudo enviar el sticker."
-                                }
-                            )
-                        }
-                    }
-                }
-            )
-        }
-    }
-
-    if (showNewConversation) {
+                    if (showNewConversation) {
         AlertDialog(
             onDismissRequest = {
                 if (!isCreatingConversation) {
@@ -766,7 +752,8 @@ fun PrivateChatsScreen(
             }
         )
     }
-        val activeConversationId = selectedConversation?.conversationId
+
+    val activeConversationId = selectedConversation?.conversationId
 
     if (
         showThemePicker &&
@@ -797,7 +784,7 @@ fun PrivateChatsScreen(
                                     )
 
                         Row(
-                                                        modifier = Modifier
+                            modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
@@ -931,6 +918,7 @@ fun PrivateChatsScreen(
                             )
 
                             selectedConversation = null
+                            activeStickerMessageId = null
                             showChatOptions = false
                         }
                     ) {
@@ -1059,11 +1047,10 @@ private fun ConversationListScreen(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "‹",
-                color = ChatWhite,
-                fontSize = 30.sp,
-                modifier = Modifier.clickable(onClick = onBack)
+            ChatBackIcon(
+                modifier = Modifier
+                    .size(25.dp)
+                    .clickable(onClick = onBack)
             )
 
             Spacer(Modifier.width(12.dp))
@@ -1076,11 +1063,10 @@ private fun ConversationListScreen(
                 modifier = Modifier.weight(1f)
             )
 
-            Text(
-                "↻",
-                color = ChatSilver,
-                fontSize = 22.sp,
-                modifier = Modifier.clickable(onClick = onRefresh)
+            ChatRefreshIcon(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clickable(onClick = onRefresh)
             )
         }
 
@@ -1102,10 +1088,8 @@ private fun ConversationListScreen(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "⌕",
-                    color = ChatSilver,
-                    fontSize = 20.sp
+                ChatSearchIcon(
+                    modifier = Modifier.size(19.dp)
                 )
 
                 Spacer(Modifier.width(8.dp))
@@ -1197,43 +1181,982 @@ private fun ConversationListScreen(
                                 Text(
                                     if (selectedFilter == filter) {
                                         "✓  $filter"
-                                        @Composable
-private fun ChatStickerIcon(
-    modifier: Modifier = Modifier,
-    iconSize: androidx.compose.ui.unit.Dp = 24.dp
+                                    } else {
+                                        filter
+                                    },
+                                    color = ChatWhite
+                                )
+                            },
+                            onClick = {
+                                onFilterSelected(filter)
+                                onFilterMenuChange(false)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (errorMessage.isNotBlank()) {
+            Text(
+                errorMessage,
+                color = ChatError,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(
+                    horizontal = 17.dp,
+                    vertical = 8.dp
+                )
+            )
+        }
+
+        when {
+            isLoading && conversations.isEmpty() -> {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = ChatWhite
+                        @Composable
+private fun ConversationRow(
+    conversation: LiraPrivateConversation,
+    onClick: () -> Unit,
+    onFavorite: () -> Unit,
+    onArchive: () -> Unit
 ) {
-    Canvas(modifier.size(iconSize)) {
+    var menuExpanded by remember(conversation.conversationId) {
+        mutableStateOf(false)
+    }
+
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(
+                    horizontal = 5.dp,
+                    vertical = 12.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ContactAvatar(
+                initial = conversation.participantName
+                    .firstOrNull()
+                    ?.uppercase() ?: "U"
+            )
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(
+                Modifier.weight(1f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        conversation.participantName,
+                        color = ChatWhite,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1
+                    )
+
+                    Text(
+                        formatChatTime(conversation.lastMessageAt),
+                        color = ChatMuted,
+                        fontSize = 10.sp
+                    )
+                }
+
+                Spacer(Modifier.height(5.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        conversation.lastMessage.ifBlank {
+                            "@${conversation.participantLiraId}"
+                        },
+                        color = ChatSilver,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    if (conversation.isUnread) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(ChatSilver)
+                        )
+                    }
+
+                    if (conversation.isFavorite) {
+                        Text(
+                            " ★",
+                            color = ChatSilver,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            Box {
+                ChatMoreIcon(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clickable {
+                            menuExpanded = true
+                        }
+                        .padding(3.dp)
+                )
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = {
+                        menuExpanded = false
+                    },
+                    containerColor = ChatGraphite
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (conversation.isFavorite) {
+                                    "Quitar de favoritos"
+                                } else {
+                                    "Añadir a favoritos"
+                                },
+                                color = ChatWhite
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onFavorite()
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (conversation.isArchived) {
+                                    "Desarchivar"
+                                } else {
+                                    "Archivar"
+                                },
+                                color = ChatWhite
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onArchive()
+                        }
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(
+            color = ChatCharcoal.copy(alpha = 0.45f),
+            thickness = 0.6.dp
+        )
+    }
+}
+
+@Composable
+private fun PrivateChatConversationScreen(
+    contact: LiraPrivateConversation,
+    messages: List<LiraPrivateMessage>,
+    currentUid: String,
+    theme: ChatTheme,
+    activeStickerMessageId: String?,
+    onStickerTap: (LiraPrivateMessage) -> Unit,
+    messageText: String,
+    isLoading: Boolean,
+    isSending: Boolean,
+    errorMessage: String,
+    replyMessage: LiraPrivateMessage?,
+    editingMessage: LiraPrivateMessage?,
+    showVoiceNoteComposer: Boolean,
+    isSendingVoiceNote: Boolean,
+    onBack: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onVideoCall: () -> Unit,
+    onAudioCall: () -> Unit,
+    onOptions: () -> Unit,
+    onMessageChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onOpenStickers: () -> Unit,
+    onStartVoiceNote: () -> Unit,
+    onReply: (LiraPrivateMessage) -> Unit,
+    onCopy: (LiraPrivateMessage) -> Unit,
+    onEdit: (LiraPrivateMessage) -> Unit,
+    onDelete: (LiraPrivateMessage) -> Unit,
+    onClearComposer: () -> Unit,
+    onVoiceNoteCancel: () -> Unit,
+    onVoiceNoteSending: (Boolean) -> Unit,
+    onVoiceNoteSent: (LiraPrivateMessage) -> Unit,
+    onVoiceNoteError: (String) -> Unit,
+    onMediaSent: (LiraPrivateMessage) -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(theme.background)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(ChatBlack.copy(alpha = 0.96f))
+                .padding(
+                    horizontal = 11.dp,
+                    vertical = 11.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChatBackIcon(
+                modifier = Modifier
+                    .size(23.dp)
+                    .clickable(onClick = onBack)
+            )
+
+            Spacer(Modifier.width(8.dp))
+
+            ContactAvatar(
+                initial = contact.participantName
+                    .firstOrNull()
+                    ?.uppercase() ?: "U",
+                modifier = Modifier.clickable(onClick = onOpenProfile)
+            )
+
+            Spacer(Modifier.width(10.dp))
+
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpenProfile)
+            ) {
+                Text(
+                    contact.participantName,
+                    color = ChatWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+
+                Text(
+                    if (contact.participantLiraId.isNotBlank()) {
+                        "@${contact.participantLiraId.removePrefix("@")}"
+                    } else {
+                        "Cuenta LIRA"
+                    },
+                    color = ChatMuted,
+                    fontSize = 11.sp
+                )
+            }
+
+            ChatVideoCallIcon(
+                modifier = Modifier
+                    .size(23.dp)
+                    .clickable(onClick = onVideoCall)
+                    .padding(2.dp)
+            )
+
+            Spacer(Modifier.width(15.dp))
+
+            ChatPhoneCallIcon(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clickable(onClick = onAudioCall)
+                    .padding(2.dp)
+            )
+
+            Spacer(Modifier.width(15.dp))
+
+            ChatMoreIcon(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clickable(onClick = onOptions)
+                    .padding(2.dp)
+            )
+        }
+
+        if (errorMessage.isNotBlank()) {
+            Text(
+                errorMessage,
+                color = ChatError,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(
+                    horizontal = 13.dp,
+                    vertical = 6.dp
+                )
+            )
+        }
+
+        if (isLoading && messages.isEmpty()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = ChatWhite
+                )
+            }
+        } else {
+            LazyColumn(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    horizontal = 13.dp,
+                    vertical = 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
+            ) {
+                if (messages.isEmpty()) {
+                    item {
+                        Text(
+                            "Esta conversación acaba de comenzar.",
+                            color = ChatMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 30.dp)
+                        )
+                    }
+                }
+
+                items(
+                    messages,
+                    key = { it.messageId }
+                ) { message ->
+                    LiraPrivateMessageBubble(
+                        message = message,
+                        mine = message.senderUid == currentUid,
+                        sentBubble = theme.sentBubble,
+                        receivedBubble = theme.receivedBubble,
+                        isStickerPlaying =
+                            activeStickerMessageId == message.messageId,
+                        onStickerTap = {
+                            onStickerTap(message)
+                        },
+                        onReply = {
+                            onReply(message)
+                        },
+                        onCopy = {
+                            onCopy(message)
+                        },
+                        onEdit = {
+                            onEdit(message)
+                        },
+                        onDeleteForMe = {
+                            onDelete(message)
+                        },
+                        onDeleteForEveryone = {
+                            onDelete(message)
+                        }
+                    )
+                }
+            }
+        }
+
+        if (showVoiceNoteComposer) {
+            LiraVoiceNoteRecorder(
+                isSending = isSendingVoiceNote,
+                onCancel = {
+                    if (!isSendingVoiceNote) {
+                        onVoiceNoteCancel()
+                    }
+                },
+                onSend = { audioBytes, durationMs ->
+                    onVoiceNoteSending(true)
+
+                    LiraVoiceNotesApi.sendVoiceNote(
+                        conversationId = contact.conversationId,
+                        audioBytes = audioBytes,
+                        durationMs = durationMs
+                    ) { result ->
+                        onVoiceNoteSending(false)
+
+                        result.fold(
+                            onSuccess = {
+                                onVoiceNoteSent(it)
+                            },
+                            onFailure = {
+                                onVoiceNoteError(
+                                    it.localizedMessage
+                                        ?: "No se pudo enviar la nota de voz."
+                                )
+                            }
+                        )
+                    }
+                }
+            )
+        }
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(ChatBlack.copy(alpha = 0.97f))
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(
+                    horizontal = 9.dp,
+                    vertical = 9.dp
+                )
+        ) {
+            if (
+                replyMessage != null ||
+                editingMessage != null
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ChatCharcoal)
+                        .padding(
+                            horizontal = 11.dp,
+                            vertical = 8.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        Modifier.weight(1f)
+                    ) {
+                        Text(
+                            if (editingMessage != null) {
+                                "Editando mensaje"
+                            } else {
+                                "Respondiendo"
+                            },
+                            color = ChatWhite,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Text(
+                            (editingMessage ?: replyMessage)
+                                ?.text.orEmpty(),
+                            color = ChatSilver,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+
+                    Text(
+                        "×",
+                        color = ChatWhite,
+                        fontSize = 21.sp,
+                        modifier = Modifier.clickable {
+                            onClearComposer()
+                        }
+                    )
+                }
+
+                Spacer(Modifier.height(7.dp))
+            }
+                        Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ChatStickerIcon(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clickable(onClick = onOpenStickers)
+                        .padding(2.dp)
+                )
+
+                Spacer(Modifier.width(8.dp))
+
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(25.dp))
+                        .background(ChatGraphite)
+                        .padding(
+                            horizontal = 13.dp,
+                            vertical = 12.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicTextField(
+                        value = messageText,
+                        onValueChange = {
+                            if (it.length <= 4000) {
+                                onMessageChange(it)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = false,
+                        maxLines = 4,
+                        textStyle = TextStyle(
+                            color = ChatWhite,
+                            fontSize = 14.sp
+                        ),
+                        decorationBox = { inner ->
+                            Box {
+                                if (messageText.isEmpty()) {
+                                    Text(
+                                        "Escribe un mensaje...",
+                                        color = ChatMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
+
+                                inner()
+                            }
+                        }
+                    )
+
+                    Spacer(Modifier.width(8.dp))
+
+                    LiraPrivateMediaPreview(
+                        conversationId = contact.conversationId,
+                        enabled = !isSending,
+                        onMessageSent = { sent ->
+                            onMediaSent(sent)
+                        },
+                        onError = onVoiceNoteError
+                    )
+                }
+
+                Spacer(Modifier.width(8.dp))
+
+                if (messageText.isBlank()) {
+                    ChatMicrophoneIcon(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clickable {
+                                if (
+                                    !showVoiceNoteComposer &&
+                                    !isSendingVoiceNote
+                                ) {
+                                    onStartVoiceNote()
+                                }
+                            }
+                            .padding(2.dp)
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .size(43.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isSending) {
+                                    ChatCharcoal
+                                } else {
+                                    ChatAccent
+                                }
+                            )
+                            .clickable(
+                                enabled = !isSending,
+                                onClick = onSend
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSending) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                color = ChatWhite,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            ChatSendIcon(
+                                modifier = Modifier.size(20.dp),
+                                color = ChatBlack
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactAvatar(
+    initial: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .background(ChatCharcoal),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            initial,
+            color = ChatWhite,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+private fun formatChatTime(value: String?): String {
+    if (value.isNullOrBlank()) return ""
+
+    return try {
+        value.substringAfter("T").take(5)
+    } catch (_: Exception) {
+        ""
+    }
+}
+@Composable
+private fun ChatBackIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val path = Path().apply {
+            moveTo(size.width * 0.76f, size.height * 0.12f)
+            lineTo(size.width * 0.30f, size.height * 0.50f)
+            lineTo(size.width * 0.76f, size.height * 0.88f)
+        }
+
+        drawPath(
+            path = path,
+            color = ChatWhite,
+            style = Stroke(2.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun ChatRefreshIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
         val stroke = 1.8.dp.toPx()
 
-        drawRoundRect(
-            ChatSilver,
-            Offset(size.width * 0.12f, size.height * 0.12f),
-            Size(size.width * 0.76f, size.height * 0.76f),
-            CornerRadius(6.dp.toPx()),
-            style = Stroke(stroke)
-        )
+        val path = Path().apply {
+            moveTo(size.width * 0.78f, size.height * 0.37f)
+            lineTo(size.width * 0.78f, size.height * 0.12f)
+            lineTo(size.width * 0.55f, size.height * 0.12f)
 
-        drawCircle(
-            ChatSilver,
-            size.minDimension * 0.035f,
-            Offset(size.width * 0.39f, size.height * 0.42f)
-        )
+            moveTo(size.width * 0.78f, size.height * 0.12f)
+            cubicTo(
+                size.width * 0.98f,
+                size.height * 0.35f,
+                size.width * 0.94f,
+                size.height * 0.70f,
+                size.width * 0.66f,
+                size.height * 0.84f
+            )
 
-        drawCircle(
-            ChatSilver,
-            size.minDimension * 0.035f,
-            Offset(size.width * 0.62f, size.height * 0.42f)
-        )
+            cubicTo(
+                size.width * 0.37f,
+                size.height * 0.98f,
+                size.width * 0.08f,
+                size.height * 0.77f,
+                size.width * 0.10f,
+                size.height * 0.47f
+            )
 
-        drawArc(
-            ChatSilver,
-            15f,
-            150f,
-            false,
-            Offset(size.width * 0.34f, size.height * 0.42f),
-            Size(size.width * 0.34f, size.height * 0.30f),
+            cubicTo(
+                size.width * 0.11f,
+                size.height * 0.25f,
+                size.width * 0.27f,
+                size.height * 0.12f,
+                size.width * 0.43f,
+                size.height * 0.12f
+            )
+        }
+
+        drawPath(
+            path = path,
+            color = ChatSilver,
             style = Stroke(stroke)
         )
     }
 }
+
+@Composable
+private fun ChatSearchIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.8.dp.toPx()
+
+        drawCircle(
+            color = ChatSilver,
+            radius = size.minDimension * 0.30f,
+            center = Offset(
+                size.width * 0.42f,
+                size.height * 0.40f
+            ),
+            style = Stroke(stroke)
+        )
+
+        drawLine(
+            color = ChatSilver,
+            start = Offset(
+                size.width * 0.63f,
+                size.height * 0.63f
+            ),
+            end = Offset(
+                size.width * 0.91f,
+                size.height * 0.91f
+            ),
+            strokeWidth = stroke
+        )
+    }
+}
+
+@Composable
+private fun ChatVideoCallIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.8.dp.toPx()
+
+        drawRoundRect(
+            color = ChatWhite,
+            topLeft = Offset(
+                size.width * 0.08f,
+                size.height * 0.22f
+            ),
+            size = Size(
+                size.width * 0.58f,
+                size.height * 0.56f
+            ),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+            style = Stroke(stroke)
+        )
+
+        val lens = Path().apply {
+            moveTo(size.width * 0.70f, size.height * 0.39f)
+            lineTo(size.width * 0.94f, size.height * 0.25f)
+            lineTo(size.width * 0.94f, size.height * 0.75f)
+            lineTo(size.width * 0.70f, size.height * 0.61f)
+            close()
+        }
+
+        drawPath(
+            path = lens,
+            color = ChatWhite,
+            style = Stroke(stroke)
+        )
+    }
+}
+
+@Composable
+private fun ChatPhoneCallIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val path = Path().apply {
+            moveTo(size.width * 0.25f, size.height * 0.12f)
+            cubicTo(
+                size.width * 0.14f,
+                size.height * 0.17f,
+                size.width * 0.14f,
+                size.height * 0.31f,
+                size.width * 0.22f,
+                size.height * 0.47f
+            )
+            cubicTo(
+                size.width * 0.34f,
+                size.height * 0.69f,
+                size.width * 0.54f,
+                size.height * 0.86f,
+                size.width * 0.75f,
+                size.height * 0.88f
+            )
+            cubicTo(
+                size.width * 0.91f,
+                size.height * 0.89f,
+                size.width * 0.94f,
+                size.height * 0.75f,
+                size.width * 0.86f,
+                size.height * 0.65f
+            )
+            lineTo(size.width * 0.72f, size.height * 0.53f)
+            lineTo(size.width * 0.57f, size.height * 0.65f)
+            cubicTo(
+                size.width * 0.46f,
+                size.height * 0.60f,
+                size.width * 0.37f,
+                size.height * 0.50f,
+                size.width * 0.34f,
+                size.height * 0.39f
+            )
+            lineTo(size.width * 0.45f, size.height * 0.25f)
+            lineTo(size.width * 0.34f, size.height * 0.12f)
+            close()
+        }
+
+        drawPath(
+            path = path,
+            color = ChatWhite,
+            style = Stroke(1.8.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun ChatMoreIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val radius = size.minDimension * 0.075f
+        val centerX = size.width * 0.50f
+
+        drawCircle(
+            color = ChatWhite,
+            radius = radius,
+            center = Offset(centerX, size.height * 0.20f)
+        )
+
+        drawCircle(
+            color = ChatWhite,
+            radius = radius,
+            center = Offset(centerX, size.height * 0.50f)
+        )
+
+        drawCircle(
+            color = ChatWhite,
+            radius = radius,
+            center = Offset(centerX, size.height * 0.80f)
+        )
+    }
+}
+
+@Composable
+private fun ChatStickerIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.8.dp.toPx()
+
+        drawRoundRect(
+            color = ChatSilver,
+            topLeft = Offset(
+                size.width * 0.10f,
+                size.height * 0.10f
+            ),
+            size = Size(
+                size.width * 0.80f,
+                size.height * 0.80f
+            ),
+            cornerRadius = CornerRadius(5.dp.toPx()),
+            style = Stroke(stroke)
+        )
+
+        drawCircle(
+            color = ChatSilver,
+            radius = size.minDimension * 0.035f,
+            center = Offset(
+                size.width * 0.39f,
+                size.height * 0.42f
+            )
+        )
+
+        drawCircle(
+            color = ChatSilver,
+            radius = size.minDimension * 0.035f,
+            center = Offset(
+                size.width * 0.62f,
+                size.height * 0.42f
+            )
+        )
+
+        val smile = Path().apply {
+            moveTo(size.width * 0.34f, size.height * 0.58f)
+            cubicTo(
+                size.width * 0.42f,
+                size.height * 0.75f,
+                size.width * 0.61f,
+                size.height * 0.75f,
+                size.width * 0.69f,
+                size.height * 0.58f
+            )
+        }
+
+        drawPath(
+            path = smile,
+            color = ChatSilver,
+            style = Stroke(stroke)
+        )
+    }
+}
+
+@Composable
+private fun ChatMicrophoneIcon(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.8.dp.toPx()
+
+        drawRoundRect(
+            color = ChatWhite,
+            topLeft = Offset(
+                size.width * 0.36f,
+                size.height * 0.08f
+            ),
+            size = Size(
+                size.width * 0.28f,
+                size.height * 0.52f
+            ),
+            cornerRadius = CornerRadius(8.dp.toPx()),
+            style = Stroke(stroke)
+        )
+
+        val base = Path().apply {
+            moveTo(size.width * 0.20f, size.height * 0.48f)
+            cubicTo(
+                size.width * 0.20f,
+                size.height * 0.78f,
+                size.width * 0.80f,
+                size.height * 0.78f,
+                size.width * 0.80f,
+                size.height * 0.48f
+            )
+
+            moveTo(size.width * 0.50f, size.height * 0.78f)
+            lineTo(size.width * 0.50f, size.height * 0.94f)
+
+            moveTo(size.width * 0.34f, size.height * 0.94f)
+            lineTo(size.width * 0.66f, size.height * 0.94f)
+        }
+
+        drawPath(
+            path = base,
+            color = ChatWhite,
+            style = Stroke(stroke)
+        )
+    }
+}
+
+@Composable
+private fun ChatSendIcon(
+    modifier: Modifier = Modifier,
+    color: Color = ChatBlack
+) {
+    Canvas(modifier = modifier) {
+        val path = Path().apply {
+            moveTo(size.width * 0.12f, size.height * 0.12f)
+            lineTo(size.width * 0.90f, size.height * 0.50f)
+            lineTo(size.width * 0.12f, size.height * 0.88f)
+            lineTo(size.width * 0.28f, size.height * 0.53f)
+            lineTo(size.width * 0.65f, size.height * 0.50f)
+            lineTo(size.width * 0.28f, size.height * 0.47f)
+            close()
+        }
+
+        drawPath(
+            path = path,
+            color = color
+        )
+    }
+}
+
+        
     
+       
