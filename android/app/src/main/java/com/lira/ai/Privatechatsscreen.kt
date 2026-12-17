@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -24,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +62,7 @@ fun PrivateChatsScreen(
     onOpenProfile: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
 
     val themes = remember {
@@ -112,7 +115,7 @@ fun PrivateChatsScreen(
     var refreshCounter by remember { mutableIntStateOf(0) }
     var messageRefreshCounter by remember { mutableIntStateOf(0) }
 
-    // Control de reproducción: solo un sticker puede sonar a la vez.
+    // Solo un sticker puede reproducirse a la vez.
     var activeStickerMessageId by remember {
         mutableStateOf<String?>(null)
     }
@@ -122,7 +125,7 @@ fun PrivateChatsScreen(
         mutableStateOf<LiraPrivateMessage?>(null)
     }
 
-    // Edición de mensajes propios.
+    // Mensaje propio que se está editando.
     var editingMessage by remember {
         mutableStateOf<LiraPrivateMessage?>(null)
     }
@@ -288,7 +291,8 @@ fun PrivateChatsScreen(
             isSendingMessage
         ) return
 
-        val reply = replyMessage
+        val messageBeingEdited = editingMessage
+        val messageBeingReplied = replyMessage
         isSendingMessage = true
         errorMessage = ""
 
@@ -296,12 +300,22 @@ fun PrivateChatsScreen(
             isSendingMessage = false
 
             result.fold(
-                onSuccess = { sentMessage ->
+                onSuccess = { savedMessage ->
                     if (
                         selectedConversation?.conversationId ==
                         conversationId
                     ) {
-                        messages = messages + sentMessage
+                        messages = if (messageBeingEdited != null) {
+                            messages.map {
+                                if (it.messageId == messageBeingEdited.messageId) {
+                                    savedMessage
+                                } else {
+                                    it
+                                }
+                            }
+                        } else {
+                            messages + savedMessage
+                        }
                         messageText = ""
                         replyMessage = null
                         editingMessage = null
@@ -310,24 +324,39 @@ fun PrivateChatsScreen(
                 },
                 onFailure = { error ->
                     errorMessage = error.localizedMessage
-                        ?: "No se pudo enviar el mensaje."
+                        ?: if (messageBeingEdited != null) {
+                            "No se pudo editar el mensaje."
+                        } else {
+                            "No se pudo enviar el mensaje."
+                        }
                 }
             )
         }
 
-        if (reply != null) {
-            LiraPrivateChatApi.sendMessageWithReply(
-                conversationId = conversationId,
-                message = cleanText,
-                replyToMessageId = reply.messageId,
-                callback = callback
-            )
-        } else {
-            LiraPrivateChatApi.sendMessage(
-                conversationId = conversationId,
-                message = cleanText,
-                callback = callback
-            )
+        when {
+            messageBeingEdited != null -> {
+                LiraPrivateChatApi.editMessage(
+                    conversationId = conversationId,
+                    messageId = messageBeingEdited.messageId,
+                    newText = cleanText,
+                    callback = callback
+                )
+            }
+            messageBeingReplied != null -> {
+                LiraPrivateChatApi.sendMessageWithReply(
+                    conversationId = conversationId,
+                    message = cleanText,
+                    replyToMessageId = messageBeingReplied.messageId,
+                    callback = callback
+                )
+            }
+            else -> {
+                LiraPrivateChatApi.sendMessage(
+                    conversationId = conversationId,
+                    message = cleanText,
+                    callback = callback
+                )
+            }
         }
     }
 
@@ -402,11 +431,7 @@ fun PrivateChatsScreen(
                     fontSize = 27.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
-                                        color = ChatWhite,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                                    )
+                )
 
                 Text(
                     "↻",
@@ -533,21 +558,44 @@ fun PrivateChatsScreen(
                             text = {
                                 Text("Todos", color = ChatSilver)
                             },
-                            onClick = {
-                                selectedFilter = "Todos"
-                                showFilterMenu = false
-                            }
-                        )
+                                            ChatPhoneIcon(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            context.startActivity(
+                                PrivateCallActivity.createOutgoingIntent(
+                                    context,
+                                    contact.conversationId,
+                                    "audio",
+                                    contact.participantName,
+                                    contact.participantPhotoUrl.orEmpty()
+                                )
+                            )
+                        }
+                        .padding(9.dp),
+                    iconSize = 22.dp
+                )
+
+                Text(
+                    "↻",
+                    color = ChatSilver,
+                    fontSize = 21.sp,
+                    modifier = Modifier.clickable {
+                        messageRefreshCounter++
                     }
-                }
+                )
+
+                Spacer(Modifier.width(12.dp))
+
+                Text(
+                    "⋮",
+                    color = ChatWhite,
+                    fontSize = 23.sp,
+                    modifier = Modifier.clickable {
+                        showChatOptions = true
+                    }
+                )
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 18.dp),
-                color = ChatCharcoal.copy(alpha = 0.7f)
-            )
 
             if (errorMessage.isNotBlank()) {
                 Text(
@@ -555,176 +603,451 @@ fun PrivateChatsScreen(
                     color = ChatError,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(
-                        horizontal = 18.dp,
-                        vertical = 8.dp
+                        horizontal = 14.dp,
+                        vertical = 7.dp
                     )
                 )
             }
 
-            when {
-                isLoadingConversations && conversations.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = ChatWhite)
-                    }
+            if (isLoadingMessages && messages.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = ChatWhite)
                 }
-
-                filteredConversations.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(25.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        horizontal = 15.dp,
+                        vertical = 18.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    if (messages.isEmpty()) {
+                        item {
                             Text(
-                                if (searchText.isBlank()) {
-                                    "Todavía no tienes conversaciones."
-                                } else {
-                                    "No se encontraron conversaciones."
-                                },
-                                color = ChatSilver,
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.Center
-                            )
-
-                            Spacer(Modifier.height(12.dp))
-
-                            Text(
-                                "Pulsa + para iniciar un chat.",
+                                "Esta conversación acaba de comenzar.",
                                 color = ChatMuted,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 30.dp),
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
-                }
 
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(
-                            horizontal = 15.dp,
-                            vertical = 8.dp
+                    items(
+                        messages,
+                        key = { it.messageId }
+                    ) { message ->
+                        PrivateMessageItem(
+                            message = message,
+                            mine = message.senderUid == currentUid,
+                            theme = activeTheme,
+                            currentUid = currentUid,
+                            isStickerPlaying =
+                                activeStickerMessageId == message.messageId,
+                            onStickerTap = {
+                                activeStickerMessageId =
+                                    if (activeStickerMessageId == message.messageId) {
+                                        null
+                                    } else {
+                                        message.messageId
+                                    }
+                            },
+                            onReply = {
+                                replyMessage = message
+                                editingMessage = null
+                                messageText = ""
+                            },
+                            onCopy = {
+                                if (message.text.isNotBlank()) {
+                                    clipboardManager.setText(
+                                        AnnotatedString(message.text)
+                                    )
+                                }
+                            },
+                            onEdit = {
+                                if (
+                                    message.senderUid == currentUid &&
+                                    message.messageType.equals(
+                                        "text",
+                                        ignoreCase = true
+                                    ) &&
+                                    !message.deletedForEveryone
+                                ) {
+                                    editingMessage = message
+                                    replyMessage = null
+                                    messageText = message.text
+                                }
+                            },
+                            onDeleteForMe = {
+                                deleteMessage(message, false)
+                            },
+                            onDeleteForEveryone = {
+                                deleteMessage(message, true)
+                            }
                         )
-                    ) {
-                        items(
-                            filteredConversations,
-                            key = { it.conversationId }
-                        ) { conversation ->
-                            PrivateConversationItem(
-                                conversation = conversation,
-                                onClick = {
-                                    selectedConversation = conversation
-                                    messageText = ""
-                                    showVoiceNoteComposer = false
-                                    errorMessage = ""
-                                    showChatOptions = false
-                                    showThemePicker = false
+                    }
+                }
+            }
+
+            if (showVoiceNoteComposer) {
+                LiraVoiceNoteRecorder(
+                    isSending = isSendingVoiceNote,
+                    onCancel = {
+                        if (!isSendingVoiceNote) {
+                            showVoiceNoteComposer = false
+                        }
+                    },
+                    onSend = { audioBytes, durationMs ->
+                        isSendingVoiceNote = true
+                        errorMessage = ""
+
+                        LiraVoiceNotesApi.sendVoiceNote(
+                            conversationId = contact.conversationId,
+                            audioBytes = audioBytes,
+                            durationMs = durationMs
+                        ) { result ->
+                            isSendingVoiceNote = false
+
+                            result.fold(
+                                onSuccess = { voiceMessage ->
+                                    if (
+                                        selectedConversation?.conversationId ==
+                                        contact.conversationId
+                                    ) {
+                                        messages = messages + voiceMessage
+                                        showVoiceNoteComposer = false
+                                    }
+                                    refreshCounter++
                                 },
-                                onToggleFavorite = {
-                                    updateConversationPreference(
-                                        conversation,
-                                        isFavorite = !conversation.isFavorite
-                                    )
-                                },
-                                onToggleArchive = {
-                                    updateConversationPreference(
-                                        conversation,
-                                        isArchived = !conversation.isArchived
-                                    )
+                                onFailure = { error ->
+                                    if (
+                                        selectedConversation?.conversationId ==
+                                        contact.conversationId
+                                    ) {
+                                        errorMessage = error.localizedMessage
+                                            ?: "No se pudo enviar la nota de voz."
+                                    }
                                 }
                             )
                         }
                     }
+                )
+            }
+
+            val composerContext = editingMessage ?: replyMessage
+            if (composerContext != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ChatBlack.copy(alpha = 0.90f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (editingMessage != null) {
+                                "Editando mensaje"
+                            } else {
+                                "Respondiendo a " + if (
+                                    composerContext.senderUid == currentUid
+                                ) {
+                                    "ti"
+                                } else {
+                                    contact.participantName
+                                }
+                            },
+                            color = ChatAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            composerContext.text.ifBlank {
+                                when (composerContext.messageType.lowercase()) {
+                                    "sticker" -> "Sticker"
+                                    "voice" -> "Nota de voz"
+                                    "image" -> "Imagen"
+                                    "video" -> "Vídeo"
+                                    else -> "Mensaje"
+                                }
+                            },
+                            color = ChatSilver,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        "×",
+                        color = ChatSilver,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .clickable {
+                                editingMessage = null
+                                replyMessage = null
+                                messageText = ""
+                            }
+                            .padding(horizontal = 8.dp)
+                    )
                 }
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ChatBlack)
-                    .padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                Text("Inicio", color = ChatMuted, fontSize = 11.sp)
-
-                Text(
-                    "Mensajes",
-                    color = ChatWhite,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text("Explorar", color = ChatMuted, fontSize = 11.sp)
-                Text("Perfil", color = ChatMuted, fontSize = 11.sp)
-            }
-        }
-            } else {
-
-        val contact = selectedConversation!!
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(activeTheme.background)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(ChatBlack.copy(alpha = 0.94f))
-                    .padding(horizontal = 13.dp, vertical = 12.dp),
+                    .background(ChatBlack.copy(alpha = 0.96f))
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "‹",
-                    color = ChatWhite,
-                    fontSize = 31.sp,
-                    modifier = Modifier.clickable {
-                        selectedConversation = null
-                        messageText = ""
-                        showVoiceNoteComposer = false
-                        errorMessage = ""
-                        showThemePicker = false
-                        showChatOptions = false
-                        refreshCounter++
-                    }
+                ChatStickerIcon(
+                    modifier = Modifier
+                        .padding(horizontal = 5.dp)
+                        .clickable { showStickerPanel = true }
                 )
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(ChatGraphite)
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BasicTextField(
+                        value = messageText,
+                        onValueChange = {
+                            if (it.length <= 4000) {
+                                messageText = it
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = false,
+                        maxLines = 4,
+                        textStyle = TextStyle(
+                            color = ChatWhite,
+                            fontSize = 14.sp
+                        ),
+                        decorationBox = { inner ->
+                            Box {
+                                if (messageText.isEmpty()) {
+                                    Text(
+                                        "Escribe un mensaje...",
+                                        color = ChatMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                inner()
+                            }
+                        }
+                    )
+
+                    Spacer(Modifier.width(9.dp))
+                    Text("☺", color = ChatSilver, fontSize = 20.sp)
+                    Spacer(Modifier.width(12.dp))
+
+                    LiraPrivateMediaPreview(
+                        conversationId = contact.conversationId,
+                        enabled = !isSendingMessage && !isSendingVoiceNote,
+                        onMessageSent = { mediaMessage ->
+                            if (
+                                selectedConversation?.conversationId ==
+                                contact.conversationId
+                            ) {
+                                messages = messages + mediaMessage
+                                errorMessage = ""
+                            }
+                            refreshCounter++
+                        },
+                        onError = { error ->
+                            errorMessage = error
+                        },
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
 
                 Spacer(Modifier.width(9.dp))
 
-                ContactAvatar(
-                    initial = contact.participantName.firstOrNull()?.uppercase() ?: "U",
-                    modifier = Modifier.clickable {
-                        val liraId = contact.participantLiraId
+                if (messageText.isBlank()) {
+                    ChatMicrophoneIcon(
+                        modifier = Modifier
+                            .clickable {
+                                if (
+                                    !showVoiceNoteComposer &&
+                                    !isSendingVoiceNote
+                                ) {
+                                    showVoiceNoteComposer = true
+                                }
+                            }
+                            .padding(horizontal = 5.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isSendingMessage) ChatCharcoal else ChatAccent
+                            )
+                            .clickable(enabled = !isSendingMessage) {
+                                sendCurrentText()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSendingMessage) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(19.dp),
+                                color = ChatWhite,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            ChatSendIcon()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNewConversation) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isCreatingConversation) {
+                    showNewConversation = false
+                }
+            },
+            containerColor = ChatGraphite,
+            title = {
+                Text(
+                    "Nueva conversación",
+                    color = ChatWhite,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        "Escribe el identificador LIRA de la persona.",
+                        color = ChatSilver,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = recipientLiraId,
+                        onValueChange = {
+                            recipientLiraId = it
+                            errorMessage = ""
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = !isCreatingConversation,
+                        placeholder = {
+                            Text("@usuario123")
+                        },
+                        label = {
+                            Text("Identificador LIRA")
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = ChatWhite,
+                            unfocusedTextColor = ChatWhite,
+                            focusedBorderColor = ChatWhite,
+                            unfocusedBorderColor = ChatMuted,
+                            focusedLabelColor = ChatWhite,
+                            unfocusedLabelColor = ChatSilver,
+                            cursorColor = ChatWhite
+                        )
+                    )
+
+                    if (errorMessage.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            errorMessage,
+                            color = ChatError,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isCreatingConversation,
+                    onClick = {
+                        val cleanId = recipientLiraId
                             .trim()
                             .removePrefix("@")
 
-                        if (liraId.isNotBlank()) {
-                            onOpenProfile(liraId)
+                        if (cleanId.isBlank()) {
+                            errorMessage = "Escribe un identificador LIRA."
+                        } else {
+                            isCreatingConversation = true
+                            errorMessage = ""
+
+                            LiraPrivateChatApi.createConversation(
+                                recipientLiraId = cleanId
+                            ) { result ->
+                                isCreatingConversation = false
+
+                                result.fold(
+                                    onSuccess = { conversation ->
+                                        conversations =
+                                            conversations.filterNot {
+                                                it.conversationId ==
+                                                    conversation.conversationId
+                                            } + conversation
+
+                                        showNewConversation = false
+                                        selectedConversation = conversation
+                                        recipientLiraId = ""
+                                        messageText = ""
+                                        messages = emptyList()
+                                    },
+                                    onFailure = { error ->
+                                        errorMessage =
+                                            error.localizedMessage
+                                                ?: "No se pudo iniciar la conversación."
+                                    }
+                                )
+                            }
                         }
                     }
-                )
+                ) {
+                    Text(
+                        if (isCreatingConversation) {
+                            "Buscando..."
+                        } else {
+                            "Continuar"
+                        },
+                        color = ChatAccent
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isCreatingConversation,
+                    onClick = {
+                        showNewConversation = false
+                        errorMessage = ""
+                    }
+                ) {
+                    Text("Cancelar", color = ChatSilver)
+                }
+            }
+        )
+    }
 
-                Spacer(Modifier.width(10.dp))
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable {
-                            val liraId = contact.participantLiraId
-                                .trim()
-                                .removePrefix("@")
-
-                            if (liraId.isNotBlank()) {
-                                onOpenProfile(liraId)
-                            }
+    if (showThemePicker && selectedConversation != null) {
+                                 }
                         }
                 ) {
                     Text(
@@ -1087,7 +1410,7 @@ fun PrivateChatsScreen(
                         enabled = !isCreatingConversation,
                         placeholder = {
                             Text("@usuario123")
-                        },
+                                                    },
                         label = {
                             Text("Identificador LIRA")
                         },
@@ -1424,9 +1747,8 @@ fun PrivateChatsScreen(
             }
         )
     }
-}
-
-@Composable
+        }
+        @Composable
 private fun PrivateConversationItem(
     conversation: LiraPrivateConversation,
     onClick: () -> Unit,
@@ -1601,11 +1923,11 @@ private fun ChatGroupIcon() {
         )
 
         drawCircle(
-                        ChatWhite,
+            ChatWhite,
             size.minDimension * 0.11f,
             Offset(size.width * 0.70f, size.height * 0.36f),
             style = Stroke(stroke)
-                    )
+        )
 
         drawArc(
             ChatWhite,
@@ -1813,3 +2135,4 @@ private fun formatChatTime(value: String?): String {
         ""
     }
 }
+                  
