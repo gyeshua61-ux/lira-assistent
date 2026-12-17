@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -24,6 +23,11 @@ fun LiraPrivateMessageBubble(
     receivedBubble: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier
 ) {
+    val isSticker = message.messageType.equals(
+        "sticker",
+        ignoreCase = true
+    )
+
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) {
@@ -32,23 +36,33 @@ fun LiraPrivateMessageBubble(
             Alignment.Start
         }
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 290.dp)
-                .background(
-                    color = if (mine) sentBubble else receivedBubble,
-                    shape = RoundedCornerShape(
-                        topStart = 17.dp,
-                        topEnd = 17.dp,
-                        bottomStart = if (mine) 17.dp else 5.dp,
-                        bottomEnd = if (mine) 5.dp else 17.dp
-                    )
-                )
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-        ) {
+        if (isSticker) {
             LiraPrivateMessageContent(
-                message = message
+                message = message,
+                modifier = Modifier.widthIn(max = 116.dp)
             )
+        } else {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 290.dp)
+                    .background(
+                        color = if (mine) sentBubble else receivedBubble,
+                        shape = RoundedCornerShape(
+                            topStart = 17.dp,
+                            topEnd = 17.dp,
+                            bottomStart = if (mine) 17.dp else 5.dp,
+                            bottomEnd = if (mine) 5.dp else 17.dp
+                        )
+                    )
+                    .padding(
+                        horizontal = 14.dp,
+                        vertical = 11.dp
+                    )
+            ) {
+                LiraPrivateMessageContent(
+                    message = message
+                )
+            }
         }
 
         Spacer(Modifier.height(4.dp))
