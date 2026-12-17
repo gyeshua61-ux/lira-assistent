@@ -2,6 +2,7 @@ package com.lira.ai
 
 import android.os.Handler
 import android.os.Looper
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -35,7 +36,14 @@ data class LiraPrivateMessage(
     val messageType: String = "text",
     val mediaUrl: String? = null,
     val durationMs: Long? = null,
-    val contentType: String? = null
+    val contentType: String? = null,
+    val editedAt: String? = null,
+    val replyToMessageId: String? = null,
+    val replyToText: String? = null,
+    val replyToSenderUid: String? = null,
+    val deletedForUids: List<String> = emptyList(),
+    val deletedForEveryone: Boolean = false,
+    val isPending: Boolean = false
 )
 
 data class LiraPrivateMessagesPage(
@@ -68,45 +76,18 @@ object LiraPrivateChatApi {
                             .getJSONObject("result")
                             .getJSONArray("conversations")
 
-                        val conversations = mutableListOf<LiraPrivateConversation>()
+                        val conversations =
+                            mutableListOf<LiraPrivateConversation>()
 
                         for (index in 0 until array.length()) {
-                            val item = array.getJSONObject(index)
-                            val participant = item.getJSONObject("participant")
-
                             conversations.add(
-                                LiraPrivateConversation(
-                                    conversationId = item.getString("conversationId"),
-                                    participantUid = participant.getString("uid"),
-                                    participantLiraId = participant.optString("liraId", ""),
-                                    participantName = participant.optString(
-                                        "displayName",
-                                        "Usuario LIRA"
-                                    ),
-                                    participantPhotoUrl = nullableString(
-                                        participant,
-                                        "photoUrl"
-                                    ),
-                                    lastMessage = item.optString("lastMessage", ""),
-                                    lastMessageSenderUid = nullableString(
-                                        item,
-                                        "lastMessageSenderUid"
-                                    ),
-                                    lastMessageAt = nullableString(
-                                        item,
-                                        "lastMessageAt"
-                                    ),
-                                    createdAt = nullableString(item, "createdAt"),
-                                    updatedAt = nullableString(item, "updatedAt"),
-                                    isFavorite = item.optBoolean("isFavorite", false),
-                                    isArchived = item.optBoolean("isArchived", false),
-                                    isUnread = item.optBoolean("isUnread", false)
+                                parseConversation(
+                                    array.getJSONObject(index)
                                 )
                             )
                         }
 
                         callback(Result.success(conversations))
-
                     } catch (error: Exception) {
                         callback(
                             Result.failure(
@@ -136,7 +117,9 @@ object LiraPrivateChatApi {
         if (!isValidConversationId(conversationId)) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("El identificador de conversación no es válido.")
+                    IllegalArgumentException(
+                        "El identificador de conversación no es válido."
+                    )
                 )
             )
             return
@@ -145,7 +128,9 @@ object LiraPrivateChatApi {
         if (isFavorite == null && isArchived == null && !markRead) {
             callback(
                 Result.failure(
-                    IllegalArgumentException("No se indicó ninguna preferencia.")
+                    IllegalArgumentException(
+                        "No se indicó ninguna preferencia."
+                    )
                 )
             )
             return
@@ -165,10 +150,9 @@ object LiraPrivateChatApi {
             result.fold(
                 onSuccess = { json ->
                     try {
+                        val item = json.getJSONObject("result")
                         callback(
-                            Result.success(
-                                parseConversation(json.getJSONObject("result"))
-                            )
+                            Result.success(parseConversation(item))
                         )
                     } catch (error: Exception) {
                         callback(
@@ -187,7 +171,8 @@ object LiraPrivateChatApi {
             )
         }
     }
-            // Crear o recuperar una conversación con una cuenta LIRA.
+
+    // Crear o recuperar una conversación con una cuenta LIRA.
     fun createConversation(
         recipientLiraId: String,
         callback: (Result<LiraPrivateConversation>) -> Unit
@@ -220,12 +205,13 @@ object LiraPrivateChatApi {
             result.fold(
                 onSuccess = { json ->
                     try {
-                        val conversation = parseConversation(
-                            json.getJSONObject("result")
+                        callback(
+                            Result.success(
+                                parseConversation(
+                                    json.getJSONObject("result")
+                                )
+                            )
                         )
-
-                        callback(Result.success(conversation))
-
                     } catch (error: Exception) {
                         callback(
                             Result.failure(
@@ -288,26 +274,8 @@ object LiraPrivateChatApi {
                         val messages = mutableListOf<LiraPrivateMessage>()
 
                         for (index in 0 until array.length()) {
-                            val item = array.getJSONObject(index)
-
                             messages.add(
-                                LiraPrivateMessage(
-                                    messageId = item.getString("messageId"),
-                                    senderUid = item.getString("senderUid"),
-                                    text = item.optString("text", ""),
-                                    createdAt = nullableString(
-                                        item,
-                                        "createdAt"
-                                    ),
-                                    messageType = item.optString("messageType", "text"),
-                                    mediaUrl = nullableString(item, "mediaUrl"),
-                                    durationMs = if (item.has("durationMs") && !item.isNull("durationMs")) {
-                                        item.optLong("durationMs")
-                                    } else {
-                                        null
-                                    },
-                                    contentType = nullableString(item, "contentType")
-                                )
+                                parseMessage(array.getJSONObject(index))
                             )
                         }
 
@@ -322,7 +290,6 @@ object LiraPrivateChatApi {
                                 )
                             )
                         )
-
                     } catch (error: Exception) {
                         callback(
                             Result.failure(
@@ -341,10 +308,39 @@ object LiraPrivateChatApi {
         }
     }
 
-    // Enviar un mensaje de texto.
+    // Enviar texto manteniendo la firma anterior.
     fun sendMessage(
         conversationId: String,
         message: String,
+        callback: (Result<LiraPrivateMessage>) -> Unit
+    ) {
+        sendMessageInternal(
+            conversationId = conversationId,
+            message = message,
+            replyToMessageId = null,
+            callback = callback
+        )
+    }
+
+    // Enviar texto en respuesta a otro mensaje.
+    fun sendMessageWithReply(
+        conversationId: String,
+        message: String,
+        replyToMessageId: String,
+        callback: (Result<LiraPrivateMessage>) -> Unit
+    ) {
+        sendMessageInternal(
+            conversationId = conversationId,
+            message = message,
+            replyToMessageId = replyToMessageId,
+            callback = callback
+        )
+    }
+        // Implementación común para enviar mensajes con o sin respuesta.
+    private fun sendMessageInternal(
+        conversationId: String,
+        message: String,
+        replyToMessageId: String?,
         callback: (Result<LiraPrivateMessage>) -> Unit
     ) {
         if (!isValidConversationId(conversationId)) {
@@ -373,8 +369,25 @@ object LiraPrivateChatApi {
             return
         }
 
+        if (
+            replyToMessageId != null &&
+            !isValidMessageId(replyToMessageId)
+        ) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El mensaje seleccionado para responder no es válido."
+                    )
+                )
+            )
+            return
+        }
+
         val body = JSONObject().apply {
             put("text", cleanMessage)
+            replyToMessageId?.let {
+                put("replyToMessageId", it)
+            }
         }
 
         request(
@@ -385,29 +398,11 @@ object LiraPrivateChatApi {
             result.fold(
                 onSuccess = { json ->
                     try {
-                        val item = json.getJSONObject("result")
-                                                callback(
+                        callback(
                             Result.success(
-                                LiraPrivateMessage(
-                                    messageId = item.getString("messageId"),
-                                    senderUid = item.getString("senderUid"),
-                                    text = item.optString("text", ""),
-                                    createdAt = nullableString(
-                                        item,
-                                        "createdAt"
-                                    ),
-                                    messageType = item.optString("messageType", "text"),
-                                    mediaUrl = nullableString(item, "mediaUrl"),
-                                    durationMs = if (item.has("durationMs") && !item.isNull("durationMs")) {
-                                        item.optLong("durationMs")
-                                    } else {
-                                        null
-                                    },
-                                    contentType = nullableString(item, "contentType")
-                                )
+                                parseMessage(json.getJSONObject("result"))
                             )
                         )
-
                     } catch (error: Exception) {
                         callback(
                             Result.failure(
@@ -425,7 +420,201 @@ object LiraPrivateChatApi {
             )
         }
     }
-        private fun parseConversation(
+
+    // Editar un mensaje de texto propio.
+    fun editMessage(
+        conversationId: String,
+        messageId: String,
+        newText: String,
+        callback: (Result<LiraPrivateMessage>) -> Unit
+    ) {
+        if (!isValidConversationId(conversationId) ||
+            !isValidMessageId(messageId)
+        ) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El identificador del mensaje no es válido."
+                    )
+                )
+            )
+            return
+        }
+
+        val cleanText = newText.trim()
+
+        if (cleanText.isEmpty() ||
+            cleanText.length > MAX_MESSAGE_LENGTH
+        ) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El texto debe tener entre 1 y 4000 caracteres."
+                    )
+                )
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("text", cleanText)
+        }
+
+        request(
+            method = "POST",
+            path = "/api/private-chat/conversations/$conversationId/messages/$messageId/edit",
+            body = body
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        callback(
+                            Result.success(
+                                parseMessage(json.getJSONObject("result"))
+                            )
+                        )
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "La respuesta de edición no es válida.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
+
+    // Eliminar un mensaje solo para la cuenta actual.
+    fun deleteMessageForMe(
+        conversationId: String,
+        messageId: String,
+        callback: (Result<Unit>) -> Unit
+    ) {
+        deleteMessageInternal(
+            conversationId = conversationId,
+            messageId = messageId,
+            deleteForEveryone = false,
+            callback = callback
+        )
+    }
+
+    // Eliminar un mensaje para todos los participantes.
+    fun deleteMessageForEveryone(
+        conversationId: String,
+        messageId: String,
+        callback: (Result<Unit>) -> Unit
+    ) {
+        deleteMessageInternal(
+            conversationId = conversationId,
+            messageId = messageId,
+            deleteForEveryone = true,
+            callback = callback
+        )
+    }
+
+    private fun deleteMessageInternal(
+        conversationId: String,
+        messageId: String,
+        deleteForEveryone: Boolean,
+        callback: (Result<Unit>) -> Unit
+    ) {
+        if (!isValidConversationId(conversationId) ||
+            !isValidMessageId(messageId)
+        ) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El identificador del mensaje no es válido."
+                    )
+                )
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("deleteForEveryone", deleteForEveryone)
+        }
+
+        request(
+            method = "POST",
+            path = "/api/private-chat/conversations/$conversationId/messages/$messageId/delete",
+            body = body
+        ) { result ->
+            result.fold(
+                onSuccess = {
+                    callback(Result.success(Unit))
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
+
+    // Convertir la respuesta JSON en un mensaje de LIRA.
+    private fun parseMessage(
+        item: JSONObject
+    ): LiraPrivateMessage {
+        val deletedArray = item.optJSONArray("deletedForUids")
+            ?: JSONArray()
+
+        val deletedForUids = mutableListOf<String>()
+
+        for (index in 0 until deletedArray.length()) {
+            val uid = deletedArray.optString(index)
+            if (uid.isNotBlank() && uid != "null") {
+                deletedForUids.add(uid)
+            }
+        }
+
+        val durationMs = if (
+            item.has("durationMs") &&
+            !item.isNull("durationMs")
+        ) {
+            item.optLong("durationMs")
+        } else {
+            null
+        }
+
+        return LiraPrivateMessage(
+            messageId = item.getString("messageId"),
+            senderUid = item.getString("senderUid"),
+            text = item.optString("text", ""),
+            createdAt = nullableString(item, "createdAt"),
+            messageType = item.optString("messageType", "text"),
+            mediaUrl = nullableString(item, "mediaUrl"),
+            durationMs = durationMs,
+            contentType = nullableString(item, "contentType"),
+            editedAt = nullableString(item, "editedAt"),
+            replyToMessageId = nullableString(
+                item,
+                "replyToMessageId"
+            ),
+            replyToText = nullableString(
+                item,
+                "replyToText"
+            ),
+            replyToSenderUid = nullableString(
+                item,
+                "replyToSenderUid"
+            ),
+            deletedForUids = deletedForUids,
+            deletedForEveryone = item.optBoolean(
+                "deletedForEveryone",
+                false
+            ),
+            isPending = false
+        )
+    }
+
+    private fun parseConversation(
         item: JSONObject
     ): LiraPrivateConversation {
         val participant = item.getJSONObject("participant")
@@ -447,7 +636,10 @@ object LiraPrivateChatApi {
                 item,
                 "lastMessageSenderUid"
             ),
-            lastMessageAt = nullableString(item, "lastMessageAt"),
+            lastMessageAt = nullableString(
+                item,
+                "lastMessageAt"
+            ),
             createdAt = nullableString(item, "createdAt"),
             updatedAt = nullableString(item, "updatedAt"),
             isFavorite = item.optBoolean("isFavorite", false),
@@ -473,11 +665,21 @@ object LiraPrivateChatApi {
         }
     }
 
-    private fun isValidConversationId(value: String): Boolean {
+    private fun isValidConversationId(
+        value: String
+    ): Boolean {
         return Regex("^[a-f0-9]{64}$").matches(value)
     }
 
-    // Obtener token Firebase y ejecutar petición HTTPS.
+    private fun isValidMessageId(
+        value: String
+    ): Boolean {
+        return value.isNotBlank() &&
+            value.length <= 128 &&
+            Regex("^[A-Za-z0-9_-]+$").matches(value)
+    }
+
+    // Obtener token Firebase y ejecutar la petición autenticada.
     private fun request(
         method: String,
         path: String,
@@ -485,9 +687,10 @@ object LiraPrivateChatApi {
         callback: (Result<JSONObject>) -> Unit
     ) {
         FirebaseTokenProvider.getToken { tokenResult ->
-
             val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+                mainHandler.post {
+                    callback(Result.failure(error))
+                }
                 return@getToken
             }
 
@@ -503,7 +706,6 @@ object LiraPrivateChatApi {
                     mainHandler.post {
                         callback(Result.success(response))
                     }
-
                 } catch (error: Exception) {
                     mainHandler.post {
                         callback(Result.failure(error))
@@ -512,7 +714,8 @@ object LiraPrivateChatApi {
             }
         }
     }
-        // Comunicación autenticada con Railway.
+
+    // Comunicación HTTPS autenticada con Railway.
     private fun executeRequest(
         method: String,
         path: String,
@@ -586,7 +789,7 @@ object LiraPrivateChatApi {
                     "Error HTTP $statusCode: " +
                         responseJson.optString(
                             "error",
-                                                        "No se pudo completar la operación."
+                            "No se pudo completar la operación."
                         )
                 )
             }
@@ -601,7 +804,6 @@ object LiraPrivateChatApi {
             }
 
             return responseJson
-
         } finally {
             connection.disconnect()
         }
