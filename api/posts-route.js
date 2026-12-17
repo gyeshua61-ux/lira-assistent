@@ -27,6 +27,7 @@ const VIDEO_TYPES = new Set([
   'video/quicktime',
   'video/webm'
 ]);
+const PROFILE_POST_LIMIT = 30;
 
 function getDatabase() {
   return getFirestore(getFirebaseApp());
@@ -34,7 +35,12 @@ function getDatabase() {
 
 function normalizeLiraId(value) {
   if (typeof value !== 'string') return null;
-  const normalized = value.trim().replace(/^@/, '').toLowerCase();
+
+  const normalized = value
+    .trim()
+    .replace(/^@/, '')
+    .toLowerCase();
+
   return /^[a-z0-9_]{3,20}$/.test(normalized)
     ? normalized
     : null;
@@ -45,6 +51,7 @@ function createSignature(parameters, secret) {
     .sort()
     .map(key => `${key}=${parameters[key]}`)
     .join('&');
+
   return crypto.createHash('sha1')
     .update(serialized + secret)
     .digest('hex');
@@ -56,24 +63,39 @@ function getCloudinaryConfig() {
     apiKey: process.env.CLOUDINARY_API_KEY,
     apiSecret: process.env.CLOUDINARY_API_SECRET
   };
+
   if (!config.cloudName || !config.apiKey || !config.apiSecret) {
     const error = new Error('Cloudinary no está configurado.');
     error.statusCode = 503;
     throw error;
   }
+
   return config;
 }
 
 async function findAccount(db, liraId) {
   const normalized = normalizeLiraId(liraId);
   if (!normalized) return null;
-  const identifier = await db.collection('liraIds').doc(normalized).get();
-  if (!identifier.exists) return null;
-  const uid = identifier.data()?.uid;
+
+  const identifierSnapshot = await db
+    .collection('liraIds')
+    .doc(normalized)
+    .get();
+
+  if (!identifierSnapshot.exists) return null;
+
+  const uid = identifierSnapshot.data()?.uid;
   if (typeof uid !== 'string' || !uid) return null;
-  const profileSnapshot = await db.collection('users').doc(uid).get();
+
+  const profileSnapshot = await db
+    .collection('users')
+    .doc(uid)
+    .get();
+
   if (!profileSnapshot.exists) return null;
+
   const profile = profileSnapshot.data() || {};
+
   return {
     uid,
     liraId: `@${normalized}`,
@@ -82,10 +104,64 @@ async function findAccount(db, liraId) {
   };
 }
 
+function getPostReference(db, ownerUid, postId) {
+  return db.collection('users')
+    .doc(ownerUid)
+    .collection('posts')
+    .doc(postId);
+}
+
+function getRelationId(ownerUid, postId) {
+  return `${ownerUid}_${postId}`;
+}
+
+function serializePost(document) {
+  const data = document.data() || {};
+  const createdAt = data.createdAt;
+
+  return {
+    id: document.id,
+    ...data,
+    likesCount: Number(data.likesCount || 0),
+    repostsCount: Number(data.repostsCount || 0),
+    createdAt: createdAt && typeof createdAt.toDate === 'function'
+      ? createdAt.toDate().toISOString()
+      : createdAt || null
+  };
+}
+
+async function loadRelationPosts(db, relationSnapshot) {
+  const relations = relationSnapshot.docs.slice(
+    0,
+    PROFILE_POST_LIMIT
+  );
+
+  const results = await Promise.all(
+    relations.map(async relation => {
+      const data = relation.data() || {};
+      if (!data.ownerUid || !data.postId) return null;
+
+      const postSnapshot = await getPostReference(
+        db,
+        data.ownerUid,
+        data.postId
+      ).get();
+
+      if (!postSnapshot.exists) return null;
+
+      return serializePost(postSnapshot);
+    })
+  );
+
+  return results.filter(Boolean);
+}
+
+// Publicaciones del perfil consultado.
 router.get('/posts/profile/:liraId', async (req, res) => {
   try {
     const db = getDatabase();
     const account = await findAccount(db, req.params.liraId);
+
     if (!account) {
       return res.status(404).json({
         success: false,
@@ -93,27 +169,22 @@ router.get('/posts/profile/:liraId', async (req, res) => {
       });
     }
 
-    const postsRef = db.collection('users').doc(account.uid)
+    const postsRef = db.collection('users')
+      .doc(account.uid)
       .collection('posts');
+
     const [snapshot, countSnapshot] = await Promise.all([
-      postsRef.orderBy('createdAt', 'desc').limit(30).get(),
+      postsRef.orderBy('createdAt', 'desc')
+        .limit(PROFILE_POST_LIMIT)
+        .get(),
       postsRef.count().get()
     ]);
-
-    const posts = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
 
     return res.json({
       success: true,
       result: {
-        account: {
-          liraId: account.liraId,
-          displayName: account.displayName,
-          photoUrl: account.photoUrl
-        },
-        posts,
+        account,
+        posts: snapshot.docs.map(serializePost),
         total: countSnapshot.data().count
       }
     });
@@ -122,6 +193,7 @@ router.get('/posts/profile/:liraId', async (req, res) => {
       code: error.code || 'POSTS_PROFILE_GET_ERROR',
       message: error.message
     });
+
     return res.status(500).json({
       success: false,
       error: 'No se pudieron cargar las publicaciones.'
@@ -129,18 +201,281 @@ router.get('/posts/profile/:liraId', async (req, res) => {
   }
 });
 
+// Me gusta del perfil autenticado.
+// La actividad de Me gusta no se expone a otros usuarios.
+router.get('/posts/profile/:liraId/likes', async (req, res) => {
+  try {
+    const db = getDatabase();
+    const account = await findAccount(db, req.params.liraId);
+
+    if (!account) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró este perfil.'
+      });
+    }
+
+    if (account.uid !== req.user.uid) {
+      return res.status(403).json({
+        success: false,
+        error: 'No puedes consultar los Me gusta privados de otra cuenta.'
+      });
+    }
+
+    const relationsRef = db.collection('users')
+      .doc(req.user.uid)
+      .collection('likedPosts');
+
+    const [snapshot, countSnapshot] = await Promise.all([
+      relationsRef.orderBy('createdAt', 'desc')
+        .limit(PROFILE_POST_LIMIT)
+        .get(),
+      relationsRef.count().get()
+    ]);
+
+    const posts = await loadRelationPosts(db, snapshot);
+
+    return res.json({
+      success: true,
+      result: {
+        posts,
+        total: countSnapshot.data().count
+      }
+    });
+  } catch (error) {
+    console.error('[POSTS_PROFILE_LIKES_ERROR]', {
+      code: error.code || 'POSTS_PROFILE_LIKES_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudieron cargar los Me gusta.'
+    });
+  }
+});
+
+// Reposteos del perfil autenticado.
+// La actividad de Reposteos no se expone a otros usuarios.
+router.get('/posts/profile/:liraId/reposts', async (req, res) => {
+  try {
+    const db = getDatabase();
+    const account = await findAccount(db, req.params.liraId);
+
+    if (!account) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró este perfil.'
+      });
+    }
+
+    if (account.uid !== req.user.uid) {
+      return res.status(403).json({
+        success: false,
+        error: 'No puedes consultar los Reposteos privados de otra cuenta.'
+      });
+    }
+
+    const relationsRef = db.collection('users')
+      .doc(req.user.uid)
+      .collection('reposts');
+
+    const [snapshot, countSnapshot] = await Promise.all([
+      relationsRef.orderBy('createdAt', 'desc')
+        .limit(PROFILE_POST_LIMIT)
+        .get(),
+      relationsRef.count().get()
+    ]);
+
+    const posts = await loadRelationPosts(db, snapshot);
+
+    return res.json({
+      success: true,
+      result: {
+        posts,
+        total: countSnapshot.data().count
+      }
+    });
+  } catch (error) {
+    console.error('[POSTS_PROFILE_REPOSTS_ERROR]', {
+      code: error.code || 'POSTS_PROFILE_REPOSTS_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudieron cargar los Reposteos.'
+    });
+  }
+});
+
+// Activar o retirar un Me gusta o un Reposteo.
+// La transacción impide duplicar relaciones y contadores.
+async function updatePostRelation(req, res, relationType, shouldExist) {
+  try {
+    const ownerLiraId = normalizeLiraId(req.params.ownerLiraId);
+    const postId = typeof req.params.postId === 'string'
+      ? req.params.postId.trim()
+      : '';
+
+    if (!ownerLiraId || !postId || postId.length > 150) {
+      return res.status(400).json({
+        success: false,
+        error: 'La publicación indicada no es válida.'
+      });
+    }
+
+    const db = getDatabase();
+    const owner = await findAccount(db, ownerLiraId);
+
+    if (!owner) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró la cuenta de esta publicación.'
+      });
+    }
+
+    const postRef = getPostReference(db, owner.uid, postId);
+    const relationCollection = relationType === 'like'
+      ? 'likedPosts'
+      : 'reposts';
+
+    const relationRef = db.collection('users')
+      .doc(req.user.uid)
+      .collection(relationCollection)
+      .doc(getRelationId(owner.uid, postId));
+
+    const result = await db.runTransaction(async transaction => {
+      const [postSnapshot, relationSnapshot] = await Promise.all([
+        transaction.get(postRef),
+        transaction.get(relationRef)
+      ]);
+
+      if (!postSnapshot.exists) {
+        return { notFound: true };
+      }
+
+      const alreadyExists = relationSnapshot.exists;
+
+      if (alreadyExists === shouldExist) {
+        const post = postSnapshot.data() || {};
+        return {
+          changed: false,
+          active: alreadyExists,
+          count: Number(
+            relationType === 'like'
+              ? post.likesCount || 0
+              : post.repostsCount || 0
+          )
+        };
+      }
+
+      const counterField = relationType === 'like'
+        ? 'likesCount'
+        : 'repostsCount';
+
+      if (shouldExist) {
+        transaction.set(relationRef, {
+          ownerUid: owner.uid,
+          ownerLiraId: owner.liraId,
+          postId,
+          uid: req.user.uid,
+          createdAt: FieldValue.serverTimestamp()
+        });
+
+        transaction.update(postRef, {
+          [counterField]: FieldValue.increment(1)
+        });
+      } else {
+        transaction.delete(relationRef);
+        transaction.update(postRef, {
+          [counterField]: FieldValue.increment(-1)
+        });
+      }
+
+      const post = postSnapshot.data() || {};
+      const currentCount = Number(post[counterField] || 0);
+
+      return {
+        changed: true,
+        active: shouldExist,
+        count: Math.max(
+          0,
+          currentCount + (shouldExist ? 1 : -1)
+        )
+      };
+    });
+
+    if (result.notFound) {
+      return res.status(404).json({
+        success: false,
+        error: 'La publicación ya no existe.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      result: {
+        active: result.active,
+        changed: result.changed,
+        count: result.count
+      }
+    });
+  } catch (error) {
+    console.error(`[POST_${relationType.toUpperCase()}_ERROR]`, {
+      code: error.code || 'POST_RELATION_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: relationType === 'like'
+        ? 'No se pudo actualizar el Me gusta.'
+        : 'No se pudo actualizar el Reposteo.'
+    });
+  }
+}
+
+// Dar Me gusta.
+router.post(
+  '/posts/:ownerLiraId/:postId/like',
+  (req, res) => updatePostRelation(req, res, 'like', true)
+);
+
+// Quitar Me gusta.
+router.delete(
+  '/posts/:ownerLiraId/:postId/like',
+  (req, res) => updatePostRelation(req, res, 'like', false)
+);
+
+// Repostear.
+router.post(
+  '/posts/:ownerLiraId/:postId/repost',
+  (req, res) => updatePostRelation(req, res, 'repost', true)
+);
+
+// Retirar Reposteo.
+router.delete(
+  '/posts/:ownerLiraId/:postId/repost',
+  (req, res) => updatePostRelation(req, res, 'repost', false)
+);
+
+// Crear publicación con imagen o video.
 router.post(
   '/posts',
-  
   express.raw({
     type: [...IMAGE_TYPES, ...VIDEO_TYPES],
     limit: '50mb'
   }),
   async (req, res) => {
     const contentType = String(req.headers['content-type'] || '')
-      .split(';')[0].trim().toLowerCase();
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+
     const isImage = IMAGE_TYPES.has(contentType);
     const isVideo = VIDEO_TYPES.has(contentType);
+
     if (!isImage && !isVideo) {
       return res.status(415).json({
         success: false,
@@ -154,7 +489,11 @@ router.post(
         error: 'No se recibió un archivo válido.'
       });
     }
-    const maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+
+    const maxBytes = isVideo
+      ? MAX_VIDEO_BYTES
+      : MAX_IMAGE_BYTES;
+
     if (req.body.length > maxBytes) {
       return res.status(413).json({
         success: false,
@@ -167,6 +506,7 @@ router.post(
     const caption = typeof req.query.caption === 'string'
       ? req.query.caption.trim()
       : '';
+
     if (caption.length > 2200) {
       return res.status(400).json({
         success: false,
@@ -177,17 +517,21 @@ router.post(
     try {
       const db = getDatabase();
       const profileSnapshot = await db.collection('users')
-        .doc(req.user.uid).get();
+        .doc(req.user.uid)
+        .get();
+
       if (!profileSnapshot.exists) {
         return res.status(404).json({
           success: false,
           error: 'No se encontró el perfil de tu cuenta.'
         });
       }
+
       const profile = profileSnapshot.data() || {};
       const normalizedId = normalizeLiraId(
         profile.liraId || profile.normalizedLiraId || ''
       );
+
       if (!normalizedId) {
         return res.status(409).json({
           success: false,
@@ -199,34 +543,57 @@ router.post(
       const resourceType = isVideo ? 'video' : 'image';
       const timestamp = String(Math.floor(Date.now() / 1000));
       const publicId = `post_${req.user.uid}_${crypto.randomUUID()}`;
+
       const parameters = {
         folder: 'lira/posts',
         public_id: publicId,
         timestamp
       };
+
       const form = new FormData();
-      form.append('file', new Blob([req.body], { type: contentType }), 'lira-post');
+
+      form.append(
+        'file',
+        new Blob([req.body], { type: contentType }),
+        'lira-post'
+      );
       form.append('folder', parameters.folder);
       form.append('public_id', parameters.public_id);
       form.append('timestamp', timestamp);
       form.append('api_key', config.apiKey);
-      form.append('signature', createSignature(parameters, config.apiSecret));
+      form.append(
+        'signature',
+        createSignature(parameters, config.apiSecret)
+      );
 
       const uploadResponse = await fetch(
         `https://api.cloudinary.com/v1_1/${config.cloudName}/${resourceType}/upload`,
-        { method: 'POST', body: form }
+        {
+          method: 'POST',
+          body: form
+        }
       );
+
       const uploaded = await uploadResponse.json();
-      if (!uploadResponse.ok || !uploaded.secure_url || !uploaded.public_id) {
+
+      if (
+        !uploadResponse.ok ||
+        !uploaded.secure_url ||
+        !uploaded.public_id
+      ) {
         console.error('[POST_MEDIA_UPLOAD_ERROR]', {
           status: uploadResponse.status,
           message: uploaded.error?.message || 'Upload failed'
         });
+
         throw new Error('No se pudo subir el archivo multimedia.');
       }
 
-      const postRef = db.collection('users').doc(req.user.uid)
-        .collection('posts').doc();
+      const postRef = db.collection('users')
+        .doc(req.user.uid)
+        .collection('posts')
+        .doc();
+
       const post = {
         uid: req.user.uid,
         liraId: `@${normalizedId}`,
@@ -237,8 +604,11 @@ router.post(
         mediaPublicId: uploaded.public_id,
         mediaType: isVideo ? 'video' : 'image',
         contentType,
+        likesCount: 0,
+        repostsCount: 0,
         createdAt: FieldValue.serverTimestamp()
       };
+
       await postRef.set(post);
 
       return res.status(201).json({
@@ -254,6 +624,7 @@ router.post(
         code: error.code || 'POST_CREATE_ERROR',
         message: error.message
       });
+
       return res.status(error.statusCode || 500).json({
         success: false,
         error: error.message || 'No se pudo crear la publicación.'
