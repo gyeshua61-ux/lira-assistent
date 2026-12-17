@@ -15,8 +15,19 @@ object LiraStickerChatSender {
     private const val MAX_STICKER_BYTES =
         100L * 1024L * 1024L
 
+    private const val MAX_REDIRECTS = 0
+
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val allowedVideoTypes = setOf(
+        "video/mp4",
+        "video/quicktime",
+        "video/webm",
+        "video/3gpp"
+    )
+
+    private val sha256Pattern = Regex("^[a-f0-9]{64}$")
 
     fun sendSticker(
         context: Context,
@@ -46,51 +57,55 @@ object LiraStickerChatSender {
             return
         }
 
+        val appContext = context.applicationContext
+
         if (LiraSavedStickerStore.isSavedStickerId(stickerId)) {
-            val userId = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-            val savedSticker = LiraSavedStickerStore.find(
-                context = context,
-                userId = userId,
-                stickerId = stickerId
-            )
-
-            if (savedSticker == null) {
-                callback(
-                    Result.failure(
-                        IllegalStateException(
-                            "Este sticker guardado ya no está disponible."
-                        )
-                    )
-                )
-                return
-            }
-
             sendReceivedSticker(
+                context = appContext,
                 conversationId = conversationId,
-                savedSticker = savedSticker,
+                stickerId = stickerId,
                 callback = callback
             )
             return
         }
 
+        sendDraftSticker(
+            context = appContext,
+            conversationId = conversationId,
+            stickerId = stickerId,
+            callback = callback
+        )
+    }
+
+    private fun sendDraftSticker(
+        context: Context,
+        conversationId: String,
+        stickerId: String,
+        callback: (Result<LiraPrivateMessage>) -> Unit
+    ) {
         LiraStickerApi.getJob(stickerId) { jobResult ->
+
             val job = jobResult.getOrElse { error ->
                 callback(Result.failure(error))
                 return@getJob
             }
 
-            if (
-                job.state.uppercase() in setOf(
-                    "DELETED",
-                    "DELETING",
-                    "FAILED",
-                    "REJECTED"
-                )
-            ) {
+            if (job.id != stickerId) {
                 callback(
                     Result.failure(
                         IllegalStateException(
-                            "Este sticker ya no está disponible."
+                            "El servidor devolvió otro sticker."
+                        )
+                    )
+                )
+                return@getJob
+            }
+
+            if (job.state.uppercase() != "DRAFT") {
+                callback(
+                    Result.failure(
+                        IllegalStateException(
+                            "Este sticker no está disponible para enviarse."
                         )
                     )
                 )
@@ -101,13 +116,13 @@ object LiraStickerChatSender {
                 ?.substringBefore(";")
                 ?.trim()
                 ?.lowercase()
-                ?: "video/mp4"
+                ?: ""
 
-            if (!contentType.startsWith("video/")) {
+            if (contentType !in allowedVideoTypes) {
                 callback(
                     Result.failure(
                         IllegalArgumentException(
-                            "El sticker guardado no es un vídeo."
+                            "El formato del sticker no está permitido."
                         )
                     )
                 )
@@ -128,10 +143,23 @@ object LiraStickerChatSender {
                 return@getJob
             }
 
+            val expectedHash = job.sha256.orEmpty()
+
+            if (!sha256Pattern.matches(expectedHash)) {
+                callback(
+                    Result.failure(
+                        IllegalStateException(
+                            "El sticker no tiene una firma de integridad válida."
+                        )
+                    )
+                )
+                return@getJob
+            }
+
             LiraStickerApi.downloadOriginalMedia(
-                context = context.applicationContext,
+                context = context,
                 jobId = job.id,
-                expectedSha256 = job.sha256,
+                expectedSha256 = expectedHash,
                 expectedSizeBytes = job.sizeBytes
             ) { downloadResult ->
 
@@ -141,7 +169,9 @@ object LiraStickerChatSender {
                 }
 
                 executor.execute {
+
                     val bytesResult = runCatching {
+
                         if (
                             !file.exists() ||
                             !file.isFile ||
@@ -152,12 +182,20 @@ object LiraStickerChatSender {
                             )
                         }
 
+                        val actualSize = file.length()
+
                         if (
-                            file.length() <= 0L ||
-                            file.length() > MAX_STICKER_BYTES
+                            actualSize <= 0L ||
+                            actualSize > MAX_STICKER_BYTES
                         ) {
                             throw IllegalArgumentException(
                                 "El tamaño del sticker no es válido."
+                            )
+                        }
+
+                        if (actualSize != job.sizeBytes) {
+                            throw IllegalStateException(
+                                "El tamaño del sticker no coincide con el original."
                             )
                         }
 
@@ -171,12 +209,26 @@ object LiraStickerChatSender {
                         return@execute
                     }
 
+                    if (bytes.size.toLong() != job.sizeBytes) {
+                        mainHandler.post {
+                            callback(
+                                Result.failure(
+                                    IllegalStateException(
+                                        "El archivo descargado está incompleto."
+                                    )
+                                )
+                            )
+                        }
+                        return@execute
+                    }
+
                     LiraPrivateChatMediaApi.uploadMedia(
                         conversationId = conversationId,
                         fileBytes = bytes,
                         contentType = contentType,
                         messageType = "sticker"
                     ) { sendResult ->
+
                         callback(sendResult)
                     }
                 }
@@ -185,23 +237,51 @@ object LiraStickerChatSender {
     }
 
     private fun sendReceivedSticker(
+        context: Context,
         conversationId: String,
-        savedSticker: LiraSavedSticker,
+        stickerId: String,
         callback: (Result<LiraPrivateMessage>) -> Unit
     ) {
+        val userId = FirebaseAuth
+            .getInstance()
+            .currentUser
+            ?.uid
+            .orEmpty()
+
+        if (userId.isBlank()) {
+            callback(
+                Result.failure(
+                    IllegalStateException(
+                        "Debes iniciar sesión para enviar stickers."
+                    )
+                )
+            )
+            return
+        }
+
+        val savedSticker = LiraSavedStickerStore.find(
+            context = context,
+            userId = userId,
+            stickerId = stickerId
+        )
+
+        if (savedSticker == null) {
+            callback(
+                Result.failure(
+                    IllegalStateException(
+                        "Este sticker guardado ya no está disponible."
+                    )
+                )
+            )
+            return
+        }
+
         val contentType = savedSticker.contentType
             .substringBefore(";")
             .trim()
             .lowercase()
 
-        if (
-            contentType !in setOf(
-                "video/mp4",
-                "video/quicktime",
-                "video/webm",
-                "video/3gpp"
-            )
-        ) {
+        if (contentType !in allowedVideoTypes) {
             callback(
                 Result.failure(
                     IllegalArgumentException(
@@ -213,7 +293,9 @@ object LiraStickerChatSender {
         }
 
         executor.execute {
+
             val bytesResult = runCatching {
+
                 downloadSavedSticker(
                     mediaUrl = savedSticker.mediaUrl,
                     expectedContentType = contentType
@@ -221,9 +303,11 @@ object LiraStickerChatSender {
             }
 
             val bytes = bytesResult.getOrElse { error ->
+
                 mainHandler.post {
                     callback(Result.failure(error))
                 }
+
                 return@execute
             }
 
@@ -233,6 +317,7 @@ object LiraStickerChatSender {
                 contentType = contentType,
                 messageType = "sticker"
             ) { result ->
+
                 callback(result)
             }
         }
@@ -242,16 +327,28 @@ object LiraStickerChatSender {
         mediaUrl: String,
         expectedContentType: String
     ): ByteArray {
+
         val uri = Uri.parse(mediaUrl)
-        val host = uri.host.orEmpty().lowercase()
+
+        val host = uri.host
+            .orEmpty()
+            .lowercase()
 
         if (
             !uri.scheme.equals("https", ignoreCase = true) ||
             host != "res.cloudinary.com" ||
-            uri.userInfo != null
+            uri.userInfo != null ||
+            uri.port != -1 ||
+            uri.path.isNullOrBlank()
         ) {
             throw IllegalArgumentException(
                 "La dirección del sticker guardado no es segura."
+            )
+        }
+
+        if (expectedContentType !in allowedVideoTypes) {
+            throw IllegalArgumentException(
+                "El formato del sticker no está permitido."
             )
         }
 
@@ -259,10 +356,14 @@ object LiraStickerChatSender {
             .openConnection() as HttpURLConnection
 
         try {
+
             connection.requestMethod = "GET"
+
             connection.connectTimeout = 30000
             connection.readTimeout = 180000
-            connection.instanceFollowRedirects = false
+
+            connection.instanceFollowRedirects =
+                MAX_REDIRECTS > 0
 
             connection.setRequestProperty(
                 "Accept",
@@ -277,12 +378,26 @@ object LiraStickerChatSender {
                 )
             }
 
+            val declaredLength = connection.contentLengthLong
+
+            if (
+                declaredLength > MAX_STICKER_BYTES
+            ) {
+                throw IllegalArgumentException(
+                    "El sticker no puede superar los 100 MB."
+                )
+            }
+
             val output = ByteArrayOutputStream()
+
             val buffer = ByteArray(8192)
+
             var totalBytes = 0L
 
             connection.inputStream.use { input ->
+
                 while (true) {
+
                     val read = input.read(buffer)
 
                     if (read < 0) {
@@ -301,7 +416,11 @@ object LiraStickerChatSender {
                         )
                     }
 
-                    output.write(buffer, 0, read)
+                    output.write(
+                        buffer,
+                        0,
+                        read
+                    )
                 }
             }
 
@@ -311,8 +430,19 @@ object LiraStickerChatSender {
                 )
             }
 
+            if (
+                declaredLength >= 0L &&
+                totalBytes != declaredLength
+            ) {
+                throw IllegalStateException(
+                    "La descarga del sticker está incompleta."
+                )
+            }
+
             return output.toByteArray()
+
         } finally {
+
             connection.disconnect()
         }
     }
