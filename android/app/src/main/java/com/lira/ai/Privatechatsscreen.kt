@@ -486,7 +486,7 @@ fun PrivateChatsScreen(
                                     errorMessage = ""
                                     showChatOptions = false
                                     showThemePicker = false
-                                },
+                                                                     },
                                 onToggleFavorite = {
                                     updateConversationPreference(
                                         conversation,
@@ -974,7 +974,7 @@ fun PrivateChatsScreen(
                             errorMessage = "Escribe un identificador LIRA."
                         } else {
                             isCreatingConversation = true
-                            errorMessage = ""
+                                                        errorMessage = ""
 
                             LiraPrivateChatApi.createConversation(
                                 recipientLiraId = cleanId
@@ -1462,7 +1462,7 @@ private fun ChatGroupIcon() {
             Offset(size.width * 0.08f, size.height * 0.42f),
             Size(size.width * 0.58f, size.height * 0.52f),
             style = Stroke(stroke)
-        )
+                    )
 
         drawArc(
             ChatWhite,
@@ -1589,6 +1589,17 @@ private fun ChatPhoneIcon(
         drawPath(phone, ChatWhite, style = Stroke(stroke))
     }
 }
+
+@Composable
+private fun ChatMicrophoneIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(23.dp)) {
+        val stroke = 2.dp.toPx()
+
+        drawRoundRect(
+            ChatWhite,
+            Offset(size.width * 0.38f, size.height * 0.08f),
+            Size(size.width * 0.24f, size.height * 0.48f),
+            CornerRadius(size.width * 0.12f),
             style = Stroke(stroke)
         )
 
@@ -1627,8 +1638,6 @@ private fun ChatSendIcon() {
             lineTo(size.width * 0.61f, size.height * 0.90f)
             lineTo(size.width * 0.47f, size.height * 0.57f)
             close()
-                        moveTo(size.width * 0.47f, size.height * 0.57f)
-            lineTo(size.width * 0.90f, size.height * 0.10f)
         }
 
         drawPath(
@@ -1641,7 +1650,7 @@ private fun ChatSendIcon() {
 
 private fun formatChatTime(value: String?): String {
     if (value.isNullOrBlank()) {
-                return ""
+        return ""
     }
 
     return try {
