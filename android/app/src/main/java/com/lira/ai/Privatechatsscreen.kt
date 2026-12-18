@@ -398,7 +398,7 @@ fun PrivateChatsScreen(
 
                 LiraPrivateChatApi.createConversation(target) { result ->
                     isCreatingConversation = false
-                                        result.fold(
+                                                            result.fold(
                         onSuccess = { conversation ->
                             conversations = listOf(conversation) +
                                 conversations.filterNot {
@@ -798,7 +798,7 @@ fun PrivateChatsScreen(
                         dismissButton = {
                 TextButton(
                     enabled = !isCreatingConversation,
-                    onClick = {
+                                        onClick = {
                         showNewConversation = false
                     }
                 ) {
@@ -1198,9 +1198,7 @@ private fun ConversationListScreen(
                                                 fontSize = 26.sp
                     )
                 }
-                                }
-
-                DropdownMenu(
+                                DropdownMenu(
                     expanded = showFilterMenu,
                     onDismissRequest = {
                         onFilterMenuChange(false)
@@ -1599,7 +1597,7 @@ private fun PrivateChatConversationScreen(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                 contentAlignment = Alignment.Center
+                                 contentAlignment = Alignment.Center
              ) {
                  CircularProgressIndicator(
                      color = ChatWhite
@@ -1999,7 +1997,7 @@ private fun ChatVideoCallIcon(modifier: Modifier = Modifier) {
         )
                 val lens = Path().apply {
             moveTo(size.width * 0.70f, size.height * 0.39f)
-            lineTo(size.width * 0.94f, size.height * 0.25f)
+                        lineTo(size.width * 0.94f, size.height * 0.25f)
             lineTo(size.width * 0.94f, size.height * 0.75f)
             lineTo(size.width * 0.70f, size.height * 0.61f)
             close()
@@ -2193,3 +2191,4 @@ private fun ChatSendIcon(
         )
     }
 }
+                
