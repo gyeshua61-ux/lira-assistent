@@ -145,7 +145,8 @@ function buildConversationResult(
   conversationId,
   conversation,
   currentUid,
-  memberState = {}
+  memberState = {},
+  liveOtherProfile = null
 ) {
   const participants = Array.isArray(conversation.participantUids)
     ? conversation.participantUids
@@ -153,7 +154,8 @@ function buildConversationResult(
 
   const otherUid = participants.find(uid => uid !== currentUid);
   const profiles = conversation.participantProfiles || {};
-  const otherProfile = profiles[otherUid] || {};
+  const cachedOtherProfile = profiles[otherUid] || {};
+  const otherProfile = liveOtherProfile || cachedOtherProfile;
 
   const lastMessageAt = timestampToIso(conversation.lastMessageAt);
   const lastReadAt = timestampToIso(memberState.lastReadAt);
@@ -196,7 +198,7 @@ function buildPrivateMessageResult(messageId, message) {
   const durationValue = message.durationMs;
 
   return {
-    messageId,
+        messageId,
     senderUid: message.senderUid || '',
     text: deletedForEveryone
       ? 'Este mensaje fue eliminado'
@@ -253,7 +255,7 @@ function getPrivateMessagePreview(message) {
   }
 }
 
-// Listar conversaciones del usuario autenticado.
+// Listar conversaciones con los perfiles actuales de cada participante.
 router.get('/private-chat/conversations', async (req, res) => {
   try {
     const db = getDatabase();
@@ -264,8 +266,47 @@ router.get('/private-chat/conversations', async (req, res) => {
       .limit(100)
       .get();
 
+    const documents = snapshot.docs;
+    const otherParticipantUids = Array.from(new Set(
+      documents.flatMap(document => {
+        const conversation = document.data() || {};
+        const participants = Array.isArray(conversation.participantUids)
+          ? conversation.participantUids
+          : [];
+
+        return participants.filter(uid =>
+          typeof uid === 'string' &&
+          uid.length > 0 &&
+          uid !== req.user.uid
+        );
+      })
+    ));
+
+    const profileSnapshots = await Promise.all(
+      otherParticipantUids.map(uid =>
+        db.collection('users').doc(uid).get()
+      )
+    );
+
+    const latestProfiles = new Map();
+
+    profileSnapshots.forEach((profileSnapshot, index) => {
+      if (profileSnapshot.exists) {
+        latestProfiles.set(
+          otherParticipantUids[index],
+          profileSnapshot.data() || {}
+        );
+      }
+    });
+
     const conversations = await Promise.all(
-      snapshot.docs.map(async document => {
+      documents.map(async document => {
+        const conversation = document.data() || {};
+        const participants = Array.isArray(conversation.participantUids)
+          ? conversation.participantUids
+          : [];
+        const otherUid = participants.find(uid => uid !== req.user.uid);
+
         const memberStateSnapshot = await document.ref
           .collection('memberStates')
           .doc(req.user.uid)
@@ -273,9 +314,10 @@ router.get('/private-chat/conversations', async (req, res) => {
 
         return buildConversationResult(
           document.id,
-          document.data() || {},
+          conversation,
           req.user.uid,
-          memberStateSnapshot.data() || {}
+          memberStateSnapshot.data() || {},
+          latestProfiles.get(otherUid) || null
         );
       })
     );
@@ -356,7 +398,7 @@ router.post(
         );
 
         if (!conversationSnapshot.exists) {
-          const error = new Error('La conversación no existe.');
+                    const error = new Error('La conversación no existe.');
           error.statusCode = 404;
           throw error;
         }
@@ -556,12 +598,17 @@ router.post('/private-chat/conversations', async (req, res) => {
     const savedSnapshot = await conversationRef.get();
     const savedConversation = savedSnapshot.data() || {};
 
+**Parte 4 de 8 — líneas 601–800**
+
+```javascript
     return res.status(201).json({
       success: true,
       result: buildConversationResult(
         conversationId,
         savedConversation,
-        req.user.uid
+        req.user.uid,
+        {},
+        recipientProfile
       )
     });
   } catch (error) {
@@ -746,15 +793,7 @@ router.post(
         );
 
         if (!currentSnapshot.exists) {
-          const error = new Error('La conversación ya no existe.');
-          error.statusCode = 404;
-          throw error;
-        }
-
-        const currentConversation = currentSnapshot.data() || {};
-
-        if (!isConversationMember(currentConversation, req.user.uid)) {
-          const error = new Error(
+                    const error = new Error(
             'No tienes permiso para enviar audio en esta conversación.'
           );
 
@@ -1154,9 +1193,7 @@ router.post(
         success: false,
         error: 'El texto debe tener entre 1 y 4000 caracteres.'
       });
-    }
-
-    try {
+          try {
       const db = getDatabase();
 
       const conversationRef = db
@@ -1356,7 +1393,7 @@ router.post(
         }
 
         if (deleteForEveryone) {
-          if (message.senderUid !== req.user.uid) {
+                    if (message.senderUid !== req.user.uid) {
             const error = new Error(
               'Solo quien envió el mensaje puede eliminarlo para todos.'
             );
