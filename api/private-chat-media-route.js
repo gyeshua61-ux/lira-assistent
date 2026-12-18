@@ -797,12 +797,8 @@ router.post(
 
           error.statusCode = 403;
           throw error;
-          
-}
-                  throw error;
         }
-
-        transaction.set(messageRef, {
+                transaction.set(messageRef, {
           senderUid: req.user.uid,
           text: '',
           messageType: 'voice',
@@ -1195,15 +1191,13 @@ router.post(
         error: 'El texto debe tener entre 1 y 4000 caracteres.'
       });
     }
-
-    try {
+          try {
       const db = getDatabase();
 
       const conversationRef = db
         .collection('privateConversations')
-              .doc(conversationId);
-
-      const messageRef = conversationRef
+        .doc(conversationId);
+                  const messageRef = conversationRef
         .collection('messages')
         .doc(messageId);
 
@@ -1462,10 +1456,4 @@ router.post(
 );
 
 module.exports = router;
-        
-        
-      
-          
-          
-
-      
+            
