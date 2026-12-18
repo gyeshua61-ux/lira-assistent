@@ -398,10 +398,7 @@ fun PrivateChatsScreen(
 
                 LiraPrivateChatApi.createConversation(target) { result ->
                     isCreatingConversation = false
-
-                    result.fold(
-                        onSuccess = { conversation ->
-                                              result.fold(
+                                        result.fold(
                         onSuccess = { conversation ->
                             conversations = listOf(conversation) +
                                 conversations.filterNot {
@@ -798,9 +795,9 @@ fun PrivateChatsScreen(
                     }
                 }
             },
-            dismissButton = {
+                        dismissButton = {
                 TextButton(
-                                        enabled = !isCreatingConversation,
+                    enabled = !isCreatingConversation,
                     onClick = {
                         showNewConversation = false
                     }
@@ -1198,7 +1195,7 @@ private fun ConversationListScreen(
                     Text(
                         "+",
                         color = ChatWhite,
-                        fontSize = 26.sp
+                                                fontSize = 26.sp
                     )
                 }
                                 }
@@ -1261,7 +1258,7 @@ private fun ConversationListScreen(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(
                     horizontal = 17.dp,
-                                                            vertical = 8.dp
+                    vertical = 8.dp
                 )
             )
         }
@@ -1597,13 +1594,10 @@ private fun PrivateChatConversationScreen(
                 )
             )
         }
-
-        if (isLoading && messages.isEmpty()) {
+                if (isLoading && messages.isEmpty()) {
             Box(
                 Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                                    .weight(1f)
                     .fillMaxWidth(),
                  contentAlignment = Alignment.Center
              ) {
@@ -1998,7 +1992,7 @@ private fun ChatVideoCallIcon(modifier: Modifier = Modifier) {
         val stroke = 1.8.dp.toPx()
         drawRoundRect(
             color = ChatWhite,
-            topLeft = Offset(size.width * 0.08f, size.height * 0.22f),
+                        topLeft = Offset(size.width * 0.08f, size.height * 0.22f),
             size = Size(size.width * 0.58f, size.height * 0.56f),
             cornerRadius = CornerRadius(3.dp.toPx()),
             style = Stroke(stroke)
@@ -2199,5 +2193,3 @@ private fun ChatSendIcon(
         )
     }
 }
-                
-                
