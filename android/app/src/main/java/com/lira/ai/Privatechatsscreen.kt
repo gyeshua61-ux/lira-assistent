@@ -61,7 +61,9 @@ private data class ChatTheme(
 fun PrivateChatsScreen(
     onBack: () -> Unit = {},
     onOpenGroups: () -> Unit = {},
-    onOpenProfile: (String) -> Unit = {}
+    onOpenProfile: (String) -> Unit = {},
+    initialRecipientLiraId: String = "",
+    onInitialRecipientHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -376,6 +378,56 @@ fun PrivateChatsScreen(
         } else {
             messages = emptyList()
             loadMessages(conversationId)
+        }
+    }
+
+    LaunchedEffect(initialRecipientLiraId) {
+        val target = initialRecipientLiraId
+            .trim()
+            .removePrefix("@")
+
+        if (target.isNotBlank()) {
+            if (currentUid.isBlank()) {
+                errorMessage = "Inicia sesión para abrir una conversación."
+                onInitialRecipientHandled()
+            } else if (!isCreatingConversation) {
+                isCreatingConversation = true
+                errorMessage = ""
+                infoMessage = ""
+                recipientLiraId = target
+
+                LiraPrivateChatApi.createConversation(target) { result ->
+                    isCreatingConversation = false
+
+                    result.fold(
+                        onSuccess = { conversation ->
+                                              result.fold(
+                        onSuccess = { conversation ->
+                            conversations = listOf(conversation) +
+                                conversations.filterNot {
+                                    it.conversationId == conversation.conversationId
+                                }
+
+                            selectedConversation = conversation
+                            messageText = ""
+                            replyMessage = null
+                            editingMessage = null
+                            showNewConversation = false
+                            showVoiceNoteComposer = false
+                            activeStickerMessageId = null
+                            errorMessage = ""
+                            refreshCounter++
+                        },
+                        onFailure = {
+                            errorMessage = it.localizedMessage
+                                ?: "No se pudo abrir la conversación."
+                        }
+                    )
+
+                    recipientLiraId = ""
+                    onInitialRecipientHandled()
+                }
+            }
         }
     }
 
@@ -748,7 +800,7 @@ fun PrivateChatsScreen(
             },
             dismissButton = {
                 TextButton(
-                    enabled = !isCreatingConversation,
+                                        enabled = !isCreatingConversation,
                     onClick = {
                         showNewConversation = false
                     }
@@ -1149,6 +1201,7 @@ private fun ConversationListScreen(
                         fontSize = 26.sp
                     )
                 }
+                                }
 
                 DropdownMenu(
                     expanded = showFilterMenu,
@@ -1550,67 +1603,69 @@ private fun PrivateChatConversationScreen(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    color = ChatWhite
-                )
-            }
-        } else {
-            LazyColumn(
-                Modifier
-                    .weight(1f)
+                                    .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    horizontal = 13.dp,
-                    vertical = 16.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
-                if (messages.isEmpty()) {
-                    item {
-                        Text(
-                            "Esta conversación acaba de comenzar.",
-                            color = ChatMuted,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 30.dp)
-                        )
-                    }
-                }
+                 contentAlignment = Alignment.Center
+             ) {
+                 CircularProgressIndicator(
+                     color = ChatWhite
+                 )
+             }
+         } else {
+             LazyColumn(
+                 Modifier
+                     .weight(1f)
+                     .fillMaxWidth(),
+                 contentPadding = PaddingValues(
+                     horizontal = 13.dp,
+                     vertical = 16.dp
+                 ),
+                 verticalArrangement = Arrangement.spacedBy(11.dp)
+             ) {
+                 if (messages.isEmpty()) {
+                     item {
+                         Text(
+                             "Esta conversación acaba de comenzar.",
+                             color = ChatMuted,
+                             fontSize = 12.sp,
+                             textAlign = TextAlign.Center,
+                             modifier = Modifier
+                                 .fillMaxWidth()
+                                 .padding(vertical = 30.dp)
+                         )
+                     }
+                 }
 
-                items(
-                    messages,
-                    key = { it.messageId }
-                ) { message ->
-                    LiraPrivateMessageBubble(
-                        message = message,
-                        mine = message.senderUid == currentUid,
-                        sentBubble = theme.sentBubble,
-                        receivedBubble = theme.receivedBubble,
-                        isStickerPlaying = activeStickerMessageId == message.messageId,
-                        onStickerTap = { onStickerTap(message) },
-                        onReply = {
-                            onReply(message)
-                        },
-                        onCopy = {
-                            onCopy(message)
-                        },
-                        onEdit = {
-                            onEdit(message)
-                        },
-                        onDeleteForMe = {
-                            onDelete(message)
-                        },
-                        onDeleteForEveryone = {
-                            onDelete(message)
-                        }
-                    )
-                                    }
-            }
-                                }
+                 items(
+                     messages,
+                     key = { it.messageId }
+                 ) { message ->
+                     LiraPrivateMessageBubble(
+                         message = message,
+                         mine = message.senderUid == currentUid,
+                         sentBubble = theme.sentBubble,
+                         receivedBubble = theme.receivedBubble,
+                         isStickerPlaying = activeStickerMessageId == message.messageId,
+                         onStickerTap = { onStickerTap(message) },
+                         onReply = {
+                             onReply(message)
+                         },
+                         onCopy = {
+                             onCopy(message)
+                         },
+                         onEdit = {
+                             onEdit(message)
+                         },
+                         onDeleteForMe = {
+                             onDelete(message)
+                         },
+                         onDeleteForEveryone = {
+                             onDelete(message)
+                         }
+                     )
+                                     }
+             }
+                                 }
 
         if (showVoiceNoteComposer) {
             LiraVoiceNoteRecorder(
@@ -1948,7 +2003,7 @@ private fun ChatVideoCallIcon(modifier: Modifier = Modifier) {
             cornerRadius = CornerRadius(3.dp.toPx()),
             style = Stroke(stroke)
         )
-        val lens = Path().apply {
+                val lens = Path().apply {
             moveTo(size.width * 0.70f, size.height * 0.39f)
             lineTo(size.width * 0.94f, size.height * 0.25f)
             lineTo(size.width * 0.94f, size.height * 0.75f)
@@ -2144,3 +2199,5 @@ private fun ChatSendIcon(
         )
     }
 }
+                
+                
