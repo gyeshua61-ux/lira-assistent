@@ -198,7 +198,7 @@ function buildPrivateMessageResult(messageId, message) {
   const durationValue = message.durationMs;
 
   return {
-    messageId,
+        messageId,
     senderUid: message.senderUid || '',
     text: deletedForEveryone
       ? 'Este mensaje fue eliminado'
@@ -398,7 +398,7 @@ router.post(
         );
 
         if (!conversationSnapshot.exists) {
-                    const error = new Error('La conversación no existe.');
+                              const error = new Error('La conversación no existe.');
           error.statusCode = 404;
           throw error;
         }
@@ -598,6 +598,7 @@ router.post('/private-chat/conversations', async (req, res) => {
     const savedSnapshot = await conversationRef.get();
     const savedConversation = savedSnapshot.data() || {};
 
+
     return res.status(201).json({
       success: true,
       result: buildConversationResult(
@@ -627,7 +628,6 @@ router.post('/private-chat/conversations', async (req, res) => {
     });
   }
 });
-
 // Recibir y guardar una nota de voz.
 router.post(
   '/private-chat/conversations/:conversationId/voice-notes',
@@ -791,12 +791,15 @@ router.post(
         );
 
         if (!currentSnapshot.exists) {
-          const error = new Error(
+                    const error = new Error(
             'No tienes permiso para enviar audio en esta conversación.'
           );
 
           error.statusCode = 403;
-                    throw error;
+          throw error;
+          
+}
+                  throw error;
         }
 
         transaction.set(messageRef, {
@@ -990,7 +993,6 @@ router.get(
     }
   }
 );
-
 // Enviar un mensaje de texto, opcionalmente como respuesta.
 router.post(
   '/private-chat/conversations/:conversationId/messages',
@@ -1394,7 +1396,7 @@ router.post(
         }
 
         if (deleteForEveryone) {
-          if (message.senderUid !== req.user.uid) {
+                    if (message.senderUid !== req.user.uid) {
             const error = new Error(
               'Solo quien envió el mensaje puede eliminarlo para todos.'
             );
@@ -1460,6 +1462,8 @@ router.post(
 );
 
 module.exports = router;
+        
+        
       
           
           
