@@ -40,12 +40,21 @@ fun LiraProfileCoverVideo(
     playWithAudio: Boolean = true
 ) {
     val context = LocalContext.current
+
     var showFullVideo by remember(url) {
         mutableStateOf(false)
     }
 
-    val previewPlayer = remember(url) {
-        createCoverPlayer(context, url, muted = !playWithAudio)
+    val previewPlayer = remember(
+        context,
+        url,
+        playWithAudio
+    ) {
+        createCoverPlayer(
+            context = context,
+            url = url,
+            muted = !playWithAudio
+        )
     }
 
     DisposableEffect(previewPlayer) {
@@ -54,15 +63,20 @@ fun LiraProfileCoverVideo(
         }
     }
 
-    LaunchedEffect(showFullVideo) {
-        previewPlayer.playWhenReady = playWithAudio || !showFullVideo
+    LaunchedEffect(
+        showFullVideo,
+        playWithAudio
+    ) {
+        previewPlayer.playWhenReady =
+            playWithAudio || !showFullVideo
     }
 
     AndroidView(
         factory = { viewContext ->
             PlayerView(viewContext).apply {
                 useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                resizeMode =
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 player = previewPlayer
             }
         },
@@ -79,8 +93,15 @@ fun LiraProfileCoverVideo(
     )
 
     if (!playWithAudio && showFullVideo) {
-        val fullPlayer = remember(url) {
-            createCoverPlayer(context, url, muted = false)
+        val fullPlayer = remember(
+            context,
+            url
+        ) {
+            createCoverPlayer(
+                context = context,
+                url = url,
+                muted = false
+            )
         }
 
         DisposableEffect(fullPlayer) {
