@@ -16,12 +16,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +35,14 @@ private val PublicProfileBorder = Color(0xFF55585F)
 
 private val publicProfileImageHandler =
     Handler(Looper.getMainLooper())
+
+private enum class PublicProfilePostsTab(
+    val label: String
+) {
+    PUBLICATIONS("Publicaciones"),
+    REPOSTS("Reposteos"),
+    LIKES("Me gusta")
+}
 
 @Composable
 fun LiraPublicProfileScreen(
@@ -69,6 +77,12 @@ fun LiraPublicProfileScreen(
     var socialError by remember(liraId) {
         mutableStateOf("")
     }
+    var isOwnProfile by remember(liraId) {
+        mutableStateOf(false)
+    }
+    var selectedPostsTab by remember(liraId) {
+        mutableStateOf(PublicProfilePostsTab.PUBLICATIONS)
+    }
     var posts by remember(liraId) {
         mutableStateOf<List<LiraPost>>(emptyList())
     }
@@ -78,14 +92,21 @@ fun LiraPublicProfileScreen(
     var postsError by remember(liraId) {
         mutableStateOf("")
     }
-    var isOwnProfile by remember(liraId) {
-        mutableStateOf(false)
+    var postsRetryKey by remember(liraId) {
+        mutableIntStateOf(0)
+    }
+    var postsRequestId by remember {
+        mutableIntStateOf(0)
     }
 
     LaunchedEffect(liraId, retryKey) {
         isLoading = true
         errorMessage = ""
         profile = null
+        photoBitmap = null
+        coverBitmap = null
+        socialStats = null
+        socialError = ""
         posts = emptyList()
         isPostsLoading = true
         postsError = ""
@@ -94,7 +115,10 @@ fun LiraPublicProfileScreen(
         LiraAccountsApi.getProfile { ownResult ->
             ownResult.onSuccess { ownProfile ->
                 isOwnProfile = ownProfile.profile?.liraId
-                    ?.equals(liraId.trim().removePrefix("@"), ignoreCase = true) == true
+                    ?.equals(
+                        liraId.trim().removePrefix("@"),
+                        ignoreCase = true
+                    ) == true
             }
         }
 
@@ -102,20 +126,8 @@ fun LiraPublicProfileScreen(
             result.fold(
                 onSuccess = { publicProfile ->
                     profile = publicProfile
-                    socialStats = null
-                    socialError = ""
                     isLoading = false
-                    LiraPostsApi.getProfilePosts(publicProfile.liraId) { postsResult ->
-                        postsResult.onSuccess { response ->
-                            posts = response.posts
-                            isPostsLoading = false
-                            postsError = ""
-                        }.onFailure { error ->
-                            isPostsLoading = false
-                            postsError = error.localizedMessage
-                                ?: "No se pudieron cargar las publicaciones."
-                        }
-                    }
+
                     LiraSocialApi.getProfileStats(publicProfile.liraId) { statsResult ->
                         statsResult.onSuccess { stats ->
                             socialStats = stats
@@ -182,69 +194,120 @@ fun LiraPublicProfileScreen(
         }
     }
 
+    LaunchedEffect(
+        profile?.liraId,
+        selectedPostsTab,
+        postsRetryKey,
+        isOwnProfile
+    ) {
+        val currentLiraId = profile?.liraId
+            ?: return@LaunchedEffect
+
+        postsRequestId += 1
+        val requestId = postsRequestId
+        val requestedTab = selectedPostsTab
+
+        posts = emptyList()
+        isPostsLoading = true
+        postsError = ""
+
+        if (
+            requestedTab != PublicProfilePostsTab.PUBLICATIONS &&
+            !isOwnProfile
+        ) {
+            isPostsLoading = false
+            postsError = "Esta sección es privada y solo puede verla el propietario de la cuenta."
+            return@LaunchedEffect
+        }
+
+        val callback: (Result<LiraPostsResult>) -> Unit = { result ->
+            if (requestId == postsRequestId) {
+                result.fold(
+                    onSuccess = { response ->
+                        posts = response.posts
+                        isPostsLoading = false
+                        postsError = ""
+                    },
+                    onFailure = { error ->
+                        isPostsLoading = false
+                        postsError = error.localizedMessage
+                            ?: "No se pudo cargar esta sección."
+                    }
+                )
+            }
+        }
+
+        when (requestedTab) {
+            PublicProfilePostsTab.PUBLICATIONS -> {
+                LiraPostsApi.getProfilePosts(currentLiraId, callback)
+            }
+
+            PublicProfilePostsTab.REPOSTS -> {
+                LiraPostsApi.getRepostedPosts(currentLiraId, callback)
+            }
+
+            PublicProfilePostsTab.LIKES -> {
+                LiraPostsApi.getLikedPosts(currentLiraId, callback)
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(PublicProfileBackground)
     ) {
-        Row(
-            modifier = Modifier
-                            .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) {
-                Text(
-                    text = "Volver",
-                    color = PublicProfileWhite
-                )
-            }
-
-            Text(
-                text = "Perfil",
-                color = PublicProfileWhite,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
         when {
             isLoading -> {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                                    ) {
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    PublicProfileHeader(
+                        coverType = null,
+                        coverUrl = null,
+                        coverBitmap = null,
+                        onBack = onBack
+                    )
                     CircularProgressIndicator(
+                        modifier = Modifier.align(Alignment.Center),
                         color = PublicProfileWhite
                     )
                 }
             }
 
             errorMessage.isNotBlank() -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(28.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Text(
-                        text = errorMessage,
-                        color = PublicProfileMuted
+                    PublicProfileHeader(
+                        coverType = null,
+                        coverUrl = null,
+                        coverBitmap = null,
+                        onBack = onBack
                     )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-                                        Button(
-                        onClick = { retryKey++ }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.Center)
+                            .padding(horizontal = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Reintentar")
+                        Text(
+                            text = errorMessage,
+                            color = PublicProfileMuted
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Button(
+                            onClick = { retryKey++ }
+                        ) {
+                            Text("Reintentar")
+                        }
                     }
                 }
             }
 
             profile != null -> {
                 val currentProfile = profile!!
-
                 val uriHandler = LocalUriHandler.current
                 val externalLinkUri = currentProfile.externalLink.trim().let { value ->
                     if (
@@ -253,7 +316,7 @@ fun LiraPublicProfileScreen(
                     ) {
                         value
                     } else {
-                                                "https://$value"
+                        "https://$value"
                     }
                 }
 
@@ -262,50 +325,12 @@ fun LiraPublicProfileScreen(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(190.dp)
-                            .background(PublicProfileSurface)
-                    ) {
-                        when {
-                            currentProfile.coverType == "video" &&
-                                !currentProfile.coverUrl.isNullOrBlank() -> {
-                                LiraProfileCoverVideo(
-                                    url = currentProfile.coverUrl,
-                                    playWithAudio = true,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-
-                            currentProfile.coverType == "image" &&
-                                coverBitmap != null -> {
-                                Image(
-                                    bitmap = coverBitmap!!,
-                                    contentDescription = "Portada del perfil",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-
-                            else -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(PublicProfileSurface),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "LIRA",
-                                        color = PublicProfileMuted,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        letterSpacing = 4.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    PublicProfileHeader(
+                        coverType = currentProfile.coverType,
+                        coverUrl = currentProfile.coverUrl,
+                        coverBitmap = coverBitmap,
+                        onBack = onBack
+                    )
 
                     Column(
                         modifier = Modifier
@@ -314,307 +339,518 @@ fun LiraPublicProfileScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .offset(y = (-42).dp)
-                                .size(104.dp)
-                                .clip(CircleShape)
-                                .background(PublicProfileSurface)
-                                .border(
-                                    width = 3.dp,
-                                    color = PublicProfileBackground,
-                                    shape = CircleShape
-                                ),
+                                .fillMaxWidth()
+                                .height(62.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (photoBitmap != null) {
-                                Image(
-                                    bitmap = photoBitmap!!,
-                                    contentDescription = "Foto de perfil",
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Text(
-                                    text = currentProfile.displayName
-                                        .firstOrNull()
-                                        ?.uppercase() ?: "L",
-                                    color = PublicProfileWhite,
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .offset(y = (-50).dp)
+                                    .size(112.dp)
+                                    .clip(CircleShape)
+                                    .background(PublicProfileSurface)
+                                    .border(
+                                        width = 3.dp,
+                                        color = PublicProfileBackground,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (photoBitmap != null) {
+                                    Image(
+                                        bitmap = photoBitmap!!,
+                                        contentDescription = "Foto de perfil",
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Text(
+                                        text = currentProfile.displayName
+                                            .firstOrNull()
+                                            ?.uppercase() ?: "L",
+                                        color = PublicProfileWhite,
+                                        fontSize = 36.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
 
-                        Column(
-                            modifier = Modifier.offset(y = (-28).dp)
-                        ) {
-                            Text(
-                                text = currentProfile.displayName
-                                    .ifBlank { "Usuario LIRA" },
-                                color = PublicProfileWhite,
-                                fontSize = 23.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        Text(
+                            text = currentProfile.displayName
+                                .ifBlank { "Usuario LIRA" },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = PublicProfileWhite,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
 
-                            Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(5.dp))
 
-                            Text(
-                                text = currentProfile.liraId,
-                                color = PublicProfileMuted,
-                                fontSize = 14.sp
-                            )
-
-                            if (currentProfile.pronouns.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(7.dp))
-
-                                Text(
-                                    text = currentProfile.pronouns,
-                                    color = PublicProfileMuted,
-                                    fontSize = 13.sp
-                                )
-                            }
-
-                            if (currentProfile.bio.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                Text(
-                                                                      text = currentProfile.bio,
-                                    color = PublicProfileWhite,
-                                    fontSize = 14.sp
-                                )
-                            }
-
-                            if (currentProfile.externalLink.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                Text(
-                                    text = currentProfile.externalLink,
-                                    color = Color(0xFFB8C7E0),
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.clickable {
-                                                                                runCatching {
-                                            uriHandler.openUri(externalLinkUri)
-                                        }
-                                    }
-                                )
-                                                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
+                        Text(
+                            text = "@${currentProfile.liraId.removePrefix("@")}",
+                            modifier = Modifier.fillMaxWidth(),
+                            color = PublicProfileMuted,
+                            fontSize = 15.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                                                if (!isOwnProfile) {
+                            Spacer(modifier = Modifier.height(18.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(28.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column {
+                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val currentStats = socialStats
+                                            ?: return@Button
+                                        isSocialActionLoading = true
+                                        socialError = ""
+
+                                        val callback: (Result<LiraSocialStats>) -> Unit = { result ->
+                                            isSocialActionLoading = false
+                                            result.onSuccess { updatedStats ->
+                                                socialStats = updatedStats
+                                            }.onFailure { error ->
+                                                socialError = error.localizedMessage
+                                                    ?: "No se pudo actualizar el seguimiento."
+                                            }
+                                        }
+
+                                        if (currentStats.isFollowing) {
+                                            LiraSocialApi.unfollow(
+                                                currentProfile.liraId,
+                                                callback
+                                            )
+                                        } else {
+                                            LiraSocialApi.follow(
+                                                currentProfile.liraId,
+                                                callback
+                                            )
+                                        }
+                                    },
+                                    enabled = socialStats != null &&
+                                        !isSocialActionLoading,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PublicProfileWhite,
+                                        contentColor = PublicProfileBackground,
+                                        disabledContainerColor = PublicProfileSurface,
+                                        disabledContentColor = PublicProfileMuted
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
                                     Text(
-                                        text = socialStats?.posts?.toString() ?: "—",
-                                        color = PublicProfileWhite,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Publicaciones",
-                                        color = PublicProfileMuted,
-                                        fontSize = 12.sp
+                                        text = if (isSocialActionLoading) {
+                                            "Actualizando..."
+                                        } else if (socialStats?.isFollowing == true) {
+                                            "Dejar de seguir"
+                                        } else {
+                                            "Seguir"
+                                        },
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                Column {
+
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        onMessage(currentProfile.liraId)
+                                    },
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        PublicProfileBorder
+                                    ),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = PublicProfileWhite
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
                                     Text(
-                                        text = socialStats?.followers?.toString() ?: "—",
-                                        color = PublicProfileWhite,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Seguidores",
-                                        color = PublicProfileMuted,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                Column {
-                                    Text(
-                                        text = socialStats?.following?.toString() ?: "—",
-                                        color = PublicProfileWhite,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Seguidos",
-                                        color = PublicProfileMuted,
-                                        fontSize = 12.sp
+                                        text = "Mensaje",
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
 
-                            if (socialStats == null && socialError.isBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                            if (socialError.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(7.dp))
                                 Text(
-                                    text = "Cargando estadísticas...",
+                                    text = socialError,
                                     color = PublicProfileMuted,
                                     fontSize = 12.sp
                                 )
                             }
+                        }
 
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            if (!isOwnProfile) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Button(
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            val currentStats = socialStats ?: return@Button
-                                            isSocialActionLoading = true
-                                            socialError = ""
-                                            val callback: (Result<LiraSocialStats>) -> Unit = { result ->
-                                                isSocialActionLoading = false
-                                                result.onSuccess { updatedStats ->
-                                                    socialStats = updatedStats
-                                                }.onFailure { error ->
-                                                    socialError = error.localizedMessage
-                                                        ?: "No se pudo actualizar el seguimiento."
-                                                }
-                                            }
-                                            if (currentStats.isFollowing) {
-                                                LiraSocialApi.unfollow(currentProfile.liraId, callback)
-                                            } else {
-                                                LiraSocialApi.follow(currentProfile.liraId, callback)
-                                            }
-                                        },
-                                        enabled = socialStats != null && !isSocialActionLoading,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = PublicProfileSurface,
-                                            contentColor = PublicProfileWhite
-                                        ),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Text(
-                                            text = if (isSocialActionLoading) {
-                                                "Actualizando..."
-                                            } else if (socialStats?.isFollowing == true) {
-                                                "Dejar de seguir"
-                                            } else {
-                                                "Seguir"
-                                            }
-                                        )
-                                    }
-
-                                    Button(
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            onMessage(currentProfile.liraId)
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = PublicProfileSurface,
-                                            contentColor = PublicProfileWhite
-                                        ),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Text("Mensaje")
-                                    }
-                                }
-
-                                if (socialError.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = socialError,
-                                        color = PublicProfileMuted,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            HorizontalDivider(
-                                color = PublicProfileBorder.copy(alpha = 0.45f)
-                            )
-
-                            Spacer(modifier = Modifier.height(22.dp))
-
-                            Text(
-                                text = "Publicaciones",
-                                color = PublicProfileWhite,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-
+                        if (currentProfile.pronouns.isNotBlank()) {
                             Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = currentProfile.pronouns,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = PublicProfileMuted,
+                                fontSize = 13.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
 
-                            when {
-                                isPostsLoading -> {
-                                    CircularProgressIndicator(
+                        if (currentProfile.bio.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = currentProfile.bio,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = PublicProfileWhite,
+                                fontSize = 14.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+
+                        if (currentProfile.externalLink.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(9.dp))
+                            Text(
+                                text = currentProfile.externalLink,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        runCatching {
+                                            uriHandler.openUri(externalLinkUri)
+                                        }
+                                    },
+                                color = Color(0xFFB8C7E0),
+                                fontSize = 14.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(24.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = socialStats?.posts?.toString() ?: "—",
+                                    color = PublicProfileWhite,
+                                    fontSize = 23.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Publicaciones",
+                                    color = PublicProfileMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = socialStats?.followers?.toString() ?: "—",
+                                    color = PublicProfileWhite,
+                                    fontSize = 23.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Seguidores",
+                                    color = PublicProfileMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = socialStats?.following?.toString() ?: "—",
+                                    color = PublicProfileWhite,
+                                    fontSize = 23.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Seguidos",
+                                    color = PublicProfileMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        if (socialStats == null && socialError.isBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Cargando estadísticas...",
+                                modifier = Modifier.fillMaxWidth(),
+                                color = PublicProfileMuted,
+                                fontSize = 12.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    PublicProfilePostsTabs(
+                        selectedTab = selectedPostsTab,
+                        onSelect = { selectedPostsTab = it }
+                    )
+
+                    when {
+                        isPostsLoading -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 34.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = PublicProfileWhite,
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                        }
+
+                        postsError.isNotBlank() -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 22.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = postsError,
+                                    color = PublicProfileMuted,
+                                    fontSize = 13.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                TextButton(
+                                    onClick = { postsRetryKey++ }
+                                ) {
+                                    Text(
+                                        text = "Reintentar",
                                         color = PublicProfileWhite
                                     )
                                 }
-                                postsError.isNotBlank() -> {
-                                    Text(
-                                        text = postsError,
-                                        color = PublicProfileMuted,
-                                        fontSize = 13.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    TextButton(
-                                        onClick = {
-                                            isPostsLoading = true
-                                            postsError = ""
-                                            LiraPostsApi.getProfilePosts(currentProfile.liraId) { result ->
-                                                result.onSuccess { response ->
-                                                    posts = response.posts
-                                                    isPostsLoading = false
-                                                }.onFailure { error ->
-                                                    isPostsLoading = false
-                                                    postsError = error.localizedMessage
-                                                        ?: "No se pudieron cargar las publicaciones."
-                                                }
-                                            }
-                                        }
-                                    ) {
-                                        Text("Reintentar", color = PublicProfileWhite)
-                                    }
-                                }
-                                posts.isEmpty() -> {
-                                    Text(
-                                        text = "Todavía no hay publicaciones para mostrar.",
-                                        color = PublicProfileMuted,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                                else -> {
-                                    posts.forEach { post ->
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            if (post.mediaType == "video") {
-                                                                                                LiraProfileCoverVideo(
-                                                    url = post.mediaUrl,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(240.dp)
-                                                )
-                                            } else {
-                                                PublicProfilePostImage(
-                                                    url = post.mediaUrl,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(240.dp)
-                                                )
-                                            }
-                                            if (post.caption.isNotBlank()) {
-                                                Spacer(modifier = Modifier.height(8.dp))
-                                                Text(
-                                                    text = post.caption,
-                                                    color = PublicProfileWhite,
-                                                    fontSize = 14.sp
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(20.dp))
-                                        }
-                                    }
-                                }
+                            }
+                        }
+
+                        posts.isEmpty() -> {
+                            Text(
+                                text = when (selectedPostsTab) {
+                                    PublicProfilePostsTab.PUBLICATIONS ->
+                                        "Todavía no hay publicaciones para mostrar."
+                                    PublicProfilePostsTab.REPOSTS ->
+                                        "Todavía no hay publicaciones reposteadas."
+                                    PublicProfilePostsTab.LIKES ->
+                                        "Todavía no hay publicaciones marcadas con Me gusta."
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 22.dp, vertical = 34.dp),
+                                color = PublicProfileMuted,
+                                fontSize = 13.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+
+                        else -> {
+                            PublicProfilePostsGrid(posts = posts)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(28.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicProfileHeader(
+    coverType: String?,
+    coverUrl: String?,
+    coverBitmap: ImageBitmap?,
+    onBack: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(190.dp)
+            .background(PublicProfileSurface)
+    ) {
+        when {
+            coverType == "video" && !coverUrl.isNullOrBlank() -> {
+                LiraProfileCoverVideo(
+                    url = coverUrl,
+                    playWithAudio = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            coverType == "image" && coverBitmap != null -> {
+                Image(
+                    bitmap = coverBitmap,
+                    contentDescription = "Portada del perfil",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(PublicProfileSurface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Portada del perfil",
+                        color = PublicProfileMuted,
+                        fontSize = 16.sp
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .padding(start = 16.dp, top = 14.dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Color(0xAA303238))
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "←",
+                color = PublicProfileWhite,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Normal
+            )
+        }
+    }
+}
+
+@Composable
+private fun PublicProfilePostsTabs(
+    selectedTab: PublicProfilePostsTab,
+    onSelect: (PublicProfilePostsTab) -> Unit
+) {
+    HorizontalDivider(
+        color = PublicProfileBorder.copy(alpha = 0.42f)
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PublicProfileTabButton(
+            label = PublicProfilePostsTab.PUBLICATIONS.label,
+            selected = selectedTab == PublicProfilePostsTab.PUBLICATIONS,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelect(PublicProfilePostsTab.PUBLICATIONS) }
+        )
+        PublicProfileTabButton(
+            label = PublicProfilePostsTab.REPOSTS.label,
+            selected = selectedTab == PublicProfilePostsTab.REPOSTS,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelect(PublicProfilePostsTab.REPOSTS) }
+        )
+        PublicProfileTabButton(
+            label = PublicProfilePostsTab.LIKES.label,
+            selected = selectedTab == PublicProfilePostsTab.LIKES,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelect(PublicProfilePostsTab.LIKES) }
+        )
+    }
+
+    HorizontalDivider(
+        color = PublicProfileBorder.copy(alpha = 0.32f)
+    )
+}
+
+@Composable
+private fun PublicProfileTabButton(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            color = if (selected) PublicProfileWhite else PublicProfileMuted,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1
+                    )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(
+                    color = if (selected) {
+                        PublicProfileWhite
+                    } else {
+                        Color.Transparent
+                    },
+                    shape = RoundedCornerShape(2.dp)
+                )
+        )
+    }
+}
+
+@Composable
+private fun PublicProfilePostsGrid(
+    posts: List<LiraPost>
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        posts.chunked(3).forEach { rowPosts ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                repeat(3) { index ->
+                    val post = rowPosts.getOrNull(index)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .background(PublicProfileSurface),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (post != null) {
+                            if (post.mediaType.equals("video", ignoreCase = true)) {
+                                LiraProfileCoverVideo(
+                                    url = post.mediaUrl,
+                                    playWithAudio = false,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                PublicProfilePostImage(
+                                    url = post.mediaUrl,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         }
                     }
@@ -624,7 +860,6 @@ fun LiraPublicProfileScreen(
     }
 }
 
-
 @Composable
 private fun PublicProfilePostImage(
     url: String,
@@ -633,19 +868,32 @@ private fun PublicProfilePostImage(
     var bitmap by remember(url) {
         mutableStateOf<ImageBitmap?>(null)
     }
+    var failed by remember(url) {
+        mutableStateOf(false)
+    }
 
     LaunchedEffect(url) {
+        bitmap = null
+        failed = false
+
         Thread {
             try {
-                val loaded = URL(url).openStream().use {
+                val connection = URL(url).openConnection().apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    useCaches = true
+                }
+                val loaded = connection.getInputStream().use {
                     BitmapFactory.decodeStream(it)
                 }
                 publicProfileImageHandler.post {
                     bitmap = loaded?.asImageBitmap()
+                    failed = loaded == null
                 }
             } catch (_: Exception) {
                 publicProfileImageHandler.post {
                     bitmap = null
+                    failed = true
                 }
             }
         }.start()
@@ -655,19 +903,31 @@ private fun PublicProfilePostImage(
         modifier = modifier.background(PublicProfileSurface),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap!!,
-                contentDescription = "Imagen de publicación",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Text(
-                text = "Cargando imagen...",
-                color = PublicProfileMuted,
-                fontSize = 12.sp
-            )
+        when {
+            bitmap != null -> {
+                Image(
+                    bitmap = bitmap!!,
+                    contentDescription = "Imagen de publicación",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+
+            failed -> {
+                Text(
+                    text = "No se pudo cargar",
+                    color = PublicProfileMuted,
+                    fontSize = 11.sp
+                )
+            }
+
+            else -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = PublicProfileMuted,
+                    strokeWidth = 2.dp
+                )
+            }
         }
     }
 }
