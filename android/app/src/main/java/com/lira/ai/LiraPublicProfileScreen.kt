@@ -329,7 +329,10 @@ fun LiraPublicProfileScreen(
                         coverType = currentProfile.coverType,
                         coverUrl = currentProfile.coverUrl,
                         coverBitmap = coverBitmap,
-                        onBack = onBack
+                        onBack = onBack,
+                        photoBitmap = photoBitmap,
+                        displayName = currentProfile.displayName,
+                        showAvatar = true
                     )
 
                     Column(
@@ -337,49 +340,7 @@ fun LiraPublicProfileScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 22.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(62.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(y = (-56).dp)
-                                    .size(112.dp)
-                                    .background(PublicProfileBackground, CircleShape)
-                                    .padding(4.dp)
-                                    .clip(CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (photoBitmap != null) {
-                                    Image(
-                                        bitmap = photoBitmap!!,
-                                        contentDescription = "Foto de perfil",
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(PublicProfileSurface, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = currentProfile.displayName
-                                                .firstOrNull()
-                                                ?.uppercase() ?: "L",
-                                            color = PublicProfileWhite,
-                                            fontSize = 38.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(60.dp))
 
                         Text(
                             text = currentProfile.displayName
@@ -400,7 +361,7 @@ fun LiraPublicProfileScreen(
                             fontSize = 15.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
-                        
+
                         if (currentProfile.pronouns.isNotBlank()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
@@ -437,7 +398,7 @@ fun LiraPublicProfileScreen(
                                 color = Color(0xFFB8C7E0),
                                 fontSize = 14.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
+                                                            )
                         }
 
                         Spacer(modifier = Modifier.height(24.dp))
@@ -681,7 +642,10 @@ private fun PublicProfileHeader(
     coverType: String?,
     coverUrl: String?,
     coverBitmap: ImageBitmap?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    photoBitmap: ImageBitmap? = null,
+    displayName: String = "",
+    showAvatar: Boolean = false
 ) {
     Box(
         modifier = Modifier
@@ -719,6 +683,43 @@ private fun PublicProfileHeader(
                         color = PublicProfileMuted,
                         fontSize = 16.sp
                     )
+                }
+            }
+        }
+
+        if (showAvatar) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 56.dp)
+                    .size(112.dp)
+                    .background(PublicProfileBackground, CircleShape)
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (photoBitmap != null) {
+                    Image(
+                        bitmap = photoBitmap,
+                        contentDescription = "Foto de perfil",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(PublicProfileSurface, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = displayName.firstOrNull()?.uppercase() ?: "L",
+                            color = PublicProfileWhite,
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -797,7 +798,7 @@ private fun PublicProfileTabButton(
     ) {
         Text(
             text = label,
-            color = if (selected) PublicProfileWhite else PublicProfileMuted,
+                        color = if (selected) PublicProfileWhite else PublicProfileMuted,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1
@@ -932,6 +933,3 @@ private fun PublicProfilePostImage(
         }
     }
 }
-
-
-                        
