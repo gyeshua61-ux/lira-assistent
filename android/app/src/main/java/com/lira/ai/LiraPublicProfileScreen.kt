@@ -345,15 +345,11 @@ fun LiraPublicProfileScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .offset(y = (-50).dp)
+                                    .offset(y = (-56).dp)
                                     .size(112.dp)
-                                    .clip(CircleShape)
-                                    .background(PublicProfileSurface)
-                                    .border(
-                                        width = 3.dp,
-                                        color = PublicProfileBackground,
-                                        shape = CircleShape
-                                    ),
+                                    .background(PublicProfileBackground, CircleShape)
+                                    .padding(4.dp)
+                                    .clip(CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (photoBitmap != null) {
@@ -366,14 +362,21 @@ fun LiraPublicProfileScreen(
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
-                                    Text(
-                                        text = currentProfile.displayName
-                                            .firstOrNull()
-                                            ?.uppercase() ?: "L",
-                                        color = PublicProfileWhite,
-                                        fontSize = 36.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(PublicProfileSurface, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = currentProfile.displayName
+                                                .firstOrNull()
+                                                ?.uppercase() ?: "L",
+                                            color = PublicProfileWhite,
+                                            fontSize = 38.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -397,96 +400,7 @@ fun LiraPublicProfileScreen(
                             fontSize = 15.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
-                                                if (!isOwnProfile) {
-                            Spacer(modifier = Modifier.height(18.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        val currentStats = socialStats
-                                            ?: return@Button
-                                        isSocialActionLoading = true
-                                        socialError = ""
-
-                                        val callback: (Result<LiraSocialStats>) -> Unit = { result ->
-                                            isSocialActionLoading = false
-                                            result.onSuccess { updatedStats ->
-                                                socialStats = updatedStats
-                                            }.onFailure { error ->
-                                                socialError = error.localizedMessage
-                                                    ?: "No se pudo actualizar el seguimiento."
-                                            }
-                                        }
-
-                                        if (currentStats.isFollowing) {
-                                            LiraSocialApi.unfollow(
-                                                currentProfile.liraId,
-                                                callback
-                                            )
-                                        } else {
-                                            LiraSocialApi.follow(
-                                                currentProfile.liraId,
-                                                callback
-                                            )
-                                        }
-                                    },
-                                    enabled = socialStats != null &&
-                                        !isSocialActionLoading,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = PublicProfileWhite,
-                                        contentColor = PublicProfileBackground,
-                                        disabledContainerColor = PublicProfileSurface,
-                                        disabledContentColor = PublicProfileMuted
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(
-                                        text = if (isSocialActionLoading) {
-                                            "Actualizando..."
-                                        } else if (socialStats?.isFollowing == true) {
-                                            "Dejar de seguir"
-                                        } else {
-                                            "Seguir"
-                                        },
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        onMessage(currentProfile.liraId)
-                                    },
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        1.dp,
-                                        PublicProfileBorder
-                                    ),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = PublicProfileWhite
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(
-                                        text = "Mensaje",
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-
-                            if (socialError.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(7.dp))
-                                Text(
-                                    text = socialError,
-                                    color = PublicProfileMuted,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
+                        
                         if (currentProfile.pronouns.isNotBlank()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
@@ -592,6 +506,96 @@ fun LiraPublicProfileScreen(
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
+
+                        if (!isOwnProfile) {
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val currentStats = socialStats
+                                            ?: return@Button
+                                        isSocialActionLoading = true
+                                        socialError = ""
+
+                                        val callback: (Result<LiraSocialStats>) -> Unit = { result ->
+                                            isSocialActionLoading = false
+                                            result.onSuccess { updatedStats ->
+                                                socialStats = updatedStats
+                                            }.onFailure { error ->
+                                                socialError = error.localizedMessage
+                                                    ?: "No se pudo actualizar el seguimiento."
+                                            }
+                                        }
+
+                                        if (currentStats.isFollowing) {
+                                            LiraSocialApi.unfollow(
+                                                currentProfile.liraId,
+                                                callback
+                                            )
+                                        } else {
+                                            LiraSocialApi.follow(
+                                                currentProfile.liraId,
+                                                callback
+                                            )
+                                        }
+                                    },
+                                    enabled = socialStats != null &&
+                                        !isSocialActionLoading,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PublicProfileWhite,
+                                        contentColor = PublicProfileBackground,
+                                        disabledContainerColor = PublicProfileSurface,
+                                        disabledContentColor = PublicProfileMuted
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        text = if (isSocialActionLoading) {
+                                            "Actualizando..."
+                                        } else if (socialStats?.isFollowing == true) {
+                                            "Dejar de seguir"
+                                        } else {
+                                            "Seguir"
+                                        },
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        onMessage(currentProfile.liraId)
+                                    },
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        PublicProfileBorder
+                                    ),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = PublicProfileWhite
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Mensaje",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            if (socialError.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(7.dp))
+                                Text(
+                                    text = socialError,
+                                    color = PublicProfileMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))
@@ -682,7 +686,7 @@ private fun PublicProfileHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(190.dp)
+            .height(250.dp)
             .background(PublicProfileSurface)
     ) {
         when {
@@ -797,7 +801,7 @@ private fun PublicProfileTabButton(
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1
-                    )
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -830,8 +834,7 @@ private fun PublicProfilePostsGrid(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                repeat(3) { index ->
-                    val post = rowPosts.getOrNull(index)
+                rowPosts.forEach { post ->
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -839,19 +842,17 @@ private fun PublicProfilePostsGrid(
                             .background(PublicProfileSurface),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (post != null) {
-                            if (post.mediaType.equals("video", ignoreCase = true)) {
-                                LiraProfileCoverVideo(
-                                    url = post.mediaUrl,
-                                    playWithAudio = false,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                PublicProfilePostImage(
-                                    url = post.mediaUrl,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                        if (post.mediaType.equals("video", ignoreCase = true)) {
+                            LiraProfileCoverVideo(
+                                url = post.mediaUrl,
+                                playWithAudio = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            PublicProfilePostImage(
+                                url = post.mediaUrl,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
                 }
@@ -931,3 +932,6 @@ private fun PublicProfilePostImage(
         }
     }
 }
+
+
+                        
