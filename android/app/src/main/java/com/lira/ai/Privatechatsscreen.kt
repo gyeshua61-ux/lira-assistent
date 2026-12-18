@@ -1,6 +1,10 @@
 package com.lira.ai
 
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +22,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -29,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+import java.net.URL
 
 private val ChatBlack = Color(0xFF08090B)
 private val ChatGraphite = Color(0xFF17191D)
@@ -38,6 +46,8 @@ private val ChatSilver = Color(0xFFAEB3BC)
 private val ChatMuted = Color(0xFF777D87)
 private val ChatAccent = Color(0xFFB8BDC5)
 private val ChatError = Color(0xFFFF7777)
+
+private val chatAvatarImageHandler = Handler(Looper.getMainLooper())
 
 private data class ChatTheme(
     val name: String,
@@ -398,7 +408,7 @@ fun PrivateChatsScreen(
 
         matchesSearch && matchesFilter
     }
-                if (showStickerCreator) {
+                    if (showStickerCreator) {
         LiraStickerScreen(
             onBack = {
                 showStickerCreator = false
@@ -798,7 +808,7 @@ fun PrivateChatsScreen(
                                 }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
-                                                                                ) {
+                                                                                                            ) {
                             Box(
                                 Modifier
                                     .size(34.dp)
@@ -1198,7 +1208,7 @@ private fun ConversationListScreen(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(
                     horizontal = 17.dp,
-                                        vertical = 8.dp
+                                                            vertical = 8.dp
                 )
             )
         }
@@ -1288,7 +1298,8 @@ private fun ConversationRow(
             ContactAvatar(
                 initial = conversation.participantName
                     .firstOrNull()
-                    ?.uppercase() ?: "U"
+                    ?.uppercase() ?: "U",
+                photoUrl = conversation.participantPhotoUrl
             )
 
             Spacer(Modifier.width(12.dp))
@@ -1479,6 +1490,7 @@ private fun PrivateChatConversationScreen(
                 initial = contact.participantName
                     .firstOrNull()
                     ?.uppercase() ?: "U",
+                photoUrl = contact.participantPhotoUrl,
                 modifier = Modifier.clickable(onClick = onOpenProfile)
             )
 
@@ -1596,7 +1608,7 @@ private fun PrivateChatConversationScreen(
                             onDelete(message)
                         }
                     )
-                }
+                                    }
             }
                                 }
 
@@ -1804,11 +1816,54 @@ private fun PrivateChatConversationScreen(
     }
 }
 
+
 @Composable
 private fun ContactAvatar(
     initial: String,
+    photoUrl: String? = null,
     modifier: Modifier = Modifier
 ) {
+    var photoBitmap by remember(photoUrl) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+
+    LaunchedEffect(photoUrl) {
+        photoBitmap = null
+        val imageUrl = photoUrl?.trim()
+
+        if (
+            imageUrl.isNullOrBlank() ||
+            !(
+                imageUrl.startsWith("https://", ignoreCase = true) ||
+                    imageUrl.startsWith("http://", ignoreCase = true)
+                )
+        ) {
+            return@LaunchedEffect
+        }
+
+        Thread {
+            try {
+                val connection = URL(imageUrl).openConnection().apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    useCaches = true
+                }
+
+                val bitmap = connection.getInputStream().use {
+                    BitmapFactory.decodeStream(it)
+                }
+
+                chatAvatarImageHandler.post {
+                    photoBitmap = bitmap?.asImageBitmap()
+                }
+            } catch (_: Exception) {
+                chatAvatarImageHandler.post {
+                    photoBitmap = null
+                }
+            }
+        }.start()
+    }
+
     Box(
         modifier
             .size(46.dp)
@@ -1816,12 +1871,23 @@ private fun ContactAvatar(
             .background(ChatCharcoal),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            initial,
-            color = ChatWhite,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        if (photoBitmap != null) {
+            Image(
+                bitmap = photoBitmap!!,
+                contentDescription = "Fotografía de perfil del usuario",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Text(
+                initial,
+                color = ChatWhite,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
@@ -1942,7 +2008,7 @@ private fun ChatPhoneCallIcon(modifier: Modifier = Modifier) {
         }
         drawPath(
             path,
-            ChatWhite,
+                        ChatWhite,
             style = Stroke(1.8.dp.toPx())
         )
     }
