@@ -1,3 +1,4 @@
+
 'use strict';
 
 const express = require('express');
@@ -177,7 +178,7 @@ router.put(
       const db = getDatabase();
 
       await db
-              .collection('users')
+        .collection('users')
         .doc(req.user.uid)
         .set({
           uid: req.user.uid,
@@ -202,8 +203,10 @@ router.put(
       });
 
       const statusCode = [
+        400,
         413,
         415,
+        502,
         503
       ].includes(error.statusCode)
         ? error.statusCode
@@ -314,7 +317,8 @@ router.post('/accounts/profile', async (req, res) => {
         liraId,
         normalizedLiraId,
         createdAt: existingIdentifier
-          ? existingIdentifier.createdAt || FieldValue.serverTimestamp()
+          ? existingIdentifier.createdAt ||
+            FieldValue.serverTimestamp()
           : FieldValue.serverTimestamp()
       });
 
@@ -357,7 +361,7 @@ router.post('/accounts/profile', async (req, res) => {
       success: false,
       error: 'No se pudo registrar el perfil de LIRA.'
     });
-      }
+  }
 });
 
 // Buscar una cuenta mediante su identificador exacto.
@@ -411,7 +415,7 @@ router.get('/accounts/search', async (req, res) => {
       });
     }
 
-    const profile = profileSnapshot.data();
+    const profile = profileSnapshot.data() || {};
 
     // Solo devolver información necesaria para identificar
     // la cuenta y permitir posteriormente una invitación.
@@ -438,7 +442,6 @@ router.get('/accounts/search', async (req, res) => {
   }
 });
 
-module.exports = router;
 // Consultar el perfil público de otra cuenta LIRA.
 router.get('/accounts/public/:liraId', async (req, res) => {
   const normalizedLiraId = normalizeLiraId(req.params.liraId);
@@ -487,8 +490,11 @@ router.get('/accounts/public/:liraId', async (req, res) => {
     }
 
     const profile = profileSnapshot.data() || {};
+
     const publicLiraId = normalizeLiraId(
-      profile.liraId || profile.normalizedLiraId || normalizedLiraId
+      profile.liraId ||
+      profile.normalizedLiraId ||
+      normalizedLiraId
     );
 
     if (!publicLiraId) {
@@ -506,7 +512,9 @@ router.get('/accounts/public/:liraId', async (req, res) => {
         photoUrl: profile.photoUrl || null,
         coverUrl: profile.coverUrl || null,
         coverType: profile.coverType || null,
-        bio: typeof profile.bio === 'string' ? profile.bio : '',
+        bio: typeof profile.bio === 'string'
+          ? profile.bio
+          : '',
         externalLink: typeof profile.externalLink === 'string'
           ? profile.externalLink
           : '',
@@ -528,3 +536,6 @@ router.get('/accounts/public/:liraId', async (req, res) => {
     });
   }
 });
+
+module.exports = router;
+
