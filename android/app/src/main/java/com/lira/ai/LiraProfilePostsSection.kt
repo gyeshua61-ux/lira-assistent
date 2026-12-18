@@ -398,7 +398,8 @@ private fun ProfilePostCard(
                 Spacer(
                     modifier = Modifier.height(10.dp)
                 )
-                                Text(
+
+                Text(
                     text = post.caption,
                     color = PostsWhite,
                     fontSize = 14.sp,
@@ -497,4 +498,3 @@ private fun LiraPostImage(
         }
     }
 }
-                
