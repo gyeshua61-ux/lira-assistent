@@ -1,4 +1,3 @@
-
 'use strict';
 
 const express = require('express');
@@ -36,8 +35,7 @@ function getDatabase() {
 function normalizeLiraId(value) {
   if (typeof value !== 'string') return null;
 
-  const normalized = value
-    .trim()
+  const normalized = value.trim()
     .replace(/^@/, '')
     .toLowerCase();
 
@@ -100,7 +98,8 @@ async function findAccount(db, liraId) {
     uid,
     liraId: `@${normalized}`,
     displayName: profile.displayName || '',
-    photoUrl: profile.photoUrl || null
+    photoUrl: profile.photoUrl || null,
+    isPrivate: profile.isPrivate === true
   };
 }
 
@@ -130,7 +129,22 @@ function serializePost(document) {
   };
 }
 
-async function loadRelationPosts(db, relationSnapshot) {
+async function canViewPosts(db, account, viewerUid) {
+  if (!account || !viewerUid) return false;
+  if (account.uid === viewerUid) return true;
+  if (account.isPrivate !== true) return true;
+
+  const followerSnapshot = await db
+    .collection('users')
+    .doc(account.uid)
+    .collection('followers')
+    .doc(viewerUid)
+    .get();
+
+  return followerSnapshot.exists;
+}
+
+async function loadRelationPosts(db, relationSnapshot, viewerUid) {
   const relations = relationSnapshot.docs.slice(
     0,
     PROFILE_POST_LIMIT
@@ -149,6 +163,23 @@ async function loadRelationPosts(db, relationSnapshot) {
 
       if (!postSnapshot.exists) return null;
 
+      const ownerSnapshot = await db
+        .collection('users')
+        .doc(data.ownerUid)
+        .get();
+
+      if (!ownerSnapshot.exists) return null;
+
+      const ownerProfile = ownerSnapshot.data() || {};
+      const account = {
+        uid: data.ownerUid,
+        isPrivate: ownerProfile.isPrivate === true
+      };
+
+      if (!await canViewPosts(db, account, viewerUid)) {
+        return null;
+      }
+
       return serializePost(postSnapshot);
     })
   );
@@ -166,6 +197,23 @@ router.get('/posts/profile/:liraId', async (req, res) => {
       return res.status(404).json({
         success: false,
         error: 'No se encontró este perfil.'
+      });
+    }
+
+    if (!await canViewPosts(db, account, req.user.uid)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Esta cuenta es privada. Debes tener autorización para ver sus publicaciones.',
+        result: {
+          account: {
+            liraId: account.liraId,
+            displayName: account.displayName,
+            photoUrl: account.photoUrl,
+            isPrivate: true
+          },
+          posts: [],
+          total: 0
+        }
       });
     }
 
@@ -202,7 +250,6 @@ router.get('/posts/profile/:liraId', async (req, res) => {
 });
 
 // Me gusta del perfil autenticado.
-// La actividad de Me gusta no se expone a otros usuarios.
 router.get('/posts/profile/:liraId/likes', async (req, res) => {
   try {
     const db = getDatabase();
@@ -233,7 +280,11 @@ router.get('/posts/profile/:liraId/likes', async (req, res) => {
       relationsRef.count().get()
     ]);
 
-    const posts = await loadRelationPosts(db, snapshot);
+    const posts = await loadRelationPosts(
+      db,
+      snapshot,
+      req.user.uid
+    );
 
     return res.json({
       success: true,
@@ -256,7 +307,6 @@ router.get('/posts/profile/:liraId/likes', async (req, res) => {
 });
 
 // Reposteos del perfil autenticado.
-// La actividad de Reposteos no se expone a otros usuarios.
 router.get('/posts/profile/:liraId/reposts', async (req, res) => {
   try {
     const db = getDatabase();
@@ -287,7 +337,11 @@ router.get('/posts/profile/:liraId/reposts', async (req, res) => {
       relationsRef.count().get()
     ]);
 
-    const posts = await loadRelationPosts(db, snapshot);
+    const posts = await loadRelationPosts(
+      db,
+      snapshot,
+      req.user.uid
+    );
 
     return res.json({
       success: true,
@@ -310,7 +364,6 @@ router.get('/posts/profile/:liraId/reposts', async (req, res) => {
 });
 
 // Activar o retirar un Me gusta o un Reposteo.
-// La transacción impide duplicar relaciones y contadores.
 async function updatePostRelation(req, res, relationType, shouldExist) {
   try {
     const ownerLiraId = normalizeLiraId(req.params.ownerLiraId);
@@ -336,6 +389,11 @@ async function updatePostRelation(req, res, relationType, shouldExist) {
     }
 
     const postRef = getPostReference(db, owner.uid, postId);
+    const ownerProfileRef = db.collection('users').doc(owner.uid);
+    const followerRef = ownerProfileRef
+      .collection('followers')
+      .doc(req.user.uid);
+
     const relationCollection = relationType === 'like'
       ? 'likedPosts'
       : 'reposts';
@@ -346,19 +404,41 @@ async function updatePostRelation(req, res, relationType, shouldExist) {
       .doc(getRelationId(owner.uid, postId));
 
     const result = await db.runTransaction(async transaction => {
-      const [postSnapshot, relationSnapshot] = await Promise.all([
+      const [
+        postSnapshot,
+        relationSnapshot,
+        ownerProfileSnapshot,
+        followerSnapshot
+      ] = await Promise.all([
         transaction.get(postRef),
-        transaction.get(relationRef)
+        transaction.get(relationRef),
+        transaction.get(ownerProfileRef),
+        transaction.get(followerRef)
       ]);
 
       if (!postSnapshot.exists) {
         return { notFound: true };
       }
 
+      if (!ownerProfileSnapshot.exists) {
+        return { notFound: true };
+      }
+
+      const ownerProfile = ownerProfileSnapshot.data() || {};
+
+      if (
+        owner.uid !== req.user.uid &&
+        ownerProfile.isPrivate === true &&
+        !followerSnapshot.exists
+      ) {
+        return { forbidden: true };
+      }
+
       const alreadyExists = relationSnapshot.exists;
 
       if (alreadyExists === shouldExist) {
         const post = postSnapshot.data() || {};
+
         return {
           changed: false,
           active: alreadyExists,
@@ -410,6 +490,13 @@ async function updatePostRelation(req, res, relationType, shouldExist) {
       return res.status(404).json({
         success: false,
         error: 'La publicación ya no existe.'
+      });
+    }
+
+    if (result.forbidden) {
+      return res.status(403).json({
+        success: false,
+        error: 'No tienes autorización para interactuar con esta publicación privada.'
       });
     }
 
@@ -634,4 +721,3 @@ router.post(
 );
 
 module.exports = router;
-
