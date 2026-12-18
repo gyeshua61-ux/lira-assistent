@@ -398,7 +398,7 @@ router.post(
         );
 
         if (!conversationSnapshot.exists) {
-                    const error = new Error('La conversación no existe.');
+                              const error = new Error('La conversación no existe.');
           error.statusCode = 404;
           throw error;
         }
@@ -598,9 +598,8 @@ router.post('/private-chat/conversations', async (req, res) => {
     const savedSnapshot = await conversationRef.get();
     const savedConversation = savedSnapshot.data() || {};
 
-**Parte 4 de 8 — líneas 601–800**
 
-```javascript
+
     return res.status(201).json({
       success: true,
       result: buildConversationResult(
@@ -793,10 +792,16 @@ router.post(
         );
 
         if (!currentSnapshot.exists) {
-                    const error = new Error(
+          const error = new Error('La conversación ya no existe.');
+          error.statusCode = 404;
+          throw error;
+        }
+
+        const currentConversation = currentSnapshot.data() || {};
+                if (!isConversationMember(currentConversation, req.user.uid)) {
+          const error = new Error(
             'No tienes permiso para enviar audio en esta conversación.'
           );
-
           error.statusCode = 403;
           throw error;
         }
@@ -1192,8 +1197,10 @@ router.post(
       return res.status(400).json({
         success: false,
         error: 'El texto debe tener entre 1 y 4000 caracteres.'
-      });
-          try {
+                });
+    }
+
+    try {
       const db = getDatabase();
 
       const conversationRef = db
@@ -1393,7 +1400,7 @@ router.post(
         }
 
         if (deleteForEveryone) {
-                    if (message.senderUid !== req.user.uid) {
+          if (message.senderUid !== req.user.uid) {
             const error = new Error(
               'Solo quien envió el mensaje puede eliminarlo para todos.'
             );
