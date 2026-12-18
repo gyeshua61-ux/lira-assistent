@@ -1,6 +1,49 @@
+
 'use strict';
 
-const crypto = require('crypto');
+const crypto = require('node:crypto');
+
+const MAX_DEFAULT_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
+
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp'
+]);
+
+const ALLOWED_VIDEO_TYPES = new Set([
+  'video/mp4',
+  'video/quicktime',
+  'video/webm'
+]);
+
+const ALLOWED_AUDIO_TYPES = new Set([
+  'audio/mp4',
+  'audio/m4a',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/webm',
+  'audio/wav',
+  'audio/x-wav'
+]);
+
+const ALLOWED_FOLDERS = new Set([
+  'lira/profiles',
+  'lira/profile-covers',
+  'lira/posts',
+  'lira/private-chat-media',
+  'lira/private-voice-notes',
+  'lira/stickers',
+  'lira/stories',
+  'lira/comments'
+]);
+
+function createError(message, statusCode = 500) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
 
 function getCloudinaryConfig() {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
@@ -8,12 +51,10 @@ function getCloudinaryConfig() {
   const apiSecret = process.env.CLOUDINARY_API_SECRET;
 
   if (!cloudName || !apiKey || !apiSecret) {
-    const error = new Error(
-      'Cloudinary no está configurado correctamente.'
+    throw createError(
+      'Cloudinary no está configurado correctamente.',
+      503
     );
-
-    error.statusCode = 503;
-    throw error;
   }
 
   return {
@@ -24,7 +65,21 @@ function getCloudinaryConfig() {
 }
 
 function createSignature(parameters, apiSecret) {
+  if (
+    !parameters ||
+    typeof parameters !== 'object' ||
+    typeof apiSecret !== 'string' ||
+    !apiSecret
+  ) {
+    throw createError(
+      'No se pudieron preparar los datos de seguridad de Cloudinary.'
+    );
+  }
+
   const serialized = Object.keys(parameters)
+    .filter(key => parameters[key] !== undefined &&
+      parameters[key] !== null &&
+      parameters[key] !== '')
     .sort()
     .map(key => `${key}=${parameters[key]}`)
     .join('&');
@@ -35,116 +90,355 @@ function createSignature(parameters, apiSecret) {
     .digest('hex');
 }
 
-async function uploadProfileImage({
-  buffer,
-  contentType,
-  uid
-}) {
-  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-    throw new Error('La imagen está vacía o no es válida.');
-  }
-
-  if (buffer.length > 5 * 1024 * 1024) {
-    const error = new Error(
-      'La imagen no puede superar los 5 MB.'
-    );
-
-    error.statusCode = 413;
-    throw error;
-  }
-
-  const allowedTypes = [
-    'image/jpeg',
-    'image/png',
-    'image/webp'
-  ];
-
-  if (!allowedTypes.includes(contentType)) {
-    const error = new Error(
-      'Formato de imagen no permitido.'
-    );
-
-    error.statusCode = 415;
-    throw error;
-  }
-
+function validateUid(uid) {
   if (
     typeof uid !== 'string' ||
     !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)
   ) {
-    throw new Error('La cuenta no es válida.');
+    throw createError('La cuenta no es válida.', 400);
   }
 
-  const {
-    cloudName,
-    apiKey,
-    apiSecret
-  } = getCloudinaryConfig();
+  return uid;
+}
 
-  const timestamp = Math.floor(Date.now() / 1000);
+function validateBuffer(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw createError(
+      'El archivo está vacío o no es válido.',
+      400
+    );
+  }
+}
+
+function validateUploadType(resourceType, contentType) {
+  if (typeof contentType !== 'string') {
+    throw createError('El formato del archivo no es válido.', 415);
+  }
+
+  const normalizedType = contentType
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+  let allowedTypes;
+
+  if (resourceType === 'image') {
+    allowedTypes = ALLOWED_IMAGE_TYPES;
+  } else if (resourceType === 'video') {
+    allowedTypes = new Set([
+      ...ALLOWED_VIDEO_TYPES,
+      ...ALLOWED_AUDIO_TYPES
+    ]);
+  } else if (resourceType === 'raw') {
+    allowedTypes = new Set([
+      'application/pdf',
+      'application/octet-stream'
+    ]);
+  } else {
+    throw createError(
+      'El tipo de recurso multimedia no está permitido.',
+      400
+    );
+  }
+
+  if (!allowedTypes.has(normalizedType)) {
+    throw createError(
+      'El formato del archivo no está permitido.',
+      415
+    );
+  }
+
+  return normalizedType;
+}
+
+function validateFolder(folder) {
+  if (
+    typeof folder !== 'string' ||
+    !ALLOWED_FOLDERS.has(folder)
+  ) {
+    throw createError(
+      'La carpeta de almacenamiento no está permitida.',
+      400
+    );
+  }
+
+  return folder;
+}
+
+function validatePublicId(publicId) {
+  if (
+    typeof publicId !== 'string' ||
+    publicId.length < 1 ||
+    publicId.length > 180 ||
+    !/^[a-zA-Z0-9_/-]+$/.test(publicId) ||
+    publicId.includes('..') ||
+    publicId.startsWith('/') ||
+    publicId.endsWith('/')
+  ) {
+    throw createError(
+      'El identificador multimedia no es válido.',
+      400
+    );
+  }
+
+  return publicId;
+}
+
+async function parseCloudinaryResponse(response) {
+  try {
+    return await response.json();
+  } catch {
+    throw createError(
+      'Cloudinary devolvió una respuesta no válida.',
+      502
+    );
+  }
+}
+
+async function uploadMedia({
+  buffer,
+  contentType,
+  uid,
+  folder,
+  publicId,
+  resourceType,
+  overwrite = false,
+  maxBytes = MAX_DEFAULT_UPLOAD_BYTES,
+  fileName = 'lira-media'
+}) {
+  validateBuffer(buffer);
+  validateUid(uid);
+  validateFolder(folder);
+
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+    throw createError(
+      'El límite de tamaño del archivo no es válido.',
+      400
+    );
+  }
+
+  if (buffer.length > maxBytes) {
+    throw createError(
+      'El archivo supera el tamaño máximo permitido.',
+      413
+    );
+  }
+
+  const normalizedType = validateUploadType(
+    resourceType,
+    contentType
+  );
+
+  const safePublicId = validatePublicId(
+    publicId || `media_${uid}_${crypto.randomUUID()}`
+  );
+
+  if (
+    typeof fileName !== 'string' ||
+    fileName.length > 100 ||
+    /[\\/\r\n]/.test(fileName)
+  ) {
+    throw createError('El nombre del archivo no es válido.', 400);
+  }
+
+  const config = getCloudinaryConfig();
+  const timestamp = String(Math.floor(Date.now() / 1000));
 
   const parameters = {
-    folder: 'lira/profiles',
-    overwrite: 'true',
-    public_id: `profile_${uid}`,
-    timestamp: String(timestamp)
+    folder,
+    public_id: safePublicId,
+    timestamp
   };
 
-  const signature = createSignature(
-    parameters,
-    apiSecret
-  );
+  if (overwrite) {
+    parameters.overwrite = 'true';
+  }
 
   const formData = new FormData();
 
   formData.append(
     'file',
-    new Blob([buffer], { type: contentType }),
-    'profile-image'
+    new Blob([buffer], { type: normalizedType }),
+    fileName
   );
 
-  formData.append('api_key', apiKey);
-  formData.append('timestamp', String(timestamp));
-  formData.append('folder', parameters.folder);
-  formData.append('public_id', parameters.public_id);
-  formData.append('overwrite', parameters.overwrite);
-  formData.append('signature', signature);
+  for (const [key, value] of Object.entries(parameters)) {
+    formData.append(key, value);
+  }
 
-  const response = await fetch(
-    `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-    {
-      method: 'POST',
-      body: formData
-    }
+  formData.append('api_key', config.apiKey);
+  formData.append(
+    'signature',
+    createSignature(parameters, config.apiSecret)
   );
 
-  let result;
+  let response;
 
   try {
-    result = await response.json();
-  } catch {
-    throw new Error(
-      'Cloudinary devolvió una respuesta no válida.'
+    response = await fetch(
+      `https://api.cloudinary.com/v1_1/${config.cloudName}/${resourceType}/upload`,
+      {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(120000)
+      }
+    );
+  } catch (error) {
+    console.error('[CLOUDINARY_UPLOAD_NETWORK_ERROR]', {
+      message: error.message
+    });
+
+    throw createError(
+      'No se pudo conectar con el servicio multimedia.',
+      502
     );
   }
 
-  if (!response.ok || !result.secure_url) {
+  const result = await parseCloudinaryResponse(response);
+
+  if (
+    !response.ok ||
+    !result.secure_url ||
+    !result.public_id
+  ) {
     console.error('[CLOUDINARY_UPLOAD_ERROR]', {
       status: response.status,
       message: result.error?.message || 'Upload failed'
     });
 
-    throw new Error(
-      'No se pudo subir la imagen de perfil.'
+    throw createError(
+      'Cloudinary no pudo guardar el archivo multimedia.',
+      response.status === 429 ? 503 : 502
     );
   }
 
   return {
-    photoUrl: result.secure_url,
-    publicId: result.public_id
+    secureUrl: result.secure_url,
+    publicId: result.public_id,
+    resourceType: result.resource_type || resourceType,
+    format: result.format || null,
+    bytes: Number(result.bytes) || buffer.length,
+    duration: Number.isFinite(Number(result.duration))
+      ? Number(result.duration)
+      : null,
+    width: Number.isFinite(Number(result.width))
+      ? Number(result.width)
+      : null,
+    height: Number.isFinite(Number(result.height))
+      ? Number(result.height)
+      : null
+  };
+}
+
+async function deleteMedia({
+  publicId,
+  resourceType = 'image'
+}) {
+  const safePublicId = validatePublicId(publicId);
+
+  if (!['image', 'video', 'raw'].includes(resourceType)) {
+    throw createError(
+      'El tipo de recurso que se quiere eliminar no es válido.',
+      400
+    );
+  }
+
+  const config = getCloudinaryConfig();
+  const timestamp = String(Math.floor(Date.now() / 1000));
+
+  const parameters = {
+    public_id: safePublicId,
+    timestamp
+  };
+
+  const formData = new FormData();
+
+  formData.append('public_id', safePublicId);
+  formData.append('timestamp', timestamp);
+  formData.append('api_key', config.apiKey);
+  formData.append(
+    'signature',
+    createSignature(parameters, config.apiSecret)
+  );
+
+  let response;
+
+  try {
+    response = await fetch(
+      `https://api.cloudinary.com/v1_1/${config.cloudName}/${resourceType}/destroy`,
+      {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(30000)
+      }
+    );
+  } catch (error) {
+    console.error('[CLOUDINARY_DELETE_NETWORK_ERROR]', {
+      message: error.message
+    });
+
+    throw createError(
+      'No se pudo conectar para eliminar el archivo multimedia.',
+      502
+    );
+  }
+
+  const result = await parseCloudinaryResponse(response);
+
+  if (
+    !response.ok ||
+    !['ok', 'not found'].includes(result.result)
+  ) {
+    console.error('[CLOUDINARY_DELETE_ERROR]', {
+      status: response.status,
+      result: result.result || null,
+      message: result.error?.message || 'Delete failed'
+    });
+
+    throw createError(
+      'No se pudo eliminar el archivo multimedia.',
+      response.status === 429 ? 503 : 502
+    );
+  }
+
+  return {
+    success: true,
+    result: result.result
+  };
+}
+
+async function uploadProfileImage({
+  buffer,
+  contentType,
+  uid
+}) {
+  validateBuffer(buffer);
+
+  const safeUid = validateUid(uid);
+
+  const uploaded = await uploadMedia({
+    buffer,
+    contentType,
+    uid: safeUid,
+    folder: 'lira/profiles',
+    publicId: `profile_${safeUid}`,
+    resourceType: 'image',
+    overwrite: true,
+    maxBytes: MAX_PROFILE_IMAGE_BYTES,
+    fileName: 'profile-image'
+  });
+
+  return {
+    photoUrl: uploaded.secureUrl,
+    publicId: uploaded.publicId
   };
 }
 
 module.exports = {
+  getCloudinaryConfig,
+  createSignature,
+  uploadMedia,
+  deleteMedia,
   uploadProfileImage
 };
+
