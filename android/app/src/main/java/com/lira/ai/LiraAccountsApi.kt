@@ -22,13 +22,13 @@ data class LiraAccountProfileLookup(
     val email: String?,
     val photoUrl: String?
 )
+
 data class LiraAccountSearchResult(
     val uid: String,
     val liraId: String,
     val displayName: String,
     val photoUrl: String?
 )
-
 
 data class LiraPublicProfile(
     val liraId: String,
@@ -57,6 +57,24 @@ object LiraAccountsApi {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun deliverResult(
+        callback: (Result<String>) -> Unit,
+        result: Result<String>
+    ) {
+        mainHandler.post {
+            callback(result)
+        }
+    }
+
+    private fun <T> deliverTypedResult(
+        callback: (Result<T>) -> Unit,
+        result: Result<T>
+    ) {
+        mainHandler.post {
+            callback(result)
+        }
+    }
 
     // Consultar el perfil de la cuenta autenticada.
     fun getProfile(
@@ -156,7 +174,8 @@ object LiraAccountsApi {
         val cleanDisplayName = displayName.trim()
 
         if (!isValidLiraId(cleanLiraId)) {
-            callback(
+            deliverTypedResult(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "El identificador debe tener entre 3 y 20 caracteres. Usa letras, números o guion bajo."
@@ -167,7 +186,8 @@ object LiraAccountsApi {
         }
 
         if (cleanDisplayName.length !in 2..40) {
-            callback(
+            deliverTypedResult(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "El nombre debe tener entre 2 y 40 caracteres."
@@ -181,7 +201,8 @@ object LiraAccountsApi {
             put("liraId", cleanLiraId)
             put("displayName", cleanDisplayName)
         }
-                request(
+
+        request(
             method = "POST",
             path = "/api/accounts/profile",
             body = body
@@ -198,7 +219,7 @@ object LiraAccountsApi {
                                     displayName = data.getString("displayName")
                                 )
                             )
-                                                    )
+                        )
                     } catch (error: Exception) {
                         callback(
                             Result.failure(
@@ -229,18 +250,18 @@ object LiraAccountsApi {
             .lowercase()
 
         if (imageBytes.isEmpty()) {
-            callback(
+            deliverResult(
+                callback,
                 Result.failure(
-                    IllegalArgumentException(
-                        "La imagen está vacía."
-                    )
+                    IllegalArgumentException("La imagen está vacía.")
                 )
             )
             return
         }
 
         if (imageBytes.size > MAX_PROFILE_IMAGE_SIZE) {
-            callback(
+            deliverResult(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "La imagen no puede superar los 5 MB."
@@ -251,7 +272,8 @@ object LiraAccountsApi {
         }
 
         if (cleanContentType !in allowedImageTypes) {
-            callback(
+            deliverResult(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "Solo se permiten imágenes JPG, PNG o WEBP."
@@ -264,7 +286,10 @@ object LiraAccountsApi {
         FirebaseTokenProvider.getToken { tokenResult ->
 
             val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+                deliverResult(
+                    callback,
+                    Result.failure(error)
+                )
                 return@getToken
             }
 
@@ -276,14 +301,16 @@ object LiraAccountsApi {
                         token = token
                     )
 
-                    mainHandler.post {
-                        callback(Result.success(photoUrl))
-                    }
+                    deliverResult(
+                        callback,
+                        Result.success(photoUrl)
+                    )
 
                 } catch (error: Exception) {
-                    mainHandler.post {
-                        callback(Result.failure(error))
-                    }
+                    deliverResult(
+                        callback,
+                        Result.failure(error)
+                    )
                 }
             }
         }
@@ -297,7 +324,8 @@ object LiraAccountsApi {
         val cleanLiraId = liraId.trim()
 
         if (!isValidLiraId(cleanLiraId)) {
-            callback(
+            deliverTypedResult(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "Escribe un identificador LIRA válido."
@@ -320,7 +348,6 @@ object LiraAccountsApi {
                 onSuccess = { json ->
                     try {
                         val data = json.getJSONObject("result")
-
                         val photoValue = data.opt("photoUrl")
 
                         val photoUrl = if (
@@ -361,14 +388,17 @@ object LiraAccountsApi {
             )
         }
     }
-        fun getPublicProfile(
+
+    // Consultar el perfil público de otra cuenta.
+    fun getPublicProfile(
         liraId: String,
         callback: (Result<LiraPublicProfile>) -> Unit
     ) {
         val cleanId = liraId.trim().removePrefix("@")
 
         if (!isValidLiraId(cleanId)) {
-            callback(
+            deliverTypedResult(
+                callback,
                 Result.failure(
                     IllegalArgumentException(
                         "El identificador LIRA no es válido."
@@ -391,14 +421,17 @@ object LiraAccountsApi {
 
                         fun nullableString(key: String): String? {
                             val value = data.opt(key)
+
                             return if (
                                 value == null ||
                                 value == JSONObject.NULL
                             ) {
                                 null
                             } else {
-                                value.toString().takeIf { it.isNotBlank() }
-                                                            }
+                                value.toString().takeIf {
+                                    it.isNotBlank()
+                                }
+                            }
                         }
 
                         callback(
@@ -406,7 +439,8 @@ object LiraAccountsApi {
                                 LiraPublicProfile(
                                     liraId = data.getString("liraId"),
                                     displayName = data.optString(
-                                        "displayName", ""
+                                        "displayName",
+                                        ""
                                     ),
                                     photoUrl = nullableString("photoUrl"),
                                     coverUrl = nullableString("coverUrl"),
@@ -434,8 +468,7 @@ object LiraAccountsApi {
             )
         }
     }
-
-    // Validar formato del identificador.
+        // Validar formato del identificador.
     private fun isValidLiraId(value: String): Boolean {
         val normalized = value
             .trim()
@@ -456,7 +489,9 @@ object LiraAccountsApi {
         FirebaseTokenProvider.getToken { tokenResult ->
 
             val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+                mainHandler.post {
+                    callback(Result.failure(error))
+                }
                 return@getToken
             }
 
@@ -545,11 +580,13 @@ object LiraAccountsApi {
                     reader.readText()
                 }
             } ?: ""
-                        val responseJson = try {
+
+            val responseJson = try {
                 JSONObject(responseText)
             } catch (error: Exception) {
                 throw Exception(
-                    "El servidor devolvió una respuesta no válida."
+                    "El servidor devolvió una respuesta no válida.",
+                    error
                 )
             }
 
@@ -597,7 +634,8 @@ object LiraAccountsApi {
             connection.connectTimeout = 20000
             connection.readTimeout = 60000
             connection.doOutput = true
-                        connection.setRequestProperty(
+
+            connection.setRequestProperty(
                 "Accept",
                 "application/json"
             )
@@ -644,7 +682,8 @@ object LiraAccountsApi {
                 JSONObject(responseText)
             } catch (error: Exception) {
                 throw Exception(
-                    "El servidor devolvió una respuesta no válida."
+                    "El servidor devolvió una respuesta no válida.",
+                    error
                 )
             }
 
