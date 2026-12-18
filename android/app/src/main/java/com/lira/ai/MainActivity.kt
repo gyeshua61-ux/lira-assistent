@@ -89,6 +89,10 @@ fun LIRAApp() {
         mutableStateOf("")
     }
 
+    var pendingConversationRecipientLiraId by remember {
+        mutableStateOf("")
+    }
+
     var publicProfileReturnScreen by remember {
         mutableStateOf("explore")
     }
@@ -296,6 +300,10 @@ fun LIRAApp() {
                 )
 
                 "messages" -> PrivateChatsScreen(
+                    initialRecipientLiraId = pendingConversationRecipientLiraId,
+                    onInitialRecipientHandled = {
+                        pendingConversationRecipientLiraId = ""
+                    },
                     onBack = { currentScreen = "home" },
                     onOpenGroups = { currentScreen = "group" },
                     onOpenProfile = { liraId ->
@@ -323,6 +331,13 @@ fun LIRAApp() {
                     liraId = selectedPublicLiraId,
                     onBack = {
                         currentScreen = publicProfileReturnScreen
+                    },
+                    onMessage = { liraId ->
+                        val targetLiraId = liraId.trim().removePrefix("@")
+                        if (targetLiraId.isNotBlank()) {
+                            pendingConversationRecipientLiraId = targetLiraId
+                            currentScreen = "messages"
+                        }
                     }
                 )
 
@@ -382,7 +397,6 @@ fun SplashScreen(onFinished: () -> Unit) {
         )
     }
 }
-
 @Composable
 fun WelcomeScreen(
     onLogin: () -> Unit,
@@ -783,7 +797,7 @@ fun AuthScreen(
 
     fun saveLiraProfile() {
         if (auth.currentUser == null) {
-            isLoading = false
+                        isLoading = false
             errorMessage = "No se encontró la sesión de Firebase."
             return
         }
@@ -1183,7 +1197,7 @@ fun PasswordRecoveryScreen(
                         }
                     }
                 },
-                enabled = !isLoading,
+                                enabled = !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
