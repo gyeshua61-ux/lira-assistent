@@ -297,7 +297,6 @@ fun HomeScreen(
         )
     }
 }
-
 @Composable
 private fun HomeQuickNavigation(
     onNavigate: (String) -> Unit
@@ -598,7 +597,7 @@ private fun StoriesSection(
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+            ) {
         StoryItem(
             name = "Tu historia",
             photoUrl = null,
@@ -946,6 +945,54 @@ private fun PostCard(
                 }
             }
         }
+                                        if (saved) "Quitar de guardados"
+                                else "Guardar publicación",
+                                color = HomeWhite
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onSaveChanged(!saved)
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (reposted) "Quitar reposteo"
+                                else "Repostear",
+                                color = HomeWhite
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onRepostChanged(!reposted)
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text("Compartir", color = HomeWhite)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            shareHomePost(context, post)
+                        }
+                    )
+
+                    DropdownMenuItem(
+                        text = {
+                            Text("Reportar", color = HomeWhite)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            showReport = true
+                            reportMessage = ""
+                        }
+                    )
+                }
+            }
+        }
                 Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1198,7 +1245,7 @@ private fun PostCard(
                         sendingComment = true
                         LiraPostsApi.createPostComment(
                             ownerLiraId = post.liraId,
-                            postId = post.id,
+                                                        postId = post.id,
                             text = commentText
                         ) { result ->
                             result.onSuccess { data ->
@@ -1498,7 +1545,7 @@ private fun HomeBottomBar(
 
             BottomItem("◯") {
                 onNavigate("profile")
-            }
+                            }
         }
     }
 }
@@ -1527,3 +1574,5 @@ private fun BottomItem(
             fontWeight = FontWeight.Normal
         )
     }
+}
+                            
