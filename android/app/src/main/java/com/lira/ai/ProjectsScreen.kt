@@ -81,6 +81,12 @@ fun ProjectsScreen(
         mutableStateOf(false)
     }
 
+    // Cada consulta recibe un identificador. Solo la respuesta más reciente
+    // puede actualizar la pantalla.
+    var requestVersion by remember {
+        mutableStateOf(0)
+    }
+
     var errorMessage by remember {
         mutableStateOf("")
     }
@@ -109,31 +115,40 @@ fun ProjectsScreen(
         mutableStateListOf<String>()
     }
 
-    fun loadProjects() {
-        if (isLoading) return
+    fun loadProjects(preserveNotice: Boolean = false) {
+        val requestId = requestVersion + 1
+        requestVersion = requestId
 
         isLoading = true
         errorMessage = ""
-        noticeMessage = ""
-
-        val query = searchText.trim()
-
-        val callback: (Result<LiraProjectsResult>) -> Unit = { result ->
-            isLoading = false
-
-            result.fold(
-                onSuccess = { response ->
-                    projects = response.projects
-                },
-                onFailure = { error ->
-                    projects = emptyList()
-                    errorMessage = error.localizedMessage
-                        ?: "No se pudieron cargar los proyectos."
-                }
-            )
+        if (!preserveNotice) {
+            noticeMessage = ""
         }
 
-        when (selectedTab) {
+        val query = searchText.trim()
+        val requestTab = selectedTab
+
+        val callback: (Result<LiraProjectsResult>) -> Unit = { result ->
+            // Una solicitud anterior nunca debe sobrescribir la pestaña
+            // ni los resultados de una búsqueda más reciente.
+            if (requestVersion == requestId) {
+                isLoading = false
+
+                result.fold(
+                    onSuccess = { response ->
+                        projects = response.projects
+                    },
+                    onFailure = { error ->
+                        projects = emptyList()
+                        noticeMessage = ""
+                        errorMessage = error.localizedMessage
+                            ?: "No se pudieron cargar los proyectos."
+                    }
+                )
+            }
+        }
+
+        when (requestTab) {
             ProjectsTab.DISCOVER -> {
                 LiraProjectsApi.discoverProjects(
                     query = query,
@@ -219,7 +234,7 @@ fun ProjectsScreen(
                         showEditor = false
                         editorProject = null
                         noticeMessage = "Proyecto creado."
-                        loadProjects()
+                        loadProjects(preserveNotice = true)
                     },
                     onFailure = { error ->
                         errorMessage = error.localizedMessage
@@ -243,7 +258,7 @@ fun ProjectsScreen(
                         showEditor = false
                         editorProject = null
                         noticeMessage = "Proyecto actualizado."
-                        loadProjects()
+                        loadProjects(preserveNotice = true)
                     },
                     onFailure = { error ->
                         errorMessage = error.localizedMessage
@@ -261,7 +276,7 @@ fun ProjectsScreen(
             result.fold(
                 onSuccess = {
                     noticeMessage = "Proyecto eliminado."
-                    loadProjects()
+                    loadProjects(preserveNotice = true)
                 },
                 onFailure = { error ->
                     errorMessage = error.localizedMessage
@@ -357,8 +372,14 @@ fun ProjectsScreen(
                         )
                         .clickable {
                             if (selectedTab != tab) {
-                                selectedTab = tab
+                                // Invalida cualquier respuesta de la pestaña anterior.
+                                requestVersion += 1
+                                isLoading = false
+                                projects = emptyList()
+                                errorMessage = ""
+                                noticeMessage = ""
                                 searchText = ""
+                                selectedTab = tab
                             }
                         }
                         .padding(vertical = 12.dp),
@@ -447,18 +468,6 @@ fun ProjectsScreen(
             )
         }
 
-        if (errorMessage.isNotBlank()) {
-            Text(
-                text = errorMessage,
-                color = ProjectsError,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(
-                    horizontal = 20.dp,
-                    vertical = 8.dp
-                )
-            )
-        }
-
         when {
             isLoading -> {
                 Box(
@@ -471,6 +480,13 @@ fun ProjectsScreen(
                         color = ProjectsAccent
                     )
                 }
+            }
+
+            errorMessage.isNotBlank() -> {
+                ProjectsLoadErrorState(
+                    message = errorMessage,
+                    onRetry = { loadProjects(preserveNotice = true) }
+                )
             }
 
             projects.isEmpty() -> {
@@ -529,7 +545,7 @@ fun ProjectsScreen(
             isSaving = isSaving,
             onDismiss = {
                 if (!isSaving) {
-                    showEditor = false
+                                        showEditor = false
                     editorProject = null
                 }
             },
@@ -588,6 +604,45 @@ fun ProjectsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun ProjectsLoadErrorState(
+    message: String,
+    onRetry: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 28.dp, vertical = 44.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "No se pudieron cargar los proyectos",
+            color = ProjectsWhite,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Text(
+            text = message,
+            color = ProjectsMuted,
+            fontSize = 12.sp,
+            lineHeight = 18.sp
+        )
+
+        Button(
+            onClick = onRetry,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ProjectsSurfaceLight,
+                contentColor = ProjectsWhite
+            ),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text("Reintentar")
+        }
     }
 }
 
