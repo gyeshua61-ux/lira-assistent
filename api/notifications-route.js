@@ -165,6 +165,7 @@ async function enrichLikeGroups(collection, groups) {
     );
 
     const snapshot = await collection
+      .where('type', '==', 'like')
       .where('groupKey', 'in', chunk)
       .get();
 
@@ -282,7 +283,7 @@ router.get('/notifications', async (req, res) => {
           error: 'El cursor de paginación ya no existe.'
         });
       }
-
+      
       query = query.startAfter(cursorSnapshot);
     }
 
@@ -453,6 +454,7 @@ router.patch(
 
       while (true) {
         const snapshot = await collection
+          .where('type', '==', 'like')
           .where('groupKey', '==', groupKey)
           .where('isRead', '==', false)
           .limit(WRITE_BATCH_SIZE)
