@@ -75,6 +75,9 @@ fun LiraProfileScreen(
     var isUploadingPhoto by remember { mutableStateOf(false) }
     var isUploadingCover by remember { mutableStateOf(false) }
     var isEditing by remember { mutableStateOf(false) }
+    var isPrivateAccount by remember { mutableStateOf(false) }
+    var isPrivacyLoaded by remember { mutableStateOf(false) }
+    var isPrivacySaving by remember { mutableStateOf(false) }
 
     var errorMessage by remember { mutableStateOf("") }
     var successMessage by remember { mutableStateOf("") }
@@ -91,6 +94,8 @@ fun LiraProfileScreen(
                         liraId = profile.liraId
                         originalLiraId = profile.liraId
                         photoUrl = lookup.photoUrl
+                        isPrivateAccount = lookup.isPrivate
+                        isPrivacyLoaded = true
                         LiraSocialApi.getProfileStats(profile.liraId) { statsResult ->
                             statsResult.fold(
                                 onSuccess = { stats ->
@@ -109,6 +114,7 @@ fun LiraProfileScreen(
                     isLoading = false
                 },
                 onFailure = { error ->
+                    isPrivacyLoaded = false
                     errorMessage = error.localizedMessage
                         ?: "No se pudo cargar el perfil."
                     isLoading = false
@@ -212,7 +218,7 @@ fun LiraProfileScreen(
                 LiraAccountsApi.uploadProfilePhoto(
                     imageBytes = imageBytes,
                     contentType = contentType
-                ) { result ->
+                                    ) { result ->
                     isUploadingPhoto = false
                     result.fold(
                         onSuccess = { uploadedUrl ->
@@ -432,7 +438,7 @@ fun LiraProfileScreen(
                 if (pronouns.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(pronouns, color = ProfileMuted, fontSize = 12.sp)
-                }
+                                    }
                 if (externalLink.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(externalLink, color = Color(0xFFB8C7E0), fontSize = 12.sp)
@@ -467,6 +473,37 @@ fun LiraProfileScreen(
                                     "Compartir perfil"
                                 )
                             )
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    ProfilePrivacySection(
+                        isPrivate = isPrivateAccount,
+                        isLoaded = isPrivacyLoaded,
+                        isSaving = isPrivacySaving,
+                        onPrivacyChange = { requestedValue ->
+                            if (isPrivacyLoaded && !isPrivacySaving) {
+                                isPrivacySaving = true
+                                errorMessage = ""
+                                successMessage = ""
+                                LiraAccountsApi.updateAccountPrivacy(requestedValue) { privacyResult ->
+                                    isPrivacySaving = false
+                                    privacyResult.fold(
+                                        onSuccess = { confirmedValue ->
+                                            isPrivateAccount = confirmedValue
+                                            successMessage = if (confirmedValue) {
+                                                "Tu cuenta ahora es privada."
+                                            } else {
+                                                "Tu cuenta ahora es pública."
+                                            }
+                                            errorMessage = ""
+                                        },
+                                        onFailure = { error ->
+                                            errorMessage = error.localizedMessage
+                                                ?: "No se pudo actualizar la privacidad de la cuenta."
+                                        }
+                                    )
+                                }
+                            }
                         }
                     )
                 }
@@ -620,7 +657,7 @@ fun LiraProfileScreen(
                 Spacer(modifier = Modifier.height(22.dp))
                 Button(
                     onClick = {
-                        val cleanName = displayName.trim()
+                                              val cleanName = displayName.trim()
                         val cleanId = liraId.trim().removePrefix("@")
                         when {
                             isDetailsLoadFailed || isDetailsLoading -> {
@@ -786,6 +823,68 @@ fun LiraProfileScreen(
             )
         ) {
             Text("Cerrar sesión")
+        }
+    }
+}
+
+@Composable
+private fun ProfilePrivacySection(
+    isPrivate: Boolean,
+    isLoaded: Boolean,
+    isSaving: Boolean,
+    onPrivacyChange: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ProfileSurface)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = "Privacidad de la cuenta",
+            color = ProfileWhite,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = if (isPrivate) {
+                "Solo las personas que apruebes podrán seguirte y ver tus publicaciones privadas."
+            } else {
+                "Cualquier persona podrá encontrar tu perfil y ver tus publicaciones públicas."
+            },
+            color = ProfileMuted,
+            fontSize = 12.sp
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isPrivate) "Cuenta privada" else "Cuenta pública",
+                    color = ProfileWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = when {
+                        !isLoaded -> "No se pudo verificar el estado de privacidad."
+                        isSaving -> "Guardando cambio..."
+                        else -> "Puedes cambiar esta opción cuando quieras."
+                    },
+                    color = if (isLoaded) ProfileMuted else ProfileError,
+                    fontSize = 11.sp
+                                    )
+            }
+            Switch(
+                checked = isPrivate,
+                onCheckedChange = onPrivacyChange,
+                enabled = isLoaded && !isSaving
+            )
         }
     }
 }
