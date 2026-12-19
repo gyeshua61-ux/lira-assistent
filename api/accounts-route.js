@@ -1,4 +1,3 @@
-
 'use strict';
 
 const express = require('express');
@@ -62,6 +61,21 @@ function normalizeDisplayName(value) {
   }
 
   return name;
+}
+
+// Normalizar texto para búsquedas parciales.
+function normalizeSearchText(value) {
+  if (typeof value !== 'string') {
+    return '';
+  }
+
+  return value
+    .trim()
+    .replace(/^@/, '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
 }
 
 // Consultar el perfil de la cuenta autenticada.
@@ -238,6 +252,7 @@ router.post('/accounts/profile', async (req, res) => {
 
   const normalizedLiraId = normalizeLiraId(body.liraId);
   const displayName = normalizeDisplayName(body.displayName);
+  const normalizedDisplayName = normalizeSearchText(displayName);
 
   if (!normalizedLiraId) {
     return res.status(400).json({
@@ -325,6 +340,7 @@ router.post('/accounts/profile', async (req, res) => {
       transaction.set(profileRef, {
         uid,
         displayName,
+        normalizedDisplayName,
         email: req.user.email || existingProfile.email || '',
         liraId,
         normalizedLiraId,
@@ -363,7 +379,6 @@ router.post('/accounts/profile', async (req, res) => {
     });
   }
 });
-
 // Buscar una cuenta mediante su identificador exacto.
 router.get('/accounts/search', async (req, res) => {
   const normalizedLiraId = normalizeLiraId(req.query.liraId);
@@ -442,6 +457,174 @@ router.get('/accounts/search', async (req, res) => {
   }
 });
 
+// Buscar varias cuentas por prefijo de nombre visible
+// o identificador LIRA.
+router.get('/accounts/search-many', async (req, res) => {
+  const query = normalizeSearchText(req.query.q);
+
+  const requestedLimit = Number.parseInt(
+    String(req.query.limit || '20'),
+    10
+  );
+
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(requestedLimit, 1), 20)
+    : 20;
+
+  if (query.length < 2 || query.length > 40) {
+    return res.status(400).json({
+      success: false,
+      error: 'La búsqueda debe tener entre 2 y 40 caracteres.'
+    });
+  }
+
+  try {
+    const db = getDatabase();
+
+    const accountsByUid = new Map();
+
+    // Buscar coincidencias por nombre visible.
+    const displayNameQuery = db
+      .collection('users')
+      .orderBy('normalizedDisplayName')
+      .startAt(query)
+      .endAt(`${query}\uf8ff`)
+      .limit(limit);
+
+    // Buscar coincidencias por identificador.
+    // La búsqueda exacta existente permanece intacta.
+    const liraIdQuery = db
+      .collection('liraIds')
+      .orderBy('normalizedLiraId')
+      .startAt(query)
+      .endAt(`${query}\uf8ff`)
+      .limit(limit);
+
+    const [
+      displayNameSnapshot,
+      liraIdSnapshot
+    ] = await Promise.all([
+      displayNameQuery.get(),
+      liraIdQuery.get()
+    ]);
+
+    // Incorporar primero los resultados por nombre visible.
+    for (const document of displayNameSnapshot.docs) {
+      const profile = document.data() || {};
+      const uid = profile.uid || document.id;
+
+      if (
+        typeof uid !== 'string' ||
+        !uid ||
+        uid === req.user.uid
+      ) {
+        continue;
+      }
+
+      const normalizedLiraId = normalizeLiraId(
+        profile.liraId ||
+        profile.normalizedLiraId ||
+        ''
+      );
+
+      if (!normalizedLiraId) {
+        continue;
+      }
+
+      accountsByUid.set(uid, {
+        uid,
+        liraId: `@${normalizedLiraId}`,
+        displayName: profile.displayName || '',
+        photoUrl: profile.photoUrl || null
+      });
+    }
+
+    // Incorporar los resultados por identificador.
+    // Si una cuenta ya apareció por nombre, no se duplica.
+    const missingProfiles = [];
+
+    for (const document of liraIdSnapshot.docs) {
+      const identifier = document.data() || {};
+      const uid = identifier.uid;
+
+      if (
+        typeof uid !== 'string' ||
+        !uid ||
+        uid === req.user.uid ||
+        accountsByUid.has(uid)
+      ) {
+        continue;
+      }
+
+      missingProfiles.push({
+        uid,
+        normalizedLiraId: normalizeLiraId(
+          identifier.normalizedLiraId ||
+          document.id
+        )
+      });
+    }
+
+    // Recuperar los perfiles correspondientes a los
+    // identificadores encontrados.
+    const profileSnapshots = await Promise.all(
+      missingProfiles.map(item =>
+        db.collection('users').doc(item.uid).get()
+      )
+    );
+
+    for (let index = 0; index < profileSnapshots.length; index += 1) {
+      const profileSnapshot = profileSnapshots[index];
+      const identifier = missingProfiles[index];
+
+      if (!profileSnapshot.exists) {
+        continue;
+      }
+
+      const profile = profileSnapshot.data() || {};
+
+      const normalizedLiraId = normalizeLiraId(
+        profile.liraId ||
+        profile.normalizedLiraId ||
+        identifier.normalizedLiraId ||
+        ''
+      );
+
+      if (!normalizedLiraId) {
+        continue;
+      }
+
+      accountsByUid.set(identifier.uid, {
+        uid: identifier.uid,
+        liraId: `@${normalizedLiraId}`,
+        displayName: profile.displayName || '',
+        photoUrl: profile.photoUrl || null
+      });
+    }
+
+    const accounts = Array.from(accountsByUid.values())
+      .slice(0, limit);
+
+    return res.json({
+      success: true,
+      result: {
+        query,
+        accounts
+      }
+    });
+
+  } catch (error) {
+    console.error('[ACCOUNT_SEARCH_MANY_ERROR]', {
+      code: error.code || 'ACCOUNT_SEARCH_MANY_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudo completar la búsqueda de cuentas.'
+    });
+  }
+});
 // Consultar el perfil público de otra cuenta LIRA.
 router.get('/accounts/public/:liraId', async (req, res) => {
   const normalizedLiraId = normalizeLiraId(req.params.liraId);
@@ -538,4 +721,3 @@ router.get('/accounts/public/:liraId', async (req, res) => {
 });
 
 module.exports = router;
-
