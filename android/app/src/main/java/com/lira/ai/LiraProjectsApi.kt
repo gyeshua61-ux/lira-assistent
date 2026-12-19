@@ -18,7 +18,12 @@ data class LiraProject(
     val status: String,
     val repository: String?,
     val createdAt: String?,
-    val updatedAt: String?
+    val updatedAt: String?,
+    val isPublic: Boolean = false,
+    val publishedAt: String? = null,
+    val ownerLiraId: String? = null,
+    val ownerDisplayName: String? = null,
+    val ownerPhotoUrl: String? = null
 )
 
 data class LiraProjectsResult(
@@ -42,6 +47,7 @@ object LiraProjectsApi {
     private const val MAX_REPOSITORY_LENGTH = 500
     private const val MAX_SEARCH_LENGTH = 200
     private const val MAX_PROJECT_ID_LENGTH = 128
+    private const val MAX_DISCOVER_LIMIT = 50
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -125,6 +131,22 @@ object LiraProjectsApi {
             updatedAt = nullableString(
                 json,
                 "updatedAt"
+            ),
+            isPublic = json.optBoolean("isPublic", false),
+            publishedAt = nullableString(
+                json,
+                "publishedAt"
+            ),
+            ownerLiraId = nullableString(
+                json,
+                "ownerLiraId"
+            ),
+            ownerDisplayName = json.optString(
+                "ownerDisplayName"
+            ).takeIf { it.isNotBlank() },
+            ownerPhotoUrl = nullableString(
+                json,
+                "ownerPhotoUrl"
             )
         )
     }
@@ -222,10 +244,90 @@ object LiraProjectsApi {
     }
 
     /**
+     * Descubre proyectos públicos de otras cuentas LIRA.
+     *
+     * La búsqueda es opcional y se realiza por nombre o descripción.
+     * El servidor vuelve a comprobar la privacidad y existencia del proyecto.
+     */
+    fun discoverProjects(
+        query: String = "",
+        limit: Int = 24,
+        callback: (Result<LiraProjectsResult>) -> Unit
+    ) {
+        val cleanQuery = query.trim()
+
+        if (cleanQuery.length > MAX_SEARCH_LENGTH) {
+            deliver(
+                callback,
+                Result.failure(
+                    IllegalArgumentException(
+                        "La búsqueda no puede superar los 200 caracteres."
+                    )
+                )
+            )
+            return
+        }
+
+        val safeLimit = limit.coerceIn(1, MAX_DISCOVER_LIMIT)
+        val queryParameters = buildString {
+            append("limit=")
+            append(safeLimit)
+
+            if (cleanQuery.isNotBlank()) {
+                append("&q=")
+                append(encode(cleanQuery))
+            }
+        }
+
+        authenticatedRequest(
+            method = "GET",
+            path = "/api/projects/discover?$queryParameters",
+            body = null,
+            parser = ::parseProjectList,
+            callback = callback
+        )
+    }
+
+    /**
      * Consulta un proyecto específico.
      */
     fun getProject(
         projectId: String,
+        callback: (Result<LiraProject>) -> Unit
+    ) {
+        val id = normalizeProjectId(projectId)
+
+        if (id == null) {
+                    deliverResult(
+                callback,
+                Result.failure(
+                    IllegalArgumentException(
+                        "El identificador del proyecto no es válido."
+                    )
+                )
+            )
+            return
+        }
+
+        authenticatedRequest(
+            method = "GET",
+            path = "/api/projects/${encode(id)}",
+            body = null,
+            parser = ::parseSingleProject,
+            callback = callback
+        )
+    }
+
+    /**
+     * Cambia la visibilidad de un proyecto propio.
+     *
+     * Los proyectos se crean privados. Para publicarlos,
+     * el backend exige que la cuenta sea pública y tenga
+     * un identificador LIRA válido.
+     */
+    fun setProjectPublic(
+        projectId: String,
+        isPublic: Boolean,
         callback: (Result<LiraProject>) -> Unit
     ) {
         val id = normalizeProjectId(projectId)
@@ -242,10 +344,14 @@ object LiraProjectsApi {
             return
         }
 
+        val body = JSONObject().apply {
+            put("isPublic", isPublic)
+        }
+
         authenticatedRequest(
-            method = "GET",
-            path = "/api/projects/${encode(id)}",
-            body = null,
+            method = "PATCH",
+            path = "/api/projects/${encode(id)}/publication",
+            body = body,
             parser = ::parseSingleProject,
             callback = callback
         )
@@ -492,7 +598,7 @@ object LiraProjectsApi {
             parser = ::parseSingleProject,
             callback = callback
         )
-    }
+            }
 
     /**
      * Elimina un proyecto propio.
