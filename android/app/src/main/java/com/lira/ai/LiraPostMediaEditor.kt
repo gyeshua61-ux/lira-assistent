@@ -287,7 +287,8 @@ private fun postEditorFormatSize(bytes: Long): String {
 @Composable
 fun LiraPostMediaEditor(
     onBack: () -> Unit,
-    onPostPublished: (LiraPost) -> Unit
+    onPostPublished: (LiraPost) -> Unit,
+    videoOnly: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -366,7 +367,11 @@ fun LiraPostMediaEditor(
         if (!isPublishing) {
             mediaPicker.launch(
                 PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                    if (videoOnly) {
+                        ActivityResultContracts.PickVisualMedia.VideoOnly
+                    } else {
+                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                    }
                 )
             )
         }
@@ -393,7 +398,7 @@ fun LiraPostMediaEditor(
                 }
         } else {
             null
-        }
+                    }
     }
 
     DisposableEffect(previewPlayer) {
@@ -585,7 +590,7 @@ fun LiraPostMediaEditor(
                 Spacer(modifier = Modifier.weight(1f))
 
                 Text(
-                    text = "Nueva publicación",
+                    text = if (videoOnly) "Nuevo video" else "Nueva publicación",
                     color = PostEditorWhite,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold
@@ -619,7 +624,7 @@ fun LiraPostMediaEditor(
             }
 
             Text(
-                text = "Comparte algo con tu comunidad",
+                text = if (videoOnly) "Comparte un video con tu comunidad" else "Comparte algo con tu comunidad",
                 color = PostEditorGray,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(bottom = 16.dp)
@@ -662,14 +667,14 @@ fun LiraPostMediaEditor(
                             )
 
                             Text(
-                                text = "Selecciona una foto o video",
+                                text = if (videoOnly) "Selecciona un video" else "Selecciona una foto o video",
                                 color = PostEditorWhite,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
 
                             Text(
-                                text = "Elige contenido de tu galería",
+                                text = if (videoOnly) "Elige un video de tu galería" else "Elige contenido de tu galería",
                                 color = PostEditorGray,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(top = 6.dp)
@@ -793,7 +798,7 @@ fun LiraPostMediaEditor(
                 onValueChange = { newValue ->
                     if (
                         newValue.length <=
-                        POST_EDITOR_MAX_CAPTION_LENGTH
+                                                    POST_EDITOR_MAX_CAPTION_LENGTH
                     ) {
                         caption = newValue
                         publishError = ""
@@ -805,7 +810,7 @@ fun LiraPostMediaEditor(
                 enabled = !isPublishing,
                 placeholder = {
                     Text(
-                        text = "Escribe algo sobre esta publicación...",
+                        text = if (videoOnly) "Escribe algo sobre este video..." else "Escribe algo sobre esta publicación...",
                         color = PostEditorMuted
                     )
                 },
@@ -864,9 +869,9 @@ fun LiraPostMediaEditor(
             ) {
                 Text(
                     text = if (selectedUri == null) {
-                        "Seleccionar contenido"
+                        if (videoOnly) "Seleccionar video" else "Seleccionar contenido"
                     } else {
-                        "Elegir otro contenido"
+                        if (videoOnly) "Elegir otro video" else "Elegir otro contenido"
                     },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium
@@ -904,6 +909,8 @@ fun LiraPostMediaEditor(
                 Text(
                     text = if (isPublishing) {
                         "Publicando..."
+                    } else if (videoOnly) {
+                        "Compartir video"
                     } else {
                         "Compartir publicación"
                     },
@@ -923,14 +930,14 @@ fun LiraPostMediaEditor(
             },
             title = {
                 Text(
-                    text = "¿Descartar publicación?",
+                    text = if (videoOnly) "¿Descartar video?" else "¿Descartar publicación?",
                     color = PostEditorWhite,
                     fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
                 Text(
-                    text = "Perderás el contenido y el texto que hayas preparado.",
+                    text = if (videoOnly) "Perderás el video y el texto que hayas preparado." else "Perderás el contenido y el texto que hayas preparado.",
                     color = PostEditorGray
                 )
             },
