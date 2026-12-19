@@ -2,6 +2,7 @@ package com.lira.ai
 
 import android.os.Handler
 import android.os.Looper
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -317,7 +318,8 @@ object LiraAccountsApi {
             }
         }
     }
-        // Buscar una cuenta mediante su identificador exacto.
+    
+    // Buscar una cuenta mediante su identificador exacto.
     // Se conserva para las invitaciones de grupos y otros módulos.
     fun searchAccount(
         liraId: String,
@@ -565,7 +567,8 @@ object LiraAccountsApi {
             )
         }
     }
-        // Validar formato del identificador.
+    
+    // Validar formato del identificador.
     private fun isValidLiraId(value: String): Boolean {
         val normalized = value
             .trim()
