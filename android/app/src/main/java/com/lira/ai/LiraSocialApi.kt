@@ -14,7 +14,9 @@ data class LiraSocialStats(
     val followers: Int,
     val following: Int,
     val isFollowing: Boolean,
-    val posts: Int
+    val posts: Int,
+    val isPrivate: Boolean = false,
+    val requestPending: Boolean = false
 )
 
 object LiraSocialApi {
@@ -131,11 +133,13 @@ object LiraSocialApi {
                             status !in 200..299 ||
                             !response.optBoolean("success", false)
                         ) {
+                            val message = response.optString(
+                                "error",
+                                "No se pudo completar la operación."
+                            )
+
                             throw Exception(
-                                response.optString(
-                                    "error",
-                                    "No se pudo completar la operación."
-                                )
+                                "Error HTTP $status: $message"
                             )
                         }
 
@@ -146,9 +150,17 @@ object LiraSocialApi {
                             following = data.optInt("following", 0),
                             isFollowing = data.optBoolean(
                                 "isFollowing",
-                                method == "POST"
+                                false
                             ),
-                            posts = data.optInt("posts", 0)
+                            posts = data.optInt("posts", 0),
+                            isPrivate = data.optBoolean(
+                                "isPrivate",
+                                false
+                            ),
+                            requestPending = data.optBoolean(
+                                "requestPending",
+                                false
+                            )
                         )
                     } finally {
                         connection.disconnect()
@@ -166,3 +178,4 @@ object LiraSocialApi {
         }
     }
 }
+
