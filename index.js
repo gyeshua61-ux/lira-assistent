@@ -1,3 +1,4 @@
+
 'use strict';
 
 require('dotenv').config();
@@ -21,6 +22,7 @@ const privateChatMediaRoute = require('./api/private-chat-media-route');
 const stickersRoute = require('./api/stickers-route');
 const socialRoute = require('./api/social-route');
 const postsRoute = require('./api/posts-route');
+const storiesRoute = require('./api/stories-route');
 
 const {
   createLearningSystem
@@ -136,6 +138,10 @@ app.use('/api', profileDetailsRoute);
 app.use('/api', socialRoute);
 app.use('/api', postsRoute);
 
+// API de historias: publicación, consulta,
+// visualizaciones y eliminación.
+app.use('/api', storiesRoute);
+
 // API de portadas de perfil: imagen o video.
 app.use('/api', profileCoverRoute);
 
@@ -174,3 +180,4 @@ const PORT = config.server.port;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`LIRA AI activa en el puerto ${PORT}`);
 });
+
