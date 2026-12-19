@@ -51,6 +51,7 @@ object LiraAccountsApi {
         5 * 1024 * 1024
 
     private const val ACCOUNT_SEARCH_LIMIT = 20
+    private const val ACCOUNT_RECOMMENDATION_LIMIT = 12
 
     private val allowedImageTypes = setOf(
         "image/jpeg",
@@ -318,7 +319,7 @@ object LiraAccountsApi {
             }
         }
     }
-    
+
     // Buscar una cuenta mediante su identificador exacto.
     // Se conserva para las invitaciones de grupos y otros módulos.
     fun searchAccount(
@@ -398,7 +399,7 @@ object LiraAccountsApi {
     fun searchAccounts(
         query: String,
         callback: (Result<List<LiraAccountSearchResult>>) -> Unit
-    ) {
+            ) {
         val cleanQuery = query.trim()
 
         if (cleanQuery.length !in 2..40) {
@@ -567,7 +568,84 @@ object LiraAccountsApi {
             )
         }
     }
-    
+
+    // Obtener recomendaciones de cuentas públicas desde Railway.
+    fun getRecommendedAccounts(
+        limit: Int = ACCOUNT_RECOMMENDATION_LIMIT,
+        callback: (Result<List<LiraAccountSearchResult>>) -> Unit
+    ) {
+        val safeLimit = limit.coerceIn(1, 20)
+
+        request(
+            method = "GET",
+            path = "/api/accounts/recommendations?limit=$safeLimit"
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val data = json.getJSONObject("result")
+                        val accountsJson = data.getJSONArray("accounts")
+                        val accounts = mutableListOf<LiraAccountSearchResult>()
+
+                        for (index in 0 until accountsJson.length()) {
+                            val accountData = accountsJson.getJSONObject(index)
+
+                            val uid = accountData.optString("uid", "")
+                            val liraId = accountData.optString("liraId", "")
+
+                            if (
+                                uid.isBlank() ||
+                                liraId.isBlank()
+                            ) {
+                                continue
+                            }
+
+                            val photoValue = accountData.opt("photoUrl")
+
+                            val photoUrl = if (
+                                photoValue == null ||
+                                photoValue == JSONObject.NULL
+                            ) {
+                                null
+                            } else {
+                                photoValue.toString().takeIf {
+                                    it.isNotBlank()
+                                }
+                            }
+
+                            accounts.add(
+                                LiraAccountSearchResult(
+                                    uid = uid,
+                                    liraId = liraId,
+                                    displayName = accountData.optString(
+                                        "displayName",
+                                        ""
+                                    ),
+                                    photoUrl = photoUrl
+                                )
+                            )
+                        }
+
+                        callback(Result.success(accounts))
+
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "Las recomendaciones recibidas no son válidas.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
+
     // Validar formato del identificador.
     private fun isValidLiraId(value: String): Boolean {
         val normalized = value
@@ -716,8 +794,7 @@ object LiraAccountsApi {
             connection.disconnect()
         }
     }
-
-    // Enviar los bytes de la fotografía como cuerpo de la petición.
+        // Enviar los bytes de la fotografía como cuerpo de la petición.
     private fun executeUploadProfilePhoto(
         imageBytes: ByteArray,
         contentType: String,
