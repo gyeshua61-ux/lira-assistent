@@ -221,10 +221,6 @@ fun HomeScreen(
                 onNotifications = { onNavigate("notifications") }
             )
 
-            HomeNavigationShortcuts(
-                onNavigate = onNavigate
-            )
-
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -302,7 +298,7 @@ fun HomeScreen(
                             onRepostChanged = { active ->
                                 updateHomeRelation(
                                     post = post,
-                                    active = active,
+                                                                        active = active,
                                     ids = repostedIds,
                                     add = {
                                         LiraPostsApi.repostPost(
@@ -602,7 +598,7 @@ private fun HomeShortcut(
             )
         }
     }
-}
+    }
 
 @Composable
 private fun HomeTopBar(
@@ -902,7 +898,7 @@ private fun StoryViewerDialog(
                             .fillMaxWidth()
                             .height(260.dp)
                             .clip(RoundedCornerShape(17.dp))
-                            .background(Color.Black)
+                                                        .background(Color.Black)
                             .clickable {
                                 openHomeUrl(context, story.mediaUrl)
                             },
@@ -1043,81 +1039,58 @@ private fun CreateMenuDialog(
         textContentColor = HomeGray,
         title = {
             Text(
-                text = "Crear contenido",
+                text = "Crear en LIRA",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    CreateOptionCard(
-                        title = "Publicación",
-                        description = "Fotos y contenido",
-                        symbol = "▧",
-                        gradient = listOf(
-                            Color(0xFF8B5CF6),
-                            Color(0xFF477BDF)
-                        ),
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelect("create") }
-                    )
-
-                    CreateOptionCard(
-                        title = "Historia",
-                        description = "Momentos de 24 h",
-                        symbol = "◉",
-                        gradient = listOf(
-                            Color(0xFFEC4899),
-                            Color(0xFFF97316)
-                        ),
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelect("storyCreate") }
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    CreateOptionCard(title = "Publicación", description = "Fotos y contenido", symbol = "▧", gradient = listOf(Color(0xFF8B5CF6), Color(0xFF477BDF)), modifier = Modifier.weight(1f), onClick = { onSelect("create") })
+                    CreateOptionCard(title = "Historia", description = "Momentos de 24 h", symbol = "◉", gradient = listOf(Color(0xFFEC4899), Color(0xFFF97316)), modifier = Modifier.weight(1f), onClick = { onSelect("storyCreate") })
                 }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    CreateOptionCard(
-                        title = "Video",
-                        description = "Contenido audiovisual",
-                        symbol = "▶",
-                        gradient = listOf(
-                            Color(0xFF0891B2),
-                            Color(0xFF2563EB)
-                        ),
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelect("videoCreate") }
-                    )
-
-                    CreateOptionCard(
-                        title = "Sticker",
-                        description = "Crear desde galería",
-                        symbol = "✦",
-                        gradient = listOf(
-                            Color(0xFF7C3AED),
-                            Color(0xFFDB2777)
-                        ),
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelect("stickers") }
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    CreateOptionCard(title = "Video", description = "Contenido audiovisual", symbol = "▶", gradient = listOf(Color(0xFF0891B2), Color(0xFF2563EB)), modifier = Modifier.weight(1f), onClick = { onSelect("videoCreate") })
+                    CreateOptionCard(title = "Sticker", description = "Crear desde galería", symbol = "✦", gradient = listOf(Color(0xFF7C3AED), Color(0xFFDB2777)), modifier = Modifier.weight(1f), onClick = { onSelect("stickers") })
+                }
+                Text(text = "EXPLORAR LIRA", color = HomeGray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CreateShortcutCard(title = "Videos", symbol = "▶", modifier = Modifier.weight(1f), onClick = { onSelect("videos") })
+                    CreateShortcutCard(title = "Proyectos", symbol = "◇", modifier = Modifier.weight(1f), onClick = { onSelect("projects") })
+                    CreateShortcutCard(title = "Comunidades", symbol = "◎", modifier = Modifier.weight(1f), onClick = { onSelect("group") })
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(
-                    text = "Cerrar",
-                    color = HomeGray
-                )
+                Text(text = "Cerrar", color = HomeGray)
             }
         }
     )
+}
+
+@Composable
+private fun CreateShortcutCard(
+    title: String,
+    symbol: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .height(76.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(HomeSurfaceElevated)
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(15.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 5.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(text = symbol, color = HomeBlue, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = title, color = HomeWhite, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -1225,7 +1198,7 @@ private fun PostCard(
             result.onSuccess { data ->
                 comments.clear()
                 comments.addAll(data.comments)
-                commentsLoading = false
+                                commentsLoading = false
             }.onFailure { error ->
                 commentsError = error.message
                     ?: "No se pudieron cargar los comentarios."
@@ -1525,7 +1498,7 @@ private fun PostCard(
                                     color = HomeGray,
                                     fontSize = 11.sp
                                 )
-                            }
+                                                            }
                         }
                     }
 
@@ -1825,7 +1798,7 @@ private fun HomeCommentRow(
                     "@${comment.liraId}"
                 },
                 color = HomeWhite,
-                fontSize = 12.sp,
+                                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -1882,12 +1855,54 @@ private fun HomeVectorIcon(
     color: Color,
     size: androidx.compose.ui.unit.TextUnit = 22.sp
 ) {
-    Text(
-        text = symbol,
-        color = color,
-        fontSize = size,
-        fontWeight = FontWeight.Medium
-    )
+    androidx.compose.foundation.Canvas(modifier = Modifier.size(size.value.dp)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.085f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        val cx = w / 2f
+        val cy = h / 2f
+        when (symbol) {
+            "home" -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.13f, h * 0.47f)
+                    lineTo(cx, h * 0.14f)
+                    lineTo(w * 0.87f, h * 0.47f)
+                    moveTo(w * 0.25f, h * 0.42f)
+                    lineTo(w * 0.25f, h * 0.87f)
+                    lineTo(w * 0.75f, h * 0.87f)
+                    lineTo(w * 0.75f, h * 0.42f)
+                    moveTo(w * 0.43f, h * 0.87f)
+                    lineTo(w * 0.43f, h * 0.61f)
+                    lineTo(w * 0.57f, h * 0.61f)
+                    lineTo(w * 0.57f, h * 0.87f)
+                }
+                drawPath(path, color, style = stroke)
+            }
+            "search" -> {
+                drawCircle(color = color, radius = w * 0.29f, center = androidx.compose.ui.geometry.Offset(w * 0.43f, h * 0.42f), style = stroke)
+                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.64f, h * 0.64f), androidx.compose.ui.geometry.Offset(w * 0.88f, h * 0.88f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            "messages" -> {
+                drawRoundRect(color, topLeft = androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.16f), size = androidx.compose.ui.geometry.Size(w * 0.76f, h * 0.62f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f), style = stroke)
+                val tail = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.31f, h * 0.77f)
+                    lineTo(w * 0.22f, h * 0.91f)
+                    lineTo(w * 0.51f, h * 0.78f)
+                }
+                drawPath(tail, color, style = stroke)
+                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.39f), androidx.compose.ui.geometry.Offset(w * 0.71f, h * 0.39f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.55f), androidx.compose.ui.geometry.Offset(w * 0.58f, h * 0.55f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            "profile" -> {
+                drawCircle(color, w * 0.17f, androidx.compose.ui.geometry.Offset(cx, h * 0.32f), style = stroke)
+                drawArc(color, 200f, 140f, false, topLeft = androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.48f), size = androidx.compose.ui.geometry.Size(w * 0.74f, h * 0.58f), style = stroke)
+            }
+            "+" -> {
+                drawLine(color, androidx.compose.ui.geometry.Offset(cx, h * 0.18f), androidx.compose.ui.geometry.Offset(cx, h * 0.82f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.18f, cy), androidx.compose.ui.geometry.Offset(w * 0.82f, cy), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+    }
 }
 
 private fun shareHomePost(
@@ -2020,7 +2035,7 @@ private fun HomeBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .background(HomeBlack)
+            .background(HomeBlack.copy(alpha = 0.94f))
             .padding(
                 horizontal = 15.dp,
                 vertical = 9.dp
@@ -2031,8 +2046,9 @@ private fun HomeBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(HomeSurface)
+                .clip(RoundedCornerShape(25.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xE6262A32), Color(0xD90D0F14))))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(25.dp))
                 .padding(
                     horizontal = 5.dp,
                     vertical = 5.dp
@@ -2041,7 +2057,7 @@ private fun HomeBottomBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             HomeBottomItem(
-                symbol = "⌂",
+                symbol = "home",
                 selected = true,
                 description = "Inicio",
                 onClick = {
@@ -2050,7 +2066,7 @@ private fun HomeBottomBar(
             )
 
             HomeBottomItem(
-                symbol = "⌕",
+                symbol = "search",
                 description = "Explorar",
                 onClick = {
                     onNavigate("explore")
@@ -2073,7 +2089,7 @@ private fun HomeBottomBar(
             }
 
             HomeBottomItem(
-                symbol = "✉",
+                symbol = "messages",
                 description = "Mensajes",
                 onClick = {
                     onNavigate("messages")
@@ -2081,8 +2097,8 @@ private fun HomeBottomBar(
             )
 
             HomeBottomItem(
-                symbol = "◯",
-                description = "Perfil",
+                symbol = "profile",
+                                description = "Perfil",
                 onClick = {
                     onNavigate("profile")
                 }
@@ -2124,3 +2140,6 @@ private fun HomeBottomItem(
         )
     }
 }
+                
+                            
+                                    
