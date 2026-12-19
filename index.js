@@ -20,6 +20,7 @@ const privateCallsRoute = require('./api/private-calls-route');
 const privateChatMediaRoute = require('./api/private-chat-media-route');
 const stickersRoute = require('./api/stickers-route');
 const socialRoute = require('./api/social-route');
+const connectionsRoute = require('./api/connections-route');
 const postsRoute = require('./api/posts-route');
 const storiesRoute = require('./api/stories-route');
 const projectsRoute = require('./api/projects-route');
@@ -136,6 +137,10 @@ app.use('/api', profileDetailsRoute);
 
 // API social: publicaciones, seguidores y estadísticas.
 app.use('/api', socialRoute);
+
+// API de conexiones: amigos, seguidores y seguidos.
+app.use('/api', connectionsRoute);
+
 app.use('/api', postsRoute);
 
 // API de historias: publicación, consulta,
