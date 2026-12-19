@@ -398,6 +398,27 @@ fun LiraPublicProfileScreen(
                                 color = Color(0xFFB8C7E0),
                                 fontSize = 14.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                // Continue in part 2.
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
                                                             )
                         }
 
@@ -493,7 +514,10 @@ fun LiraPublicProfileScreen(
                                             }
                                         }
 
-                                        if (currentStats.isFollowing) {
+                                        if (
+                                            currentStats.isFollowing ||
+                                            currentStats.requestPending
+                                        ) {
                                             LiraSocialApi.unfollow(
                                                 currentProfile.liraId,
                                                 callback
@@ -508,8 +532,22 @@ fun LiraPublicProfileScreen(
                                     enabled = socialStats != null &&
                                         !isSocialActionLoading,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = PublicProfileWhite,
-                                        contentColor = PublicProfileBackground,
+                                        containerColor = if (
+                                            socialStats?.isFollowing == true ||
+                                            socialStats?.requestPending == true
+                                        ) {
+                                            PublicProfileSurface
+                                        } else {
+                                            PublicProfileWhite
+                                        },
+                                        contentColor = if (
+                                            socialStats?.isFollowing == true ||
+                                            socialStats?.requestPending == true
+                                        ) {
+                                            PublicProfileWhite
+                                        } else {
+                                            PublicProfileBackground
+                                        },
                                         disabledContainerColor = PublicProfileSurface,
                                         disabledContentColor = PublicProfileMuted
                                     ),
@@ -518,8 +556,10 @@ fun LiraPublicProfileScreen(
                                     Text(
                                         text = if (isSocialActionLoading) {
                                             "Actualizando..."
+                                        } else if (socialStats?.requestPending == true) {
+                                            "Solicitado"
                                         } else if (socialStats?.isFollowing == true) {
-                                            "Dejar de seguir"
+                                            "Siguiendo"
                                         } else {
                                             "Seguir"
                                         },
@@ -779,7 +819,7 @@ private fun PublicProfilePostsTabs(
     }
 
     HorizontalDivider(
-        color = PublicProfileBorder.copy(alpha = 0.32f)
+            color = PublicProfileBorder.copy(alpha = 0.32f)
     )
 }
 
@@ -932,4 +972,4 @@ private fun PublicProfilePostImage(
             }
         }
     }
-}
+}    
