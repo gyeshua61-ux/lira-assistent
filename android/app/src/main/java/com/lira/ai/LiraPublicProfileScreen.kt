@@ -398,28 +398,7 @@ fun LiraPublicProfileScreen(
                                 color = Color(0xFFB8C7E0),
                                 fontSize = 14.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                // Continue in part 2.
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-                                                            )
+                                                                                            )
                         }
 
                         Spacer(modifier = Modifier.height(24.dp))
@@ -819,7 +798,7 @@ private fun PublicProfilePostsTabs(
     }
 
     HorizontalDivider(
-            color = PublicProfileBorder.copy(alpha = 0.32f)
+                color = PublicProfileBorder.copy(alpha = 0.32f)
     )
 }
 
