@@ -398,7 +398,7 @@ private fun StoryItem(
         Text(
             text = name,
             color = HomeGray,
-            fontSize = 10.sp,
+                        fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -644,70 +644,70 @@ private fun PostCard(post: FeedPost) {
             )
         )
 
-        Text(
-                if (showShare) {
-        AlertDialog(
-            onDismissRequest = {
-                showShare = false
-            },
-            containerColor = HomeSurface,
-            titleContentColor = HomeWhite,
-            textContentColor = HomeGray,
-            title = {
-                Text("Compartir publicación")
-            },
-            text = {
-                Text(
-                    "La función de compartir estará disponible cuando conectemos las publicaciones y sus enlaces al sistema de LIRA."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showShare = false
+        if (showShare) {
+            AlertDialog(
+                onDismissRequest = {
+                    showShare = false
+                },
+                containerColor = HomeSurface,
+                titleContentColor = HomeWhite,
+                textContentColor = HomeGray,
+                title = {
+                    Text("Compartir publicación")
+                },
+                text = {
+                    Text(
+                        "La función de compartir estará disponible cuando conectemos las publicaciones y sus enlaces al sistema de LIRA."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showShare = false
+                        }
+                    ) {
+                        Text("Entendido", color = HomeWhite)
                     }
-                ) {
-                    Text("Entendido", color = HomeWhite)
                 }
-            }
-        )
-    }
+            )
+        }
 
-    if (showReport) {
-        AlertDialog(
-            onDismissRequest = {
-                showReport = false
-            },
-            containerColor = HomeSurface,
-            titleContentColor = HomeWhite,
-            textContentColor = HomeGray,
-            title = {
-                Text("Reportar publicación")
-            },
-            text = {
-                Text(
-                    "La opción de reportar se conectará al sistema de moderación de LIRA. Por ahora este reporte no se enviará."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showReport = false
+        if (showReport) {
+            AlertDialog(
+                onDismissRequest = {
+                    showReport = false
+                },
+                containerColor = HomeSurface,
+                titleContentColor = HomeWhite,
+                textContentColor = HomeGray,
+                title = {
+                    Text("Reportar publicación")
+                },
+                text = {
+                    Text(
+                        "La opción de reportar se conectará al sistema de moderación de LIRA. Por ahora este reporte no se enviará."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showReport = false
+                        }
+                    ) {
+                        Text("Entendido", color = HomeWhite)
                     }
-                ) {
-                    Text("Entendido", color = HomeWhite)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showReport = false
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showReport = false
+                        }
+                    ) {
+                        Text("Cancelar", color = HomeGray)
                     }
-                ) {
-                    Text("Cancelar", color = HomeGray)
                 }
-            }
-        )
+            )
+        }
     }
 }
 
@@ -782,5 +782,3 @@ private fun BottomItem(
         )
     }
 }
-            
- 
