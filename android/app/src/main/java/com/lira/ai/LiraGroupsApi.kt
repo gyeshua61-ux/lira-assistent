@@ -24,7 +24,6 @@ object LiraGroupsApi {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Entregar los errores siempre en el hilo principal.
     private fun deliverFailure(
         callback: (Result<LiraGroupsResponse>) -> Unit,
         error: Throwable
@@ -34,7 +33,6 @@ object LiraGroupsApi {
         }
     }
 
-    // Validar y codificar identificadores sin lanzar excepciones.
     private fun encode(
         value: String,
         callback: (Result<LiraGroupsResponse>) -> Unit
@@ -44,9 +42,7 @@ object LiraGroupsApi {
         if (cleanValue.isBlank()) {
             deliverFailure(
                 callback,
-                IllegalArgumentException(
-                    "El identificador no es válido."
-                )
+                IllegalArgumentException("El identificador no es válido.")
             )
             return null
         }
@@ -67,9 +63,7 @@ object LiraGroupsApi {
         if (cleanName.isBlank()) {
             deliverFailure(
                 callback,
-                IllegalArgumentException(
-                    "El nombre de la comunidad es obligatorio."
-                )
+                IllegalArgumentException("El nombre de la comunidad es obligatorio.")
             )
             return
         }
@@ -77,10 +71,7 @@ object LiraGroupsApi {
         val body = JSONObject().apply {
             put("name", cleanName)
             put("description", cleanDescription)
-            put(
-                "visibility",
-                if (isPublic) "public" else "private"
-            )
+            put("visibility", if (isPublic) "public" else "private")
         }
 
         request("POST", "/api/groups", body, callback)
@@ -101,9 +92,7 @@ object LiraGroupsApi {
         if (limit !in 1..100) {
             deliverFailure(
                 callback,
-                IllegalArgumentException(
-                    "El límite debe estar entre 1 y 100."
-                )
+                IllegalArgumentException("El límite debe estar entre 1 y 100.")
             )
             return
         }
@@ -121,12 +110,7 @@ object LiraGroupsApi {
         callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
         val encodedGroupId = encode(groupId, callback) ?: return
-
-        request(
-            "GET",
-            "/api/groups/$encodedGroupId",
-            callback = callback
-        )
+        request("GET", "/api/groups/$encodedGroupId", callback = callback)
     }
 
     // Solicitar ingreso a una comunidad.
@@ -135,7 +119,6 @@ object LiraGroupsApi {
         callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
         val encodedGroupId = encode(groupId, callback) ?: return
-
         request(
             "POST",
             "/api/groups/$encodedGroupId/join-requests",
@@ -149,7 +132,6 @@ object LiraGroupsApi {
         callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
         val encodedGroupId = encode(groupId, callback) ?: return
-
         request(
             "GET",
             "/api/groups/$encodedGroupId/join-requests",
@@ -166,12 +148,8 @@ object LiraGroupsApi {
     ) {
         val encodedGroupId = encode(groupId, callback) ?: return
         val encodedRequestId = encode(requestId, callback) ?: return
-
         val body = JSONObject().apply {
-            put(
-                "decision",
-                if (approved) "approved" else "rejected"
-            )
+            put("decision", if (approved) "approved" else "rejected")
         }
 
         request(
@@ -203,12 +181,8 @@ object LiraGroupsApi {
     ) {
         val encodedGroupId = encode(groupId, callback) ?: return
         val encodedInvitationId = encode(invitationId, callback) ?: return
-
         val body = JSONObject().apply {
-            put(
-                "decision",
-                if (accepted) "accepted" else "declined"
-            )
+            put("decision", if (accepted) "accepted" else "declined")
         }
 
         request(
@@ -220,8 +194,7 @@ object LiraGroupsApi {
         )
     }
 
-    // Enviar una invitación a un usuario.
-    // targetUserId debe ser el UID de Firebase.
+    // Enviar una invitación a un usuario. targetUserId es el UID de Firebase.
     fun inviteUser(
         groupId: String,
         targetUserId: String,
@@ -233,9 +206,7 @@ object LiraGroupsApi {
         if (cleanTargetUserId.isBlank()) {
             deliverFailure(
                 callback,
-                IllegalArgumentException(
-                    "Debes indicar el usuario que quieres invitar."
-                )
+                IllegalArgumentException("Debes indicar el usuario que quieres invitar.")
             )
             return
         }
@@ -258,11 +229,120 @@ object LiraGroupsApi {
         callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
         val encodedGroupId = encode(groupId, callback) ?: return
-
         request(
             "GET",
             "/api/groups/$encodedGroupId/members",
             callback = callback
+        )
+    }
+
+    // Obtener el historial persistente de un canal.
+    fun getMessages(
+        groupId: String,
+        channelId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val encodedGroupId = encode(groupId, callback) ?: return
+        val encodedChannelId = encode(channelId, callback) ?: return
+
+        request(
+            "GET",
+            "/api/groups/$encodedGroupId/messages" +
+                "?channel=$encodedChannelId&limit=100",
+            callback = callback
+        )
+    }
+
+    // Enviar un mensaje al canal seleccionado.
+    fun sendGroupMessage(
+        groupId: String,
+        channelId: String,
+        message: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val encodedGroupId = encode(groupId, callback) ?: return
+        val cleanChannelId = channelId.trim()
+        val cleanMessage = message.trim()
+
+        if (cleanChannelId.isBlank()) {
+            deliverFailure(
+                callback,
+                IllegalArgumentException("El canal de la comunidad no es válido.")
+            )
+            return
+        }
+
+        if (cleanMessage.isBlank() || cleanMessage.length > 4000) {
+            deliverFailure(
+                callback,
+                IllegalArgumentException("El mensaje debe tener entre 1 y 4000 caracteres.")
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("channelId", cleanChannelId)
+            put("message", cleanMessage)
+        }
+
+        request(
+            "POST",
+            "/api/groups/$encodedGroupId/messages",
+            body,
+            callback
+        )
+    }
+
+    // Consultar los proyectos compartidos de una comunidad.
+    fun getCommunityProjects(
+        groupId: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val encodedGroupId = encode(groupId, callback) ?: return
+        request(
+            "GET",
+            "/api/groups/$encodedGroupId/community-projects",
+            callback = callback
+        )
+    }
+
+    // Crear un proyecto dentro de la comunidad (permisos OWNER/ADMIN).
+    fun createCommunityProject(
+        groupId: String,
+        title: String,
+        description: String,
+        callback: (Result<LiraGroupsResponse>) -> Unit
+    ) {
+        val encodedGroupId = encode(groupId, callback) ?: return
+        val cleanTitle = title.trim()
+        val cleanDescription = description.trim()
+
+        if (cleanTitle.isBlank() || cleanTitle.length > 100) {
+            deliverFailure(
+                callback,
+                IllegalArgumentException("El título debe tener entre 1 y 100 caracteres.")
+            )
+            return
+        }
+
+        if (cleanDescription.length > 3000) {
+            deliverFailure(
+                callback,
+                IllegalArgumentException("La descripción no puede superar 3000 caracteres.")
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("title", cleanTitle)
+            put("description", cleanDescription)
+        }
+
+        request(
+            "POST",
+            "/api/groups/$encodedGroupId/community-projects",
+            body,
+            callback
         )
     }
 
@@ -274,7 +354,6 @@ object LiraGroupsApi {
         callback: (Result<LiraGroupsResponse>) -> Unit
     ) {
         FirebaseTokenProvider.getToken { tokenResult ->
-
             val token = tokenResult.getOrElse { error ->
                 deliverFailure(callback, error)
                 return@getToken
@@ -292,7 +371,6 @@ object LiraGroupsApi {
                     mainHandler.post {
                         callback(Result.success(response))
                     }
-
                 } catch (error: Exception) {
                     deliverFailure(callback, error)
                 }
@@ -307,31 +385,20 @@ object LiraGroupsApi {
         body: JSONObject?,
         token: String
     ): LiraGroupsResponse {
-
         val connection = (
-            URL("$BASE_URL$path").openConnection()
-                as HttpURLConnection
-            )
+            URL("$BASE_URL$path").openConnection() as HttpURLConnection
+        )
 
         try {
             connection.requestMethod = method
             connection.connectTimeout = 20000
             connection.readTimeout = 30000
-
-            connection.setRequestProperty(
-                "Accept",
-                "application/json"
-            )
-
-            connection.setRequestProperty(
-                "Authorization",
-                "Bearer $token"
-            )
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer $token")
 
             if (body != null) {
                 connection.doOutput = true
-
-                connection.setRequestProperty(
+                                connection.setRequestProperty(
                     "Content-Type",
                     "application/json; charset=utf-8"
                 )
@@ -346,7 +413,6 @@ object LiraGroupsApi {
             }
 
             val statusCode = connection.responseCode
-
             val stream = if (statusCode in 200..299) {
                 connection.inputStream
             } else {
@@ -356,17 +422,13 @@ object LiraGroupsApi {
             val responseText = stream?.use {
                 BufferedReader(
                     InputStreamReader(it, Charsets.UTF_8)
-                ).use { reader ->
-                    reader.readText()
-                }
+                ).use { reader -> reader.readText() }
             } ?: ""
 
             val responseJson = try {
                 JSONObject(responseText)
             } catch (error: Exception) {
-                throw Exception(
-                    "El servidor devolvió una respuesta no válida."
-                )
+                throw Exception("El servidor devolvió una respuesta no válida.")
             }
 
             if (statusCode !in 200..299) {
@@ -374,10 +436,7 @@ object LiraGroupsApi {
                     "error",
                     "Error de conexión con LIRA."
                 )
-
-                throw Exception(
-                    "Error HTTP $statusCode: $message"
-                )
+                throw Exception("Error HTTP $statusCode: $message")
             }
 
             if (!responseJson.optBoolean("success", false)) {
@@ -393,7 +452,6 @@ object LiraGroupsApi {
                 success = true,
                 result = responseJson.opt("result")
             )
-
         } finally {
             connection.disconnect()
         }
