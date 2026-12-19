@@ -135,6 +135,22 @@ fun ExploreScreen(
         mutableStateOf<List<LiraAccountSearchResult>>(emptyList())
     }
 
+    var isLoadingRecommendations by remember {
+        mutableStateOf(false)
+    }
+
+    var recommendationsError by remember {
+        mutableStateOf("")
+    }
+
+    var recommendationsLoaded by remember {
+        mutableStateOf(false)
+    }
+
+    var recommendations by remember {
+        mutableStateOf<List<LiraAccountSearchResult>>(emptyList())
+    }
+
     val recentSearches = remember {
         mutableStateListOf<String>().apply {
             addAll(loadRecentSearches(context))
@@ -181,6 +197,29 @@ fun ExploreScreen(
                 onFailure = { error ->
                     groupsError = error.localizedMessage
                         ?: "No se pudieron cargar las comunidades."
+                }
+            )
+        }
+    }
+
+    fun loadRecommendedAccounts() {
+        if (isLoadingRecommendations) return
+
+        isLoadingRecommendations = true
+        recommendationsError = ""
+
+        LiraAccountsApi.getRecommendedAccounts(limit = 12) { result ->
+            isLoadingRecommendations = false
+            recommendationsLoaded = true
+
+            result.fold(
+                onSuccess = { accounts ->
+                    recommendations = accounts
+                },
+                onFailure = { error ->
+                    recommendations = emptyList()
+                    recommendationsError = error.localizedMessage
+                        ?: "No se pudieron cargar las recomendaciones."
                 }
             )
         }
@@ -276,6 +315,7 @@ fun ExploreScreen(
 
     LaunchedEffect(Unit) {
         loadPublicGroups()
+        loadRecommendedAccounts()
     }
 
     Column(
@@ -394,7 +434,8 @@ fun ExploreScreen(
                             )
                         }
                     }
-                                        if (isSearching) {
+
+                    if (isSearching) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -463,8 +504,7 @@ fun ExploreScreen(
                     }
                 }
             }
-
-            if (searchText.isBlank() && recentSearches.isNotEmpty()) {
+                        if (searchText.isBlank() && recentSearches.isNotEmpty()) {
                 item {
                     Column(
                         modifier = Modifier
@@ -550,28 +590,114 @@ fun ExploreScreen(
                             )
                             .padding(18.dp)
                     ) {
-                        Text(
-                            text = "Descubre personas",
-                            color = ExploreWhite,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "Personas que podrías conocer",
+                                    color = ExploreWhite,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
 
-                        Text(
-                            text = "Escribe un nombre o @usuario para encontrar cuentas de LIRA.",
-                            color = ExploreMuted,
-                            fontSize = 12.sp
-                        )
+                                Text(
+                                    text = "Cuentas públicas para descubrir en LIRA",
+                                    color = ExploreMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                            TextButton(
+                                onClick = {
+                                    loadRecommendedAccounts()
+                                },
+                                enabled = !isLoadingRecommendations
+                            ) {
+                                Text(
+                                    text = "Actualizar",
+                                    color = ExploreWhite,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
 
-                        Text(
-                            text = "Las recomendaciones personalizadas estarán disponibles cuando se integre el servicio correspondiente en el backend.",
-                            color = ExploreMuted,
-                            fontSize = 11.sp
-                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (
+                            isLoadingRecommendations &&
+                            recommendations.isEmpty()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 18.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(19.dp),
+                                    color = ExploreWhite,
+                                    strokeWidth = 2.dp
+                                )
+
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                Text(
+                                    text = "Buscando personas para descubrir...",
+                                    color = ExploreMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        if (recommendationsError.isNotBlank()) {
+                            Text(
+                                text = recommendationsError,
+                                color = ExploreError,
+                                fontSize = 13.sp
+                            )
+
+                            TextButton(
+                                onClick = {
+                                    loadRecommendedAccounts()
+                                },
+                                enabled = !isLoadingRecommendations
+                            ) {
+                                Text(
+                                    text = "Intentar nuevamente",
+                                    color = ExploreWhite
+                                )
+                            }
+                        }
+
+                        if (
+                            recommendationsLoaded &&
+                            !isLoadingRecommendations &&
+                            recommendationsError.isBlank() &&
+                            recommendations.isEmpty()
+                        ) {
+                            EmptyExploreState(
+                                message = "Todavía no hay suficientes cuentas públicas para recomendar."
+                            )
+                        }
+
+                        recommendations.forEach { account ->
+                            AccountResultCard(
+                                account = account,
+                                onClick = {
+                                    onOpenProfile(account.liraId)
+                                }
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
                 }
             }
@@ -647,8 +773,7 @@ fun ExploreScreen(
                     }
                 }
             }
-
-            if (
+                        if (
                 !isLoadingGroups &&
                 groupsError.isBlank() &&
                 publicGroups.isEmpty()
@@ -697,6 +822,7 @@ fun ExploreScreen(
         }
     }
 }
+
 @Composable
 private fun ExploreSectionTitle(
     title: String,
