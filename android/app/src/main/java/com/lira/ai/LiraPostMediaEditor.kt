@@ -45,9 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,10 +65,12 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
-import java.util.concurrent.Executors
 
 private val PostEditorBackground = Color(0xFF0D0F12)
 private val PostEditorSurface = Color(0xFF191C21)
@@ -86,9 +88,6 @@ private const val POST_EDITOR_MAX_VIDEO_BYTES =
     50L * 1024L * 1024L
 
 private const val POST_EDITOR_MAX_CAPTION_LENGTH = 2200
-
-private val postEditorExecutor =
-    Executors.newSingleThreadExecutor()
 
 private val postEditorImageTypes = setOf(
     "image/jpeg",
@@ -283,12 +282,10 @@ private fun postEditorFormatSize(bytes: Long): String {
         )
     }
 
-    val megabytes = kilobytes / 1024.0
-
     return String.format(
         Locale.getDefault(),
         "%.1f MB",
-        megabytes
+        kilobytes / 1024.0
     )
 }
 
@@ -298,6 +295,7 @@ fun LiraPostMediaEditor(
     onPostPublished: (LiraPost) -> Unit
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     var selectedUri by remember {
         mutableStateOf<Uri?>(null)
@@ -331,14 +329,6 @@ fun LiraPostMediaEditor(
         mutableStateOf(false)
     }
 
-    var selectionVersion by remember {
-        mutableIntStateOf(0)
-    }
-
-    var previewPlayer by remember {
-        mutableStateOf<ExoPlayer?>(null)
-    }
-
     val hasUnsavedContent =
         selectedUri != null || caption.isNotBlank()
 
@@ -369,7 +359,6 @@ fun LiraPostMediaEditor(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            selectionVersion += 1
             selectedUri = uri
             mediaInfo = null
             mediaError = ""
@@ -388,71 +377,102 @@ fun LiraPostMediaEditor(
         }
     }
 
-    LaunchedEffect(selectionVersion, selectedUri) {
-        val uri = selectedUri ?: run {
-            isInspecting = false
+    val previewPlayer = remember(selectedUri, mediaInfo?.contentType) {
+        val uri = selectedUri
+        val type = mediaInfo?.contentType
+
+        if (uri != null && type in postEditorVideoTypes) {
+            ExoPlayer.Builder(context)
+                .build()
+                .apply {
+                    setMediaItem(MediaItem.fromUri(uri))
+                    repeatMode = Player.REPEAT_MODE_ONE
+                    playWhenReady = false
+                    prepare()
+                }
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(previewPlayer) {
+        onDispose {
+            previewPlayer?.release()
+        }
+    }
+
+    LaunchedEffect(selectedUri) {
+        val uri = selectedUri
+
+        if (uri == null) {
             mediaInfo = null
+            isInspecting = false
             return@LaunchedEffect
         }
 
         isInspecting = true
         mediaError = ""
+        publishError = ""
 
         try {
-            val metadata = postEditorReadMetadata(
-                context = context,
-                uri = uri
-            )
-
-            val displayName = metadata.first
-            val declaredSize = metadata.second
-
-            val contentType = postEditorResolveContentType(
-                rawType = context.contentResolver.getType(uri),
-                displayName = displayName
-            )
-
-            val isImage = contentType in postEditorImageTypes
-            val isVideo = contentType in postEditorVideoTypes
-
-            if (!isImage && !isVideo) {
-                throw IOException(
-                    "Formato no permitido. Usa JPG, PNG, WEBP, MP4, MOV o WEBM."
+            val inspected = withContext(Dispatchers.IO) {
+                val metadata = postEditorReadMetadata(
+                    context,
+                    uri
                 )
-            }
 
-            val maximumBytes = if (isVideo) {
-                POST_EDITOR_MAX_VIDEO_BYTES
-            } else {
-                POST_EDITOR_MAX_IMAGE_BYTES
-            }
+                val displayName = metadata.first
+                val declaredSize = metadata.second
 
-            if (declaredSize > maximumBytes) {
-                throw IOException(
-                    if (isVideo) {
-                        "El video no puede superar los 50 MB."
-                    } else {
-                        "La imagen no puede superar los 15 MB."
-                    }
+                val contentType = postEditorResolveContentType(
+                    context.contentResolver.getType(uri),
+                    displayName
                 )
-            }
 
-            val previewBitmap = if (isImage) {
-                postEditorCreateImagePreview(
-                    context = context,
-                    uri = uri
-                )
-            } else {
-                null
-            }
+                val isImage = contentType in postEditorImageTypes
+                val isVideo = contentType in postEditorVideoTypes
 
-            if (selectedUri == uri) {
-                mediaInfo = PostEditorMediaInfo(
+                if (!isImage && !isVideo) {
+                    throw IOException(
+                        "Formato no permitido. Usa JPG, PNG, WEBP, MP4, MOV o WEBM."
+                    )
+                }
+
+                val maximumBytes = if (isVideo) {
+                    POST_EDITOR_MAX_VIDEO_BYTES
+                } else {
+                    POST_EDITOR_MAX_IMAGE_BYTES
+                }
+
+                if (declaredSize > maximumBytes) {
+                    throw IOException(
+                        if (isVideo) {
+                            "El video no puede superar los 50 MB."
+                        } else {
+                            "La imagen no puede superar los 15 MB."
+                        }
+                    )
+                }
+
+                val preview = if (isImage) {
+                    postEditorCreateImagePreview(
+                        context,
+                        uri
+                    )
+                } else {
+                    null
+                }
+
+                PostEditorMediaInfo(
                     displayName = displayName,
                     contentType = contentType,
                     sizeBytes = declaredSize,
-                    previewBitmap = previewBitmap
+                    previewBitmap = preview
                 )
+            }
+
+            if (selectedUri == uri) {
+                mediaInfo = inspected
             }
         } catch (error: Exception) {
             if (selectedUri == uri) {
@@ -466,502 +486,397 @@ fun LiraPostMediaEditor(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            previewPlayer?.release()
-            previewPlayer = null
+    val publishPost: () -> Unit = {
+        val uri = selectedUri
+        val info = mediaInfo
+
+        if (
+            uri != null &&
+            info != null &&
+            canPublish
+        ) {
+            isPublishing = true
+            publishError = ""
+
+            coroutineScope.launch {
+                try {
+                    val maximumBytes = if (
+                        info.contentType in postEditorVideoTypes
+                    ) {
+                        POST_EDITOR_MAX_VIDEO_BYTES
+                    } else {
+                        POST_EDITOR_MAX_IMAGE_BYTES
+                    }
+
+                    val fileBytes = withContext(Dispatchers.IO) {
+                        postEditorReadBytes(
+                            context = context,
+                            uri = uri,
+                            maximumBytes = maximumBytes
+                        )
+                    }
+
+                    LiraPostsApi.createPost(
+                        fileBytes = fileBytes,
+                        contentType = info.contentType,
+                        caption = caption
+                    ) { result ->
+                        isPublishing = false
+
+                        result.fold(
+                            onSuccess = { post ->
+                                onPostPublished(post)
+                            },
+                            onFailure = { error ->
+                                publishError =
+                                    error.localizedMessage
+                                        ?: "No se pudo publicar el contenido."
+                            }
+                        )
+                    }
+                } catch (error: Exception) {
+                    isPublishing = false
+                    publishError = error.localizedMessage
+                        ?: "No se pudo preparar el archivo."
+                }
+            }
         }
     }
         Surface(
         modifier = Modifier.fillMaxSize(),
-        color = PostEditorBackground
+        color = Color(0xFF101010)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .padding(top = 18.dp, bottom = 24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            enabled = !isPublishing,
-                            onClick = requestBack
-                        ),
-                    color = PostEditorSurface
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "‹",
-                            color = PostEditorWhite,
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.Light
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 14.dp)
+                TextButton(
+                    onClick = requestBack,
+                    contentPadding = PaddingValues(
+                        horizontal = 8.dp,
+                        vertical = 8.dp
+                    )
                 ) {
                     Text(
-                        text = "Nueva publicación",
-                        color = PostEditorWhite,
-                        fontSize = 18.sp,
+                        text = "Cancelar",
+                        color = Color(0xFFBDBDBD),
+                        fontSize = 15.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Text(
+                    text = "Nueva publicación",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TextButton(
+                    onClick = publishPost,
+                    enabled = canPublish,
+                    contentPadding = PaddingValues(
+                        horizontal = 8.dp,
+                        vertical = 8.dp
+                    )
+                ) {
+                    Text(
+                        text = if (isPublishing) "Publicando..." else "Publicar",
+                        color = if (canPublish) {
+                            Color(0xFF8EAFFF)
+                        } else {
+                            Color(0xFF666666)
+                        },
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Text(
-                        text = "Comparte algo con la comunidad",
-                        color = PostEditorGray,
-                        fontSize = 11.sp
-                    )
                 }
-
-                Text(
-                    text = "LIRA",
-                    color = PostEditorGray,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
             }
 
-            Column(
+            Text(
+                text = "Comparte algo con tu comunidad",
+                color = Color(0xFFAAAAAA),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
+                    .fillMaxWidth()
+                    .height(330.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFF1B1B1B))
+                    .border(
+                        width = 1.dp,
+                        color = Color(0xFF303030),
+                        shape = RoundedCornerShape(22.dp)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Spacer(modifier = Modifier.height(12.dp))
+                when {
+                    isInspecting -> {
+                        CircularProgressIndicator(
+                            color = Color(0xFF8EAFFF),
+                            strokeWidth = 3.dp
+                        )
+                    }
 
-                Text(
-                    text = "CONTENIDO",
-                    color = PostEditorGray,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (selectedUri == null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.88f)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(PostEditorSurface)
-                            .border(
-                                width = 1.dp,
-                                color = PostEditorSurfaceLight,
-                                shape = RoundedCornerShape(24.dp)
-                            )
-                            .clickable(
-                                enabled = !isPublishing,
-                                onClick = launchMediaPicker
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    selectedUri == null -> {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Surface(
-                                modifier = Modifier.size(76.dp),
-                                shape = CircleShape,
-                                color = PostEditorSurfaceLight
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "+",
-                                        color = PostEditorWhite,
-                                        fontSize = 42.sp,
-                                        fontWeight = FontWeight.Light
-                                    )
-                                }
-                            }
-
-                            Spacer(
-                                modifier = Modifier.height(18.dp)
+                            Text(
+                                text = "＋",
+                                color = Color(0xFF8EAFFF),
+                                fontSize = 54.sp,
+                                fontWeight = FontWeight.Light
                             )
+
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
-                                text = "Seleccionar contenido",
-                                color = PostEditorWhite,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-
-                            Spacer(
-                                modifier = Modifier.height(7.dp)
-                            )
-
-                            Text(
-                                text = "Fotos o videos desde tu galería",
-                                color = PostEditorGray,
-                                fontSize = 12.sp
-                            )
-
-                            Spacer(
-                                modifier = Modifier.height(14.dp)
-                            )
-
-                            Text(
-                                text = "JPG · PNG · WEBP · MP4 · MOV · WEBM",
-                                color = PostEditorMuted,
-                                fontSize = 10.sp
-                            )
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.88f)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(PostEditorSurface)
-                    ) {
-                        val currentInfo = mediaInfo
-
-                        when {
-                            isInspecting -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.align(
-                                        Alignment.Center
-                                    ),
-                                    color = PostEditorBlue
-                                )
-                            }
-
-                            currentInfo?.previewBitmap != null -> {
-                                Image(
-                                    bitmap = currentInfo.previewBitmap
-                                        .asImageBitmap(),
-                                    contentDescription = "Vista previa",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit
-                                )
-                            }
-
-                            currentInfo?.contentType
-                                ?.startsWith("video/") == true -> {
-                                AndroidView(
-                                    modifier = Modifier.fillMaxSize(),
-                                    factory = { viewContext ->
-                                        PlayerView(viewContext).apply {
-                                            player = previewPlayer
-                                            useController = true
-                                            resizeMode =
-                                                AspectRatioFrameLayout
-                                                    .RESIZE_MODE_FIT
-                                            setShowBuffering(
-                                                PlayerView
-                                                    .SHOW_BUFFERING_WHEN_PLAYING
-                                            )
-                                        }
-                                    },
-                                    update = { playerView ->
-                                        playerView.player = previewPlayer
-                                    }
-                                )
-                            }
-
-                            else -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.align(
-                                        Alignment.Center
-                                    ),
-                                    color = PostEditorBlue
-                                )
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    enabled = !isPublishing,
-                                    onClick = launchMediaPicker
-                                ),
-                            color = Color(0xCC101216)
-                        ) {
-                            Text(
-                                text = "Cambiar",
-                                modifier = Modifier.padding(
-                                    horizontal = 14.dp,
-                                    vertical = 9.dp
-                                ),
+                                text = "Selecciona una foto o video",
                                 color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+
+                            Text(
+                                text = "Elige contenido de tu galería",
+                                color = Color(0xFF999999),
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 6.dp)
                             )
                         }
-
-                        if (
-                            currentInfo?.contentType
-                                ?.startsWith("video/") == true
-                        ) {
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(12.dp),
-                                color = Color(0xCC101216),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = "VIDEO",
-                                    modifier = Modifier.padding(
-                                        horizontal = 10.dp,
-                                        vertical = 6.dp
-                                    ),
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    mediaInfo?.let { info ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = info.displayName,
-                                    color = PostEditorWhite,
-                                    fontSize = 12.sp,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = postEditorFormatSize(
-                                        info.sizeBytes
-                                    ),
-                                    color = PostEditorMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-
-                            TextButton(
-                                enabled = !isPublishing,
-                                onClick = {
-                                    selectedUri = null
-                                    mediaInfo = null
-                                    mediaError = ""
+                    mediaInfo?.contentType?.startsWith("video/") == true -> {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { viewContext ->
+                                PlayerView(viewContext).apply {
+                                    player = previewPlayer
+                                    useController = true
                                 }
-                            ) {
-                                Text(
-                                    text = "Quitar",
-                                    color = PostEditorError
-                                )
+                            },
+                            update = { playerView ->
+                                playerView.player = previewPlayer
                             }
-                        }
-                    }
-                }
-
-                if (isInspecting) {
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = PostEditorBlue,
-                            strokeWidth = 2.dp
                         )
+                    }
 
-                        Spacer(modifier = Modifier.width(10.dp))
+                    mediaInfo?.previewBitmap != null -> {
+                        Image(
+                            bitmap = mediaInfo!!.previewBitmap!!.asImageBitmap(),
+                            contentDescription = "Vista previa de la publicación",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
 
+                    else -> {
                         Text(
-                            text = "Revisando el archivo...",
-                            color = PostEditorGray,
-                            fontSize = 12.sp
+                            text = "No se pudo generar la vista previa",
+                            color = Color(0xFFAAAAAA),
+                            fontSize = 14.sp
                         )
                     }
                 }
+            }
 
-                if (mediaError.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Color(0xFF321D22),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            text = mediaError,
-                            modifier = Modifier.padding(13.dp),
-                            color = PostEditorError,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(26.dp))
-
-                Text(
-                    text = "DESCRIPCIÓN",
-                    color = PostEditorGray,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = caption,
-                    onValueChange = {
-                        if (
-                            it.length <= POST_EDITOR_MAX_CAPTION_LENGTH
-                        ) {
-                            caption = it
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isPublishing,
-                    placeholder = {
-                        Text(
-                            text = "Escribe algo sobre esta publicación...",
-                            color = PostEditorMuted,
-                            fontSize = 13.sp
-                        )
-                    },
-                    minLines = 4,
-                    maxLines = 7,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = PostEditorWhite,
-                        unfocusedTextColor = PostEditorWhite,
-                        disabledTextColor = PostEditorGray,
-                        focusedBorderColor = PostEditorBlue,
-                        unfocusedBorderColor = PostEditorSurfaceLight,
-                        focusedContainerColor = PostEditorSurface,
-                        unfocusedContainerColor = PostEditorSurface,
-                        cursorColor = PostEditorBlue
-                    )
-                )
+            if (mediaInfo != null) {
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 7.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(
-                        text = "${caption.length}/$POST_EDITOR_MAX_CAPTION_LENGTH",
-                        color = if (
-                            caption.length >= POST_EDITOR_MAX_CAPTION_LENGTH
-                        ) {
-                            PostEditorError
-                        } else {
-                            PostEditorMuted
-                        },
-                        fontSize = 10.sp
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(22.dp))
-
-                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = PostEditorSurface,
-                    shape = RoundedCornerShape(14.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp)
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Antes de publicar",
-                            color = PostEditorWhite,
+                            text = mediaInfo!!.displayName,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                            text = "${mediaInfo!!.contentType} · ${postEditorFormatSize(mediaInfo!!.sizeBytes)}",
+                            color = Color(0xFF999999),
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            modifier = Modifier.padding(top = 4.dp)
                         )
+                    }
 
-                        Spacer(
-                            modifier = Modifier.height(7.dp)
-                        )
-
+                    TextButton(onClick = launchMediaPicker) {
                         Text(
-                            text = "Comprueba que el contenido y la descripción sean correctos. Tu publicación podrá aparecer en el feed de LIRA.",
-                            color = PostEditorGray,
-                            fontSize = 11.sp,
-                            lineHeight = 17.sp
+                            text = "Cambiar",
+                            color = Color(0xFF8EAFFF)
                         )
                     }
-                }
 
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = PostEditorBackground,
-                shadowElevation = 12.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(
-                            horizontal = 20.dp,
-                            vertical = 14.dp
-                        )
-                ) {
-                    Button(
-                        onClick = publishPost,
-                        enabled = canPublish,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PostEditorBlue,
-                            contentColor = Color.White,
-                            disabledContainerColor = PostEditorSurfaceLight,
-                            disabledContentColor = PostEditorMuted
-                        )
-                    ) {
-                        if (isPublishing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(19.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-
-                            Spacer(
-                                modifier = Modifier.width(10.dp)
-                            )
-
-                            Text(
-                                text = "Publicando...",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            Text(
-                                text = "Publicar en LIRA",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    TextButton(
+                        onClick = {
+                            selectedUri = null
+                            mediaInfo = null
+                            mediaError = ""
+                            publishError = ""
                         }
+                    ) {
+                        Text(
+                            text = "Quitar",
+                            color = Color(0xFFFF8585)
+                        )
                     }
                 }
             }
+
+            if (mediaError.isNotBlank()) {
+                Text(
+                    text = mediaError,
+                    color = Color(0xFFFF7777),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(26.dp))
+
+            Text(
+                text = "Descripción",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = caption,
+                onValueChange = {
+                    if (it.length <= POST_EDITOR_MAX_CAPTION_LENGTH) {
+                        caption = it
+                        publishError = ""
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 130.dp),
+                placeholder = {
+                    Text(
+                        text = "Escribe algo sobre esta publicación...",
+                        color = Color(0xFF777777)
+                    )
+                },
+                textStyle = TextStyle(
+                    color = Color.White,
+                    fontSize = 15.sp
+                ),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF667FAF),
+                    unfocusedBorderColor = Color(0xFF383838),
+                    cursorColor = Color(0xFF8EAFFF),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White
+                ),
+                shape = RoundedCornerShape(16.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 7.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    text = "${caption.length}/$POST_EDITOR_MAX_CAPTION_LENGTH",
+                    color = Color(0xFF888888),
+                    fontSize = 12.sp
+                )
+            }
+
+            if (publishError.isNotBlank()) {
+                Text(
+                    text = publishError,
+                    color = Color(0xFFFF7777),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 12.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Button(
+                onClick = launchMediaPicker,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF242A35),
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = if (selectedUri == null) {
+                        "Seleccionar contenido"
+                    } else {
+                        "Elegir otro contenido"
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = publishPost,
+                enabled = canPublish,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF496DAF),
+                    contentColor = Color.White,
+                    disabledContainerColor = Color(0xFF292929),
+                    disabledContentColor = Color(0xFF777777)
+                )
+            ) {
+                if (isPublishing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
+
+                Text(
+                    text = if (isPublishing) {
+                        "Publicando..."
+                    } else {
+                        "Compartir publicación"
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
         }
         }
             if (showDiscardDialog) {
@@ -969,34 +884,29 @@ fun LiraPostMediaEditor(
             onDismissRequest = {
                 showDiscardDialog = false
             },
-            containerColor = PostEditorSurface,
-            titleContentColor = PostEditorWhite,
-            textContentColor = PostEditorGray,
             title = {
                 Text(
                     text = "¿Descartar publicación?",
+                    color = Color.White,
                     fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
                 Text(
-                    text = "Se perderá el contenido que seleccionaste y el texto que escribiste."
+                    text = "Perderás el contenido y el texto que hayas preparado.",
+                    color = Color(0xFFBBBBBB)
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showDiscardDialog = false
-                        selectedUri = null
-                        mediaInfo = null
-                        caption = ""
-                        mediaError = ""
                         onBack()
                     }
                 ) {
                     Text(
                         text = "Descartar",
-                        color = PostEditorError
+                        color = Color(0xFFFF8585)
                     )
                 }
             },
@@ -1008,10 +918,12 @@ fun LiraPostMediaEditor(
                 ) {
                     Text(
                         text = "Continuar editando",
-                        color = PostEditorWhite
+                        color = Color(0xFF8EAFFF)
                     )
                 }
-            }
+            },
+            containerColor = Color(0xFF202020),
+            shape = RoundedCornerShape(20.dp)
         )
     }
 }
