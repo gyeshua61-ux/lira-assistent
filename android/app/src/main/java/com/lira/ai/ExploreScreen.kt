@@ -1,6 +1,8 @@
 package com.lira.ai
 
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,8 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,10 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 private val ExploreBackground = Color(0xFF08090B)
 private val ExploreSurface = Color(0xFF15171B)
@@ -50,11 +54,67 @@ private val ExploreMuted = Color(0xFFAEB3BC)
 private val ExploreBorder = Color(0xFF30343B)
 private val ExploreError = Color(0xFFFF7777)
 
+private const val EXPLORE_PREFERENCES = "lira_explore_preferences"
+private const val EXPLORE_RECENT_SEARCHES = "recent_account_searches"
+private const val EXPLORE_MAX_RECENT_SEARCHES = 8
+
+private fun loadRecentSearches(context: Context): List<String> {
+    return try {
+        context.getSharedPreferences(
+            EXPLORE_PREFERENCES,
+            Context.MODE_PRIVATE
+        )
+            .getString(EXPLORE_RECENT_SEARCHES, "")
+            .orEmpty()
+            .split("\n")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(EXPLORE_MAX_RECENT_SEARCHES)
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveRecentSearch(
+    context: Context,
+    query: String
+): List<String> {
+    val cleanQuery = query.trim()
+
+    if (cleanQuery.length < 2) {
+        return loadRecentSearches(context)
+    }
+
+    val updated = (
+        listOf(cleanQuery) +
+            loadRecentSearches(context).filterNot {
+                it.equals(cleanQuery, ignoreCase = true)
+            }
+        )
+        .take(EXPLORE_MAX_RECENT_SEARCHES)
+
+    context.getSharedPreferences(
+        EXPLORE_PREFERENCES,
+        Context.MODE_PRIVATE
+    )
+        .edit()
+        .putString(
+            EXPLORE_RECENT_SEARCHES,
+            updated.joinToString("\n")
+        )
+        .apply()
+
+    return updated
+}
+
 @Composable
 fun ExploreScreen(
     onBack: () -> Unit = {},
     onOpenProfile: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
+
     var searchText by remember {
         mutableStateOf("")
     }
@@ -67,8 +127,18 @@ fun ExploreScreen(
         mutableStateOf("")
     }
 
-    var foundAccount by remember {
-        mutableStateOf<LiraAccountSearchResult?>(null)
+    var searchPerformed by remember {
+        mutableStateOf(false)
+    }
+
+    var searchResults by remember {
+        mutableStateOf<List<LiraAccountSearchResult>>(emptyList())
+    }
+
+    val recentSearches = remember {
+        mutableStateListOf<String>().apply {
+            addAll(loadRecentSearches(context))
+        }
     }
 
     var isLoadingGroups by remember {
@@ -96,6 +166,8 @@ fun ExploreScreen(
     }
 
     fun loadPublicGroups() {
+        if (isLoadingGroups) return
+
         isLoadingGroups = true
         groupsError = ""
 
@@ -114,29 +186,44 @@ fun ExploreScreen(
         }
     }
 
-    fun searchAccount() {
-        val cleanId = searchText.trim()
+    fun searchAccounts(query: String) {
+        val cleanQuery = query.trim()
 
-        if (cleanId.isBlank()) {
-            searchError = "Escribe el identificador de una cuenta."
-            foundAccount = null
+        if (cleanQuery.length < 2) {
+            searchResults = emptyList()
+            searchError = ""
+            searchPerformed = false
+            isSearching = false
             return
         }
 
         isSearching = true
         searchError = ""
-        foundAccount = null
+        searchPerformed = true
 
-        LiraAccountsApi.searchAccount(cleanId) { result ->
+        LiraAccountsApi.searchAccounts(cleanQuery) { result ->
+            if (searchText.trim() != cleanQuery) {
+                return@searchAccounts
+            }
+
             isSearching = false
 
             result.fold(
-                onSuccess = { account ->
-                    foundAccount = account
+                onSuccess = { accounts ->
+                    searchResults = accounts
+
+                    val updated = saveRecentSearch(
+                        context,
+                        cleanQuery
+                    )
+
+                    recentSearches.clear()
+                    recentSearches.addAll(updated)
                 },
                 onFailure = { error ->
+                    searchResults = emptyList()
                     searchError = error.localizedMessage
-                        ?: "No se encontró la cuenta."
+                        ?: "No se pudieron buscar cuentas."
                 }
             )
         }
@@ -170,6 +257,23 @@ fun ExploreScreen(
         }
     }
 
+    LaunchedEffect(searchText) {
+        val cleanQuery = searchText.trim()
+
+        searchError = ""
+        searchResults = emptyList()
+        searchPerformed = false
+
+        if (cleanQuery.length < 2) {
+            isSearching = false
+            return@LaunchedEffect
+        }
+
+        delay(350)
+
+        searchAccounts(cleanQuery)
+    }
+
     LaunchedEffect(Unit) {
         loadPublicGroups()
     }
@@ -197,7 +301,8 @@ fun ExploreScreen(
                     fontSize = 32.sp
                 )
             }
-                        Spacer(modifier = Modifier.width(8.dp))
+
+            Spacer(modifier = Modifier.width(8.dp))
 
             Column {
                 Text(
@@ -208,7 +313,7 @@ fun ExploreScreen(
                 )
 
                 Text(
-                    text = "Descubre lo que sucede en LIRA",
+                    text = "Descubre personas y comunidades",
                     color = ExploreMuted,
                     fontSize = 12.sp
                 )
@@ -224,7 +329,7 @@ fun ExploreScreen(
             item {
                 ExploreSectionTitle(
                     title = "Personas",
-                    subtitle = "Encuentra cuentas de LIRA"
+                    subtitle = "Busca por nombre o identificador LIRA"
                 )
             }
 
@@ -242,16 +347,14 @@ fun ExploreScreen(
                         value = searchText,
                         onValueChange = {
                             searchText = it
-                            searchError = ""
-                            foundAccount = null
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = {
-                            Text("Identificador de usuario")
+                            Text("Nombre o @usuario")
                         },
                         placeholder = {
-                            Text("@usuario")
+                            Text("Buscar personas en LIRA")
                         },
                         shape = RoundedCornerShape(13.dp),
                         keyboardOptions = KeyboardOptions(
@@ -259,8 +362,8 @@ fun ExploreScreen(
                         ),
                         keyboardActions = KeyboardActions(
                             onSearch = {
-                                if (!isSearching) {
-                                    searchAccount()
+                                if (searchText.trim().length >= 2) {
+                                    searchAccounts(searchText)
                                 }
                             }
                         ),
@@ -272,58 +375,202 @@ fun ExploreScreen(
                             focusedLabelColor = ExploreWhite,
                             unfocusedLabelColor = ExploreMuted,
                             cursorColor = ExploreWhite
-                        ),
-                        enabled = !isSearching
+                        )
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
-                        onClick = {
-                            searchAccount()
-                        },
-                        enabled = !isSearching,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ExploreWhite,
-                            contentColor = Color.Black
-                        )
-                    ) {
-                        if (isSearching) {
+                    if (searchText.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                searchText = ""
+                                searchResults = emptyList()
+                                searchError = ""
+                                searchPerformed = false
+                            }
+                        ) {
+                            Text(
+                                text = "Limpiar búsqueda",
+                                color = ExploreMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                                        if (isSearching) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(19.dp),
-                                color = Color.Black,
+                                color = ExploreWhite,
                                 strokeWidth = 2.dp
                             )
-                        } else {
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
                             Text(
-                                text = "Buscar cuenta",
-                                fontWeight = FontWeight.SemiBold
+                                text = "Buscando cuentas...",
+                                color = ExploreMuted,
+                                fontSize = 12.sp
                             )
                         }
                     }
 
                     if (searchError.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-
                         Text(
                             text = searchError,
                             color = ExploreError,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 10.dp)
                         )
                     }
 
-                    foundAccount?.let { account ->
-                        Spacer(modifier = Modifier.height(14.dp))
+                    if (
+                        searchPerformed &&
+                        !isSearching &&
+                        searchError.isBlank() &&
+                        searchResults.isEmpty()
+                    ) {
+                        EmptyExploreState(
+                            message = "No encontramos cuentas con esa búsqueda."
+                        )
+                    }
 
-                        AccountResultCard(
-                            account = account,
-                            onClick = {
-                                onOpenProfile(account.liraId)
+                    if (searchResults.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Resultados",
+                            color = ExploreWhite,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        searchResults.forEach { account ->
+                            AccountResultCard(
+                                account = account,
+                                onClick = {
+                                    onOpenProfile(account.liraId)
+                                }
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+                }
+            }
+
+            if (searchText.isBlank() && recentSearches.isNotEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                ExploreSurface,
+                                RoundedCornerShape(18.dp)
+                            )
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Búsquedas recientes",
+                                color = ExploreWhite,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            TextButton(
+                                onClick = {
+                                    recentSearches.clear()
+
+                                    context.getSharedPreferences(
+                                        EXPLORE_PREFERENCES,
+                                        Context.MODE_PRIVATE
+                                    )
+                                        .edit()
+                                        .remove(EXPLORE_RECENT_SEARCHES)
+                                        .apply()
+                                }
+                            ) {
+                                Text(
+                                    text = "Borrar",
+                                    color = ExploreMuted,
+                                    fontSize = 12.sp
+                                )
                             }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        recentSearches.forEach { query ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        searchText = query
+                                    }
+                                    .padding(vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "↻",
+                                    color = ExploreMuted,
+                                    fontSize = 18.sp
+                                )
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Text(
+                                    text = query,
+                                    color = ExploreWhite,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (searchText.isBlank()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                ExploreSurface,
+                                RoundedCornerShape(18.dp)
+                            )
+                            .padding(18.dp)
+                    ) {
+                        Text(
+                            text = "Descubre personas",
+                            color = ExploreWhite,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Escribe un nombre o @usuario para encontrar cuentas de LIRA.",
+                            color = ExploreMuted,
+                            fontSize = 12.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = "Las recomendaciones personalizadas estarán disponibles cuando se integre el servicio correspondiente en el backend.",
+                            color = ExploreMuted,
+                            fontSize = 11.sp
                         )
                     }
                 }
@@ -342,9 +589,7 @@ fun ExploreScreen(
 
                     TextButton(
                         onClick = {
-                            if (!isLoadingGroups) {
-                                loadPublicGroups()
-                            }
+                            loadPublicGroups()
                         },
                         enabled = !isLoadingGroups
                     ) {
@@ -397,7 +642,7 @@ fun ExploreScreen(
                             Text(
                                 text = "Intentar nuevamente",
                                 color = ExploreWhite
-                                                            )
+                            )
                         }
                     }
                 }
@@ -532,7 +777,7 @@ private fun AccountResultCard(
         }
 
         Text(
-            text = "Cuenta",
+            text = "Ver perfil",
             color = ExploreMuted,
             fontSize = 11.sp
         )
@@ -597,7 +842,8 @@ private fun PublicGroupCard(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
-                        Text(
+
+            Text(
                 text = "${group.memberCount} miembros · Pública",
                 color = ExploreMuted,
                 fontSize = 11.sp
