@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.os.Handler
@@ -335,15 +334,20 @@ object LiraNotificationsApi {
                             "El servidor no devolvió el resultado."
                         )
 
+                    val returnedNotificationId = result.optString(
+                        "notificationId",
+                        ""
+                    ).takeIf { it.isNotBlank() }
+
+                    val returnedGroupKey = result.optString(
+                        "groupKey",
+                        ""
+                    ).takeIf { it.isNotBlank() }
+
                     val response = LiraNotificationMutation(
-                        notificationId = result.optString(
-                            "notificationId",
-                            notificationId ?: ""
-                        ).ifBlank { notificationId },
-                        groupKey = result.optString(
-                            "groupKey",
-                            groupKey ?: ""
-                        ).ifBlank { groupKey },
+                        notificationId = returnedNotificationId
+                            ?: notificationId,
+                        groupKey = returnedGroupKey ?: groupKey,
                         updatedCount = result.optInt(
                             "updatedCount",
                             0
@@ -510,7 +514,7 @@ object LiraNotificationsApi {
             nextCursor = paginationJson.optString(
                 "nextCursor",
                 ""
-            ).ifBlank { null }
+            ).takeIf { it.isNotBlank() }
         )
 
         return LiraNotificationsPage(
@@ -557,20 +561,20 @@ object LiraNotificationsApi {
             groupKey = json.optString(
                 "groupKey",
                 ""
-            ).ifBlank { null },
+            ).takeIf { it.isNotBlank() },
             isRead = json.optBoolean("isRead", false),
             createdAt = json.optString(
                 "createdAt",
                 ""
-            ).ifBlank { null },
+            ).takeIf { it.isNotBlank() },
             updatedAt = json.optString(
                 "updatedAt",
                 ""
-            ).ifBlank { null },
+            ).takeIf { it.isNotBlank() },
             readAt = json.optString(
                 "readAt",
                 ""
-            ).ifBlank { null },
+            ).takeIf { it.isNotBlank() },
             actors = actors,
             notificationIds = notificationIds,
             actorCount = json.optInt(
@@ -591,7 +595,7 @@ object LiraNotificationsApi {
             photoUrl = json.optString(
                 "photoUrl",
                 ""
-            ).ifBlank { null }
+            ).takeIf { it.isNotBlank() }
         )
     }
 
@@ -605,3 +609,4 @@ object LiraNotificationsApi {
         )
     }
 }
+
