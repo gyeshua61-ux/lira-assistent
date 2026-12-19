@@ -299,6 +299,10 @@ fun LIRAApp() {
                             "stickers" -> currentScreen = "stickers"
                             "storyCreate" -> currentScreen = "storyCreate"
                             "videoCreate" -> currentScreen = "videoCreate"
+                                                        "videoCreate" -> currentScreen = "videoCreate"
+                            "videos" -> currentScreen = "videos"
+                            "projects" -> currentScreen = "projects"
+                            "notifications" -> currentScreen = "notifications"
                             "profile" -> currentScreen = "profile"
                             "group" -> currentScreen = "group"
                         }
@@ -333,6 +337,33 @@ fun LIRAApp() {
                     }
                 )
 
+                "videos" -> LiraVideoFeedScreen(
+                    onBack = { currentScreen = "home" },
+                    onOpenProfile = { liraId ->
+                        selectedPublicLiraId = liraId
+                        publicProfileReturnScreen = "videos"
+                        currentScreen = "publicProfile"
+                    }
+                )
+
+                "projects" -> ProjectsScreen(
+                    onBack = { currentScreen = "home" },
+                    onOpenProfile = { liraId ->
+                        selectedPublicLiraId = liraId
+                        publicProfileReturnScreen = "projects"
+                        currentScreen = "publicProfile"
+                    }
+                )
+
+                "notifications" -> LiraNotificationsScreen(
+                    onBack = { currentScreen = "home" },
+                    onOpenProfile = { liraId ->
+                        selectedPublicLiraId = liraId
+                        publicProfileReturnScreen = "notifications"
+                        currentScreen = "publicProfile"
+                    }
+                )
+
                 "publicProfile" -> LiraPublicProfileScreen(
                     liraId = selectedPublicLiraId,
                     onBack = {
@@ -348,7 +379,7 @@ fun LIRAApp() {
                 )
 
                 "create" -> LiraPostMediaEditor(
-                                      onBack = { currentScreen = "home" },
+                    onBack = { currentScreen = "home" },
                     onPostPublished = { _ ->
                         currentScreen = "home"
                     }
@@ -394,11 +425,7 @@ fun LIRAApp() {
                     }
                 )
 
-                "projects" -> PlaceholderScreen(
-                    title = "Proyectos",
-                    onBack = { currentScreen = "group" }
-                )
-                                else -> {
+                else -> {
                     currentScreen = if (currentUser != null) {
                         "checkingProfile"
                     } else {
@@ -412,7 +439,7 @@ fun LIRAApp() {
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
-            LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(1800)
         onFinished()
     }
@@ -432,6 +459,7 @@ fun SplashScreen(onFinished: () -> Unit) {
         )
     }
 }
+
 @Composable
 fun WelcomeScreen(
     onLogin: () -> Unit,
@@ -492,7 +520,7 @@ fun WelcomeScreen(
                 .fillMaxWidth()
                 .height(54.dp),
             shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
+            colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = LiraWhite
             )
         ) {
@@ -535,7 +563,7 @@ fun ProfileCheckScreen(
 
                     if (hasProfile) {
                         onProfileFound()
-                                            } else {
+                    } else {
                         onProfileMissing()
                     }
                 },
@@ -573,31 +601,6 @@ fun ProfileCheckScreen(
         }
     }
 }
-
-@Composable
-fun ProfileCheckErrorScreen(
-    onRetry: () -> Unit,
-    onLogout: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LiraBackground)
-            .padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "No pudimos verificar tu perfil",
-            color = LiraWhite,
-            fontSize = 23.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "Comprueba tu conexión e inténtalo nuevamente. Tu sesión sigue protegida.",
             color = LiraMuted,
             fontSize = 14.sp
         )
@@ -697,7 +700,7 @@ fun CompleteProfileScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         OutlinedTextField(
-                      value = liraId,
+            value = liraId,
             onValueChange = {
                 liraId = it.replace(" ", "").lowercase()
                 errorMessage = ""
@@ -796,7 +799,7 @@ fun CompleteProfileScreen(
         ) {
             Text("Cerrar sesión")
         }
-                Spacer(modifier = Modifier.height(50.dp))
+        Spacer(modifier = Modifier.height(50.dp))
     }
 }
 
@@ -811,7 +814,7 @@ fun AuthScreen(
     var liraId by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-            var isLoading by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
     var accountCreated by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var showPasswordRecovery by remember { mutableStateOf(false) }
@@ -830,7 +833,7 @@ fun AuthScreen(
 
     fun saveLiraProfile() {
         if (auth.currentUser == null) {
-                        isLoading = false
+            isLoading = false
             errorMessage = "No se encontró la sesión de Firebase."
             return
         }
@@ -891,14 +894,13 @@ fun AuthScreen(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Nombre visible") },
                 singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = authFieldColors(),
                 enabled = !isLoading && !accountCreated
             )
 
             Spacer(modifier = Modifier.height(14.dp))
-
-            OutlinedTextField(
+                        OutlinedTextField(
                 value = liraId,
                 onValueChange = {
                     liraId = it.replace(" ", "").lowercase()
@@ -1021,7 +1023,7 @@ fun AuthScreen(
                     }
 
                     isRegister && password.length < 6 -> {
-                                                errorMessage =
+                        errorMessage =
                             "La contraseña debe tener al menos 6 caracteres."
                     }
 
@@ -1196,9 +1198,9 @@ fun PasswordRecoveryScreen(
             Button(
                 onClick = {
                     val cleanEmail = email.trim()
-                                        when {
+                    when {
                         cleanEmail.isBlank() -> {
-                            errorMessage =
+                                                        errorMessage =
                                 "Escribe el correo electrónico de tu cuenta."
                         }
 
@@ -1209,8 +1211,8 @@ fun PasswordRecoveryScreen(
                         }
 
                         else -> {
-                                                        isLoading = true
-                                                        errorMessage = ""
+                            isLoading = true
+                            errorMessage = ""
                             message = ""
 
                             auth.sendPasswordResetEmail(cleanEmail)
@@ -1229,7 +1231,7 @@ fun PasswordRecoveryScreen(
                         }
                     }
                 },
-                                enabled = !isLoading,
+                enabled = !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -1291,7 +1293,7 @@ fun ProfileScreen(
             color = LiraMuted,
             fontSize = 14.sp
         )
-                Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = email,
@@ -1382,4 +1384,449 @@ fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = LiraWhite,
     focusedPlaceholderColor = LiraMuted,
     unfocusedPlaceholderColor = LiraMuted
+    
 )
+@Composable
+fun LiraNotificationsScreen(
+    onBack: () -> Unit,
+    onOpenProfile: (String) -> Unit
+) {
+    var notifications by remember {
+        mutableStateOf<List<LiraNotificationItem>>(emptyList())
+    }
+
+    var filterType by remember {
+        mutableStateOf("all")
+    }
+
+    var unreadOnly by remember {
+        mutableStateOf(false)
+    }
+
+    var unreadCount by remember {
+        mutableStateOf(0)
+    }
+
+    var nextCursor by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var hasMore by remember {
+        mutableStateOf(false)
+    }
+
+    var isLoading by remember {
+        mutableStateOf(true)
+    }
+
+    var isLoadingMore by remember {
+        mutableStateOf(false)
+    }
+
+    var errorMessage by remember {
+        mutableStateOf("")
+    }
+
+    var refreshKey by remember {
+        mutableStateOf(0)
+    }
+
+    LaunchedEffect(filterType, unreadOnly, refreshKey) {
+        isLoading = true
+        errorMessage = ""
+        notifications = emptyList()
+        nextCursor = null
+        hasMore = false
+
+        LiraNotificationsApi.getNotifications(
+            type = filterType,
+            unreadOnly = unreadOnly
+        ) { result ->
+            result.fold(
+                onSuccess = { page ->
+                    notifications = page.notifications
+                    nextCursor = page.pagination.nextCursor
+                    hasMore = page.pagination.hasMore
+                    isLoading = false
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudieron cargar las notificaciones."
+                    isLoading = false
+                }
+            )
+        }
+
+        LiraNotificationsApi.getUnreadCount { result ->
+            result.onSuccess { count ->
+                unreadCount = count.unreadCount
+            }
+        }
+    }
+
+    fun refreshUnreadCount() {
+        LiraNotificationsApi.getUnreadCount { result ->
+            result.onSuccess { count ->
+                unreadCount = count.unreadCount
+            }
+        }
+    }
+
+    fun markNotificationAsRead(
+        notification: LiraNotificationItem
+    ) {
+        if (notification.isRead) return
+
+        val callback: (Result<LiraNotificationMutation>) -> Unit =
+            { result ->
+                result.onSuccess {
+                    notifications = notifications.map { current ->
+                        val sameNotification =
+                            current.id == notification.id
+
+                        val sameGroup =
+                            !notification.groupKey.isNullOrBlank() &&
+                                current.groupKey == notification.groupKey
+
+                        if (sameNotification || sameGroup) {
+                            current.copy(
+                                isRead = true,
+                                unreadCount = 0
+                            )
+                        } else {
+                            current
+                        }
+                    }
+
+                    refreshUnreadCount()
+                }
+            }
+
+        if (
+            notification.type == "like" &&
+            !notification.groupKey.isNullOrBlank()
+        ) {
+            LiraNotificationsApi.markLikeGroupAsRead(
+                notification.groupKey,
+                callback
+            )
+        } else {
+            LiraNotificationsApi.markAsRead(
+                notification.id,
+                callback
+            )
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiraBackground)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+    ) {
+        TextButton(onClick = onBack) {
+            Text(
+                text = "‹ Volver",
+                color = LiraWhite,
+                fontSize = 15.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Notificaciones",
+            color = LiraWhite,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(5.dp))
+
+        Text(
+            text = "$unreadCount sin leer",
+            color = LiraMuted,
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        TextButton(
+            enabled = unreadCount > 0,
+            onClick = {
+                LiraNotificationsApi.markAllAsRead { result ->
+                    result.onSuccess {
+                        notifications = notifications.map { notification ->
+                            notification.copy(
+                                isRead = true,
+                                unreadCount = 0
+                            )
+                        }
+                        unreadCount = 0
+                    }.onFailure { error ->
+                        errorMessage = error.localizedMessage
+                            ?: "No se pudieron marcar como leídas."
+                    }
+                }
+            }
+        ) {
+            Text(
+                "Marcar todas como leídas",
+                color = if (unreadCount > 0) {
+                    LiraWhite
+                } else {
+                    LiraMuted
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Filtrar por tipo",
+            color = LiraMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        val filters = listOf(
+            "all" to "Todas",
+            "follow" to "Seguidores",
+            "follow_request" to "Solicitudes",
+            "like" to "Me gusta",
+            "comment" to "Comentarios",
+            "reply" to "Respuestas",
+            "mention" to "Menciones"
+        )
+
+        filters.forEach { (value, label) ->
+            TextButton(
+                onClick = {
+                    if (filterType != value) {
+                        filterType = value
+                    }
+                }
+            ) {
+                Text(
+                    text = if (filterType == value) {
+                        "●  $label"
+                    } else {
+                        "○  $label"
+                    },
+                    color = if (filterType == value) {
+                        LiraWhite
+                    } else {
+                        LiraMuted
+                    }
+                )
+            }
+        }
+
+        TextButton(
+            onClick = {
+                unreadOnly = !unreadOnly
+            }
+        ) {
+            Text(
+                text = if (unreadOnly) {
+                    "✓  Mostrando solo no leídas"
+                } else {
+                    "Mostrar solo no leídas"
+                },
+                color = LiraWhite
+            )
+        }
+
+        TextButton(
+            onClick = {
+                refreshKey++
+            }
+        ) {
+            Text("Actualizar", color = LiraWhite)
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        when {
+            isLoading -> {
+                Text(
+                    "Cargando notificaciones...",
+                    color = LiraMuted,
+                    fontSize = 14.sp
+                )
+            }
+
+            errorMessage.isNotBlank() && notifications.isEmpty() -> {
+                Text(
+                    errorMessage,
+                    color = LiraError,
+                    fontSize = 13.sp
+                )
+            }
+
+            notifications.isEmpty() -> {
+                Text(
+                    "No tienes notificaciones en esta sección.",
+                    color = LiraMuted,
+                    fontSize = 14.sp
+                )
+            }
+
+            else -> {
+                notifications.forEach { notification ->
+                    val primaryActor =
+                        notification.actor
+                            ?: notification.actors.firstOrNull()
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        color = if (notification.isRead) {
+                            Color(0xFF15171B)
+                        } else {
+                            Color(0xFF202329)
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Text(
+                                text = when (notification.type) {
+                                    "follow" -> "Nuevo seguidor"
+                                    "follow_request" -> "Solicitud de seguimiento"
+                                    "like" -> "Me gusta"
+                                    "comment" -> "Nuevo comentario"
+                                    "reply" -> "Nueva respuesta"
+                                    "mention" -> "Mención"
+                                    else -> "Actividad"
+                                },
+                                color = LiraWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Spacer(modifier = Modifier.height(5.dp))
+
+                            if (primaryActor != null) {
+                                Text(
+                                    text = primaryActor.displayName.ifBlank {
+                                        "@${primaryActor.liraId}"
+                                    },
+                                    color = LiraWhite,
+                                    fontSize = 13.sp
+                                )
+                            }
+
+                            if (notification.message.isNotBlank()) {
+                                Text(
+                                    text = notification.message,
+                                    color = LiraMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            notification.createdAt?.let { date ->
+                                Text(
+                                    text = date.replace("T", " ").take(16),
+                                    color = LiraMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+
+                            if (
+                                primaryActor != null &&
+                                primaryActor.liraId.isNotBlank()
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        markNotificationAsRead(notification)
+                                        onOpenProfile(primaryActor.liraId)
+                                    }
+                                ) {
+                                    Text(
+                                        "Ver perfil",
+                                        color = LiraWhite
+                                    )
+                                }
+                            }
+
+                            if (!notification.isRead) {
+                                TextButton(
+                                    onClick = {
+                                        markNotificationAsRead(notification)
+                                    }
+                                ) {
+                                    Text(
+                                        "Marcar como leída",
+                                        color = LiraMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (errorMessage.isNotBlank() && notifications.isNotEmpty()) {
+            Text(
+                text = errorMessage,
+                color = LiraError,
+                fontSize = 12.sp
+            )
+        }
+
+        if (hasMore && !isLoading) {
+            TextButton(
+                enabled = !isLoadingMore,
+                onClick = {
+                    val cursor = nextCursor
+
+                    if (!cursor.isNullOrBlank()) {
+                        isLoadingMore = true
+
+                        LiraNotificationsApi.getNotifications(
+                            type = filterType,
+                            unreadOnly = unreadOnly,
+                            cursor = cursor
+                        ) { result ->
+                            result.fold(
+                                onSuccess = { page ->
+                                    notifications = (
+                                        notifications + page.notifications
+                                    ).distinctBy { it.id }
+
+                                    nextCursor =
+                                        page.pagination.nextCursor
+
+                                    hasMore = page.pagination.hasMore
+                                    isLoadingMore = false
+                                },
+                                onFailure = { error ->
+                                    errorMessage =
+                                        error.localizedMessage
+                                            ?: "No se pudieron cargar más notificaciones."
+                                    isLoadingMore = false
+                                }
+                            )
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    if (isLoadingMore) {
+                        "Cargando..."
+                    } else {
+                        "Cargar más"
+                    },
+                    color = LiraWhite
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(30.dp))
+    }
+}
