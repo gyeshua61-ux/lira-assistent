@@ -55,6 +55,7 @@ fun HomeScreen(
     onNavigate: (String) -> Unit = {}
 ) {
     var selectedFeed by remember { mutableStateOf("Para ti") }
+    var showCreateMenu by remember { mutableStateOf(false) }
 
     val posts = listOf(
         FeedPost(
@@ -131,7 +132,179 @@ fun HomeScreen(
                 }
             }
 
-            HomeBottomBar(onNavigate = onNavigate)
+            HomeBottomBar(
+                onNavigate = onNavigate,
+                onCreateClick = {
+                    showCreateMenu = true
+                }
+            )
+        }
+    }
+
+    if (showCreateMenu) {
+        CreateMenuDialog(
+            onDismiss = {
+                showCreateMenu = false
+            },
+            onSelect = { destination ->
+                showCreateMenu = false
+                onNavigate(destination)
+            }
+        )
+    }
+}
+
+@Composable
+private fun CreateMenuDialog(
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF17191D),
+        titleContentColor = HomeWhite,
+        textContentColor = HomeGray,
+        title = {
+            Text(
+                text = "Crear",
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CreateOptionCard(
+                        title = "Publicación",
+                        description = "Fotos y contenido",
+                        symbol = "▧",
+                        gradient = listOf(
+                            Color(0xFFEC4899),
+                            Color(0xFF8B5CF6)
+                        ),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onSelect("create")
+                        }
+                    )
+
+                    CreateOptionCard(
+                        title = "Historia",
+                        description = "Momentos de 24 h",
+                        symbol = "◉",
+                        gradient = listOf(
+                            Color(0xFFF97316),
+                            Color(0xFFEC4899)
+                        ),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onSelect("storyCreate")
+                        }
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CreateOptionCard(
+                        title = "Video",
+                        description = "Contenido audiovisual",
+                        symbol = "▶",
+                        gradient = listOf(
+                            Color(0xFF0891B2),
+                            Color(0xFF2563EB)
+                        ),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onSelect("videoCreate")
+                        }
+                    )
+
+                    CreateOptionCard(
+                        title = "Sticker",
+                        description = "Crear desde galería",
+                        symbol = "✦",
+                        gradient = listOf(
+                            Color(0xFF7C3AED),
+                            Color(0xFFDB2777)
+                        ),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onSelect("stickers")
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Cerrar",
+                    color = HomeGray
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun CreateOptionCard(
+    title: String,
+    description: String,
+    symbol: String,
+    gradient: List<Color>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .height(132.dp)
+            .clip(RoundedCornerShape(19.dp))
+            .background(
+                Brush.linearGradient(gradient)
+            )
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = symbol,
+                color = Color.White,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Column {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(3.dp))
+
+            Text(
+                text = description,
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 10.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -399,7 +572,7 @@ private fun PostCard(post: FeedPost) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-                        Text(
+            Text(
                 text = post.mediaLabel,
                 color = Color(0xFF999FA9),
                 fontSize = 14.sp
@@ -472,97 +645,7 @@ private fun PostCard(post: FeedPost) {
         )
 
         Text(
-            text = "Ver los ${
-                (post.comments.toIntOrNull() ?: 0) + commentsList.size
-            } comentarios",
-            color = HomeGray,
-            fontSize = 12.sp,
-            modifier = Modifier
-                .padding(horizontal = 17.dp)
-                .clickable {
-                    showComments = true
-                }
-        )
-    }
-
-    if (showComments) {
-        AlertDialog(
-            onDismissRequest = {
-                showComments = false
-            },
-            containerColor = HomeSurface,
-            titleContentColor = HomeWhite,
-            textContentColor = HomeWhite,
-            title = {
-                Text("Comentarios")
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (commentsList.isEmpty()) {
-                        Text(
-                            text = "Todavía no hay comentarios nuevos. Sé el primero en participar.",
-                            color = HomeGray,
-                            fontSize = 13.sp
-                        )
-                    } else {
-                        commentsList.forEach { comment ->
-                            Text(
-                                text = comment,
-                                color = HomeWhite,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
-                    TextField(
-                        value = commentText,
-                        onValueChange = {
-                            commentText = it
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = {
-                            Text("Escribe un comentario...")
-                        },
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = HomeBlack,
-                            unfocusedContainerColor = HomeBlack,
-                            focusedTextColor = HomeWhite,
-                            unfocusedTextColor = HomeWhite,
-                            focusedIndicatorColor = HomeGray,
-                            unfocusedIndicatorColor = HomeGray,
-                            focusedPlaceholderColor = HomeGray,
-                            unfocusedPlaceholderColor = HomeGray
-                        )
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (commentText.isNotBlank()) {
-                            commentsList.add(commentText.trim())
-                            commentText = ""
-                        }
-                    }
-                ) {
-                    Text("Publicar", color = HomeWhite)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showComments = false
-                    }
-                ) {
-                    Text("Cerrar", color = HomeGray)
-                }
-            }
-        )
-    }
-
-    if (showShare) {
+                if (showShare) {
         AlertDialog(
             onDismissRequest = {
                 showShare = false
@@ -630,7 +713,8 @@ private fun PostCard(post: FeedPost) {
 
 @Composable
 private fun HomeBottomBar(
-    onNavigate: (String) -> Unit
+    onNavigate: (String) -> Unit,
+    onCreateClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -659,7 +743,7 @@ private fun HomeBottomBar(
             }
 
             BottomItem("+") {
-                onNavigate("stickers")
+                onCreateClick()
             }
 
             BottomItem("✉") {
@@ -698,3 +782,5 @@ private fun BottomItem(
         )
     }
 }
+            
+ 
