@@ -334,7 +334,7 @@ fun LiraProfileScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(ProfileSurface),
-                                                contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "LIRA",
@@ -398,7 +398,7 @@ fun LiraProfileScreen(
                     }
                 }
             }
-        }
+                    }
                 Spacer(modifier = Modifier.height(60.dp))
 
         if (isLoading || isDetailsLoading) {
@@ -667,7 +667,7 @@ fun LiraProfileScreen(
                                                         ) { statsResult ->
                                                             statsResult.fold(
                                                                 onSuccess = { stats ->
-                                                                                                                                        socialStats = stats
+                                                                    socialStats = stats
                                                                     socialError = ""
                                                                 },
                                                                 onFailure = { error ->
@@ -789,7 +789,16 @@ fun LiraProfileScreen(
         }
     }
 }
-            text = error.ifBlank { "Cargando estadísticas..." },
+
+@Composable
+private fun ProfileStatistics(
+    stats: LiraSocialStats?,
+    error: String,
+    onOpenConnections: (String) -> Unit
+) {
+    if (stats == null) {
+        Text(
+                        text = error.ifBlank { "Cargando estadísticas..." },
             color = if (error.isBlank()) ProfileMuted else ProfileError,
             fontSize = 12.sp
         )
