@@ -398,7 +398,7 @@ fun ProjectsScreen(
                             FontWeight.Normal
                         }
                     )
-                                    }
+                                                        }
             }
         }
 
@@ -798,7 +798,7 @@ private fun ProjectCard(
                     ) {
                         Text(
                             text = ownerName
-                                .firstOrNull()
+                                                            .firstOrNull()
                                 ?.uppercase()
                                 ?: "L",
                             color = ProjectsAccent,
@@ -844,53 +844,6 @@ private fun ProjectCard(
         }
     }
 }
-                                .firstOrNull()
-                                ?.uppercase()
-                                ?: "L",
-                            color = ProjectsAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.size(8.dp))
-
-                    Text(
-                        text = ownerName,
-                        color = ProjectsMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (ownerId.isNotBlank()) {
-                                    Modifier.clickable {
-                                        onOpenProfile(ownerId)
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    )
-
-                    if (ownerId.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                onOpenProfile(ownerId)
-                            }
-                        ) {
-                            Text(
-                                "Ver perfil",
-                                color = ProjectsAccent,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun EmptyProjectsState(
     isDiscover: Boolean,
