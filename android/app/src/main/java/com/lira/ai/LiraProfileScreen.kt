@@ -398,9 +398,8 @@ fun LiraProfileScreen(
                     }
                 }
             }
-                    }
-
-        Spacer(modifier = Modifier.height(60.dp))
+        }
+                Spacer(modifier = Modifier.height(60.dp))
 
         if (isLoading || isDetailsLoading) {
             Spacer(modifier = Modifier.height(25.dp))
@@ -539,15 +538,20 @@ fun LiraProfileScreen(
                 Spacer(modifier = Modifier.height(14.dp))
                 OutlinedTextField(
                     value = liraId,
-                    onValueChange = {},
+                    onValueChange = {
+                        liraId = it.replace(" ", "")
+                            .removePrefix("@")
+                            .lowercase()
+                        errorMessage = ""
+                        successMessage = ""
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Identificador LIRA") },
                     placeholder = { Text("usuario123") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = profileFieldColors(),
-                    enabled = false,
-                    readOnly = true
+                    enabled = !isSaving
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -714,6 +718,7 @@ fun LiraProfileScreen(
                 OutlinedButton(
                     onClick = {
                         isEditing = false
+                        liraId = originalLiraId
                         errorMessage = ""
                         successMessage = ""
                     },
@@ -784,14 +789,6 @@ fun LiraProfileScreen(
         }
     }
 }
-@Composable
-private fun ProfileStatistics(
-    stats: LiraSocialStats?,
-    error: String,
-    onOpenConnections: (String) -> Unit
-) {
-    if (stats == null) {
-        Text(
             text = error.ifBlank { "Cargando estadísticas..." },
             color = if (error.isBlank()) ProfileMuted else ProfileError,
             fontSize = 12.sp
