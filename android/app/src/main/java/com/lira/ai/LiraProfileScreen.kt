@@ -968,3 +968,6 @@ private fun profileFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = ProfileWhite,
     unfocusedTextColor = ProfileWhite,
     focused
+        focusedPlaceholderColor = ProfileMuted,
+    unfocusedPlaceholderColor = ProfileMuted
+)
