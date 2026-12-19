@@ -398,8 +398,7 @@ fun LIRAApp() {
                     title = "Proyectos",
                     onBack = { currentScreen = "group" }
                 )
-
-                else -> {
+                                else -> {
                     currentScreen = if (currentUser != null) {
                         "checkingProfile"
                     } else {
@@ -797,8 +796,7 @@ fun CompleteProfileScreen(
         ) {
             Text("Cerrar sesión")
         }
-
-        Spacer(modifier = Modifier.height(50.dp))
+                Spacer(modifier = Modifier.height(50.dp))
     }
 }
 
@@ -1047,7 +1045,8 @@ fun AuthScreen(
                             if (!result.isSuccessful) {
                                 isLoading = false
                                 errorMessage =
-                                                                        ?: "No se pudo completar la autenticación."
+                                    result.exception?.localizedMessage
+                                        ?: "No se pudo completar la autenticación."
                                 return@addOnCompleteListener
                             }
 
@@ -1197,191 +1196,4 @@ fun PasswordRecoveryScreen(
             Button(
                 onClick = {
                     val cleanEmail = email.trim()
-
-                    when {
-                        cleanEmail.isBlank() -> {
-                            errorMessage =
-                                "Escribe el correo electrónico de tu cuenta."
-                        }
-
-                        !android.util.Patterns.EMAIL_ADDRESS
-                            .matcher(cleanEmail).matches() -> {
-                            errorMessage =
-                                "El correo electrónico no es válido."
-                        }
-
-                        else -> {
-                                                        isLoading = true
-                                                        errorMessage = ""
-                            message = ""
-
-                            auth.sendPasswordResetEmail(cleanEmail)
-                                .addOnCompleteListener { task ->
-                                    isLoading = false
-
-                                    if (task.isSuccessful) {
-                                        emailSent = true
-                                        message =
-                                            "Si existe una cuenta con ese correo, recibirás un mensaje con las instrucciones para restablecer tu contraseña. Revisa también la carpeta de spam."
-                                    } else {
-                                        errorMessage =
-                                            "No se pudo enviar el correo. Comprueba tu conexión e inténtalo nuevamente."
-                                    }
-                                }
-                        }
-                    }
-                },
-                                enabled = !isLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LiraWhite,
-                    contentColor = Color.Black
-                )
-            ) {
-                Text(
-                    if (isLoading) "Enviando..." else "Enviar correo"
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        OutlinedButton(
-            onClick = onBack,
-            enabled = !isLoading,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = LiraWhite
-            )
-        ) {
-            Text("Volver al inicio de sesión")
-        }
-
-        Spacer(modifier = Modifier.height(50.dp))
-    }
-}
-
-@Composable
-fun ProfileScreen(
-    email: String,
-    onLogout: () -> Unit,
-    onBack: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LiraBackground)
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "Mi perfil",
-            color = LiraWhite,
-            fontSize = 27.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "Cuenta de LIRA",
-            color = LiraMuted,
-            fontSize = 14.sp
-        )
-                Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = email,
-            color = LiraWhite,
-            fontSize = 15.sp
-        )
-
-        Spacer(modifier = Modifier.height(36.dp))
-
-        OutlinedButton(
-            onClick = onBack,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = LiraWhite
-            )
-        ) {
-            Text("Volver")
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Button(
-            onClick = onLogout,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF292B30),
-                contentColor = LiraWhite
-            )
-        ) {
-            Text("Cerrar sesión")
-        }
-    }
-}
-
-@Composable
-fun PlaceholderScreen(
-    title: String,
-    onBack: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LiraBackground)
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = title,
-            color = LiraWhite,
-            fontSize = 25.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = "Este apartado se desarrollará en su siguiente etapa.",
-            color = LiraMuted,
-            fontSize = 13.sp
-        )
-
-        Spacer(modifier = Modifier.height(28.dp))
-
-        OutlinedButton(
-            onClick = onBack,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = LiraWhite
-            )
-        ) {
-            Text("Volver")
-        }
-    }
-}
-
-@Composable
-fun authFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = LiraWhite,
-    unfocusedTextColor = LiraWhite,
-    focusedBorderColor = LiraWhite,
-    unfocusedBorderColor = LiraBorder,
-    focusedLabelColor = LiraWhite,
-    unfocusedLabelColor = LiraMuted,
-    cursorColor = LiraWhite,
-    focusedPlaceholderColor = LiraMuted,
-    unfocusedPlaceholderColor = LiraMuted
-)
+                    
