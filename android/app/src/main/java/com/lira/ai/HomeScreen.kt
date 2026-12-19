@@ -352,6 +352,7 @@ private fun parseHomeDate(value: String?): Long {
         0L
     }
 }
+
 private fun updateHomeRelation(
     post: LiraPost,
     active: Boolean,
@@ -405,7 +406,6 @@ private fun HomeMessage(message: String) {
         )
     }
 }
-
 @Composable
 private fun CreateMenuDialog(
     onDismiss: () -> Unit,
@@ -424,7 +424,7 @@ private fun CreateMenuDialog(
             )
         },
         text = {
-            Column(
+                        Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -543,6 +543,7 @@ private fun CreateOptionCard(
         }
     }
 }
+
 @Composable
 private fun HomeTopBar(
     onSearch: () -> Unit,
@@ -596,8 +597,8 @@ private fun StoriesSection(
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         StoryItem(
             name = "Tu historia",
             photoUrl = null,
@@ -687,6 +688,7 @@ private fun StoryItem(
         )
     }
 }
+
 @Composable
 private fun StoryViewerDialog(
     story: LiraStory,
@@ -794,11 +796,10 @@ private fun FeedSelector(
         }
     }
 }
-
 @Composable
 private fun PostCard(
     post: LiraPost,
-    liked: Boolean,
+        liked: Boolean,
     reposted: Boolean,
     saved: Boolean,
     onLikeChanged: (Boolean) -> Unit,
@@ -896,7 +897,7 @@ private fun PostCard(
                 ) {
                     DropdownMenuItem(
                         text = {
-                            Text(
+                                                        Text(
                                 if (saved) "Quitar de guardados"
                                 else "Guardar publicación",
                                 color = HomeWhite
@@ -945,55 +946,8 @@ private fun PostCard(
                 }
             }
         }
-                                        if (saved) "Quitar de guardados"
-                                else "Guardar publicación",
-                                color = HomeWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onSaveChanged(!saved)
-                        }
-                    )
 
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (reposted) "Quitar reposteo"
-                                else "Repostear",
-                                color = HomeWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onRepostChanged(!reposted)
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text("Compartir", color = HomeWhite)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            shareHomePost(context, post)
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text("Reportar", color = HomeWhite)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            showReport = true
-                            reportMessage = ""
-                        }
-                    )
-                }
-            }
-        }
-                Box(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(4f / 5f)
@@ -1220,7 +1174,7 @@ private fun PostCard(
                         onValueChange = {
                             if (it.length <= 1000) commentText = it
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier.fillMaxWidth(),
                         placeholder = {
                             Text("Escribe un comentario…")
                         },
@@ -1243,9 +1197,9 @@ private fun PostCard(
                         !sendingComment,
                     onClick = {
                         sendingComment = true
-                        LiraPostsApi.createPostComment(
+                                                LiraPostsApi.createPostComment(
                             ownerLiraId = post.liraId,
-                                                        postId = post.id,
+                            postId = post.id,
                             text = commentText
                         ) { result ->
                             result.onSuccess { data ->
@@ -1274,7 +1228,6 @@ private fun PostCard(
             }
         )
     }
-
     if (showReport) {
         AlertDialog(
             onDismissRequest = {
@@ -1544,8 +1497,8 @@ private fun HomeBottomBar(
             }
 
             BottomItem("◯") {
-                onNavigate("profile")
-                            }
+                            onNavigate("profile")
+            }
         }
     }
 }
@@ -1574,5 +1527,5 @@ private fun BottomItem(
             fontWeight = FontWeight.Normal
         )
     }
-}
-                            
+}    
+        
