@@ -326,7 +326,7 @@ fun LiraProfileScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(ProfileSurface),
-                        contentAlignment = Alignment.Center
+                                                contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "LIRA",
@@ -398,7 +398,7 @@ fun LiraProfileScreen(
             Spacer(modifier = Modifier.height(25.dp))
             CircularProgressIndicator(color = ProfileWhite)
             Spacer(modifier = Modifier.height(25.dp))
-                    } else {
+        } else {
 
             Column(
                 modifier = Modifier
@@ -654,7 +654,7 @@ fun LiraProfileScreen(
                                                         ) { statsResult ->
                                                             statsResult.fold(
                                                                 onSuccess = { stats ->
-                                                                    socialStats = stats
+                                                                                                                                        socialStats = stats
                                                                     socialError = ""
                                                                 },
                                                                 onFailure = { error ->
@@ -813,6 +813,7 @@ private fun ProfileStatistics(
 
 @Composable
 private fun ProfileStatisticItem(
+
     value: Int,
     label: String,
     onClick: (() -> Unit)? = null
@@ -877,4 +878,102 @@ private fun ProfileActionButtons(
                 contentColor = ProfileWhite
             )
         ) {
-            Text("Com
+            Text("Compartir perfil", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ProfileTopAction(
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isSettings: Boolean
+) {
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.28f))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        if (isSettings) {
+            Canvas(modifier = Modifier.size(20.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val stroke = 1.6.dp.toPx()
+                val outerRadius = size.minDimension * 0.27f
+                val toothStart = size.minDimension * 0.37f
+                val toothEnd = size.minDimension * 0.47f
+                drawCircle(
+                    color = Color.White,
+                    radius = outerRadius,
+                    center = center,
+                    style = Stroke(width = stroke)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = outerRadius * 0.34f,
+                    center = center,
+                    style = Stroke(width = stroke)
+                )
+                repeat(8) { index ->
+                    val angle = Math.PI * 2.0 * index / 8.0
+                    val start = Offset(
+                        center.x + cos(angle).toFloat() * toothStart,
+                        center.y + sin(angle).toFloat() * toothStart
+                    )
+                    val end = Offset(
+                        center.x + cos(angle).toFloat() * toothEnd,
+                        center.y + sin(angle).toFloat() * toothEnd
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = start,
+                        end = end,
+                        strokeWidth = stroke
+                    )
+                }
+            }
+        } else {
+            Canvas(modifier = Modifier.size(22.dp)) {
+                val path = Path().apply {
+                    moveTo(size.width * 0.72f, size.height * 0.15f)
+                    lineTo(size.width * 0.25f, size.height * 0.50f)
+                    lineTo(size.width * 0.72f, size.height * 0.85f)
+                }
+                drawPath(
+                    path = path,
+                    color = Color.White,
+                    style = Stroke(
+                        width = 2.2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(size.width * 0.27f, size.height * 0.50f),
+                    end = Offset(size.width * 0.94f, size.height * 0.50f),
+                    strokeWidth = 2.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun profileFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = ProfileWhite,
+    unfocusedTextColor = ProfileWhite,
+    focusedBorderColor = ProfileWhite,
+    unfocusedBorderColor = ProfileBorder,
+    focusedLabelColor = ProfileWhite,
+    unfocusedLabelColor = ProfileMuted,
+    cursorColor = ProfileWhite,
+    focusedPlaceholderColor = ProfileMuted,
+    unfocusedPlaceholderColor = ProfileMuted
+)
+                        
