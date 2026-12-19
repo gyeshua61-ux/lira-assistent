@@ -1,4 +1,3 @@
-
 'use strict';
 
 require('dotenv').config();
@@ -23,6 +22,7 @@ const stickersRoute = require('./api/stickers-route');
 const socialRoute = require('./api/social-route');
 const postsRoute = require('./api/posts-route');
 const storiesRoute = require('./api/stories-route');
+const projectsRoute = require('./api/projects-route');
 
 const {
   createLearningSystem
@@ -141,6 +141,9 @@ app.use('/api', postsRoute);
 // API de historias: publicación, consulta,
 // visualizaciones y eliminación.
 app.use('/api', storiesRoute);
+
+// API de proyectos personales.
+app.use('/api', projectsRoute);
 
 // API de portadas de perfil: imagen o video.
 app.use('/api', profileCoverRoute);
