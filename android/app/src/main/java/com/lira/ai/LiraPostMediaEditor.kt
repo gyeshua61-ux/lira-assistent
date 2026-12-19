@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -322,7 +321,7 @@ fun LiraPostMediaEditor(
     }
 
     var showDiscardDialog by remember {
-        mutableStateOf(false)
+                mutableStateOf(false)
     }
 
     val hasUnsavedContent =
@@ -402,7 +401,8 @@ fun LiraPostMediaEditor(
             previewPlayer?.release()
         }
     }
-        LaunchedEffect(selectedUri) {
+
+    LaunchedEffect(selectedUri) {
         val uri = selectedUri
 
         if (uri == null) {
@@ -645,8 +645,7 @@ fun LiraPostMediaEditor(
                             strokeWidth = 3.dp
                         )
                     }
-
-                    selectedUri == null -> {
+                                        selectedUri == null -> {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
@@ -837,7 +836,8 @@ fun LiraPostMediaEditor(
                     fontSize = 12.sp
                 )
             }
-                        if (publishError.isNotBlank()) {
+
+            if (publishError.isNotBlank()) {
                 Text(
                     text = publishError,
                     color = PostEditorError,
