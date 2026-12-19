@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -399,7 +398,7 @@ fun ProjectsScreen(
                             FontWeight.Normal
                         }
                     )
-                }
+                                    }
             }
         }
 
@@ -799,6 +798,52 @@ private fun ProjectCard(
                     ) {
                         Text(
                             text = ownerName
+                                .firstOrNull()
+                                ?.uppercase()
+                                ?: "L",
+                            color = ProjectsAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.size(8.dp))
+
+                    Text(
+                        text = ownerName,
+                        color = ProjectsMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (ownerId.isNotBlank()) {
+                                    Modifier.clickable {
+                                        onOpenProfile(ownerId)
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    )
+
+                    if (ownerId.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                onOpenProfile(ownerId)
+                            }
+                        ) {
+                            Text(
+                                "Ver perfil",
+                                color = ProjectsAccent,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
                                 .firstOrNull()
                                 ?.uppercase()
                                 ?: "L",
