@@ -57,6 +57,7 @@ fun LiraProfileScreen(
 
     var displayName by remember { mutableStateOf("") }
     var liraId by remember { mutableStateOf("") }
+    var originalLiraId by remember { mutableStateOf("") }
     var bio by remember { mutableStateOf("") }
     var externalLink by remember { mutableStateOf("") }
     var pronouns by remember { mutableStateOf("") }
@@ -68,6 +69,8 @@ fun LiraProfileScreen(
     var coverBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
     var isLoading by remember { mutableStateOf(true) }
+    var isDetailsLoading by remember { mutableStateOf(true) }
+    var isDetailsLoadFailed by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var isUploadingPhoto by remember { mutableStateOf(false) }
     var isUploadingCover by remember { mutableStateOf(false) }
@@ -86,6 +89,7 @@ fun LiraProfileScreen(
                     if (lookup.exists && profile != null) {
                         displayName = profile.displayName
                         liraId = profile.liraId
+                        originalLiraId = profile.liraId
                         photoUrl = lookup.photoUrl
                         LiraSocialApi.getProfileStats(profile.liraId) { statsResult ->
                             statsResult.fold(
@@ -118,8 +122,12 @@ fun LiraProfileScreen(
                     bio = details.bio
                     externalLink = details.externalLink
                     pronouns = details.pronouns
+                    isDetailsLoading = false
+                    isDetailsLoadFailed = false
                 },
                 onFailure = { error ->
+                    isDetailsLoading = false
+                    isDetailsLoadFailed = true
                     errorMessage = error.localizedMessage
                         ?: "No se pudieron cargar los detalles del perfil."
                 }
@@ -390,11 +398,11 @@ fun LiraProfileScreen(
                     }
                 }
             }
-        }
+                    }
 
         Spacer(modifier = Modifier.height(60.dp))
 
-        if (isLoading) {
+        if (isLoading || isDetailsLoading) {
             Spacer(modifier = Modifier.height(25.dp))
             CircularProgressIndicator(color = ProfileWhite)
             Spacer(modifier = Modifier.height(25.dp))
@@ -437,7 +445,7 @@ fun LiraProfileScreen(
                     onOpenConnections = onOpenConnections
                 )
                 Spacer(modifier = Modifier.height(22.dp))
-                if (!isEditing) {
+                if (!isEditing && !isDetailsLoadFailed) {
                     ProfileActionButtons(
                         onEdit = {
                             isEditing = true
@@ -466,7 +474,7 @@ fun LiraProfileScreen(
             }
         }
 
-        if (!isLoading && isEditing) {
+        if (!isLoading && !isDetailsLoading && !isDetailsLoadFailed && isEditing) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -531,24 +539,19 @@ fun LiraProfileScreen(
                 Spacer(modifier = Modifier.height(14.dp))
                 OutlinedTextField(
                     value = liraId,
-                    onValueChange = {
-                        liraId = it.replace(" ", "")
-                            .removePrefix("@")
-                            .lowercase()
-                        errorMessage = ""
-                        successMessage = ""
-                    },
+                    onValueChange = {},
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Identificador LIRA") },
                     placeholder = { Text("usuario123") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = profileFieldColors(),
-                    enabled = !isSaving
+                    enabled = false,
+                    readOnly = true
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "De 3 a 20 caracteres: letras, números o guion bajo.",
+                    text = "El identificador actual no se puede cambiar desde esta pantalla.",
                     color = ProfileMuted,
                     fontSize = 11.sp,
                     modifier = Modifier.align(Alignment.Start)
@@ -616,6 +619,12 @@ fun LiraProfileScreen(
                         val cleanName = displayName.trim()
                         val cleanId = liraId.trim().removePrefix("@")
                         when {
+                            isDetailsLoadFailed || isDetailsLoading -> {
+                                errorMessage = "No se pudieron verificar todos los datos del perfil. Vuelve a abrir el perfil antes de guardar."
+                            }
+                            !cleanId.equals(originalLiraId.trim().removePrefix("@"), ignoreCase = true) -> {
+                                errorMessage = "El identificador actual no se puede cambiar desde esta pantalla."
+                            }
                             cleanName.length !in 2..40 -> {
                                 errorMessage =
                                     "El nombre debe tener entre 2 y 40 caracteres."
@@ -686,7 +695,7 @@ fun LiraProfileScreen(
                             }
                         }
                     },
-                    enabled = !isSaving && !isUploadingPhoto && !isUploadingCover,
+                    enabled = !isSaving && !isUploadingPhoto && !isUploadingCover && !isDetailsLoading && !isDetailsLoadFailed,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
@@ -775,7 +784,6 @@ fun LiraProfileScreen(
         }
     }
 }
-
 @Composable
 private fun ProfileStatistics(
     stats: LiraSocialStats?,
@@ -976,4 +984,3 @@ private fun profileFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedPlaceholderColor = ProfileMuted,
     unfocusedPlaceholderColor = ProfileMuted
 )
-                        
