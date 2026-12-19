@@ -97,6 +97,10 @@ fun LIRAApp() {
         mutableStateOf("explore")
     }
 
+    var friendsInitialTab by remember {
+        mutableStateOf("friends")
+    }
+
     var profileCheckAttempt by remember {
         mutableStateOf(0)
     }
@@ -355,7 +359,24 @@ fun LIRAApp() {
                         auth.signOut()
                         currentScreen = "welcome"
                     },
-                    onBack = { currentScreen = "home" }
+                    onBack = { currentScreen = "home" },
+                    onOpenConnections = { tab ->
+                        friendsInitialTab = tab
+                        currentScreen = "friends"
+                    }
+                )
+
+                "friends" -> FriendsScreen(
+                    initialTab = friendsInitialTab,
+                    onBack = {
+                        currentScreen = "profile"
+                        friendsInitialTab = "friends"
+                    },
+                    onOpenProfile = { liraId ->
+                        selectedPublicLiraId = liraId
+                        publicProfileReturnScreen = "friends"
+                        currentScreen = "publicProfile"
+                    }
                 )
 
                 "projects" -> PlaceholderScreen(
@@ -377,7 +398,7 @@ fun LIRAApp() {
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
-    LaunchedEffect(Unit) {
+        LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(1800)
         onFinished()
     }
@@ -777,8 +798,7 @@ fun AuthScreen(
     var liraId by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-
-    var isLoading by remember { mutableStateOf(false) }
+        var isLoading by remember { mutableStateOf(false) }
     var accountCreated by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var showPasswordRecovery by remember { mutableStateOf(false) }
@@ -1177,7 +1197,7 @@ fun PasswordRecoveryScreen(
                         }
 
                         else -> {
-                            isLoading = true
+                                                        isLoading = true
                             errorMessage = ""
                             message = ""
 
