@@ -188,6 +188,10 @@ fun HomeScreen(
                 onNotifications = { onNavigate("notifications") }
             )
 
+            HomeQuickNavigation(
+                onNavigate = onNavigate
+            )
+
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -294,6 +298,53 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun HomeQuickNavigation(
+    onNavigate: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val shortcuts = listOf(
+            Triple("▶", "Videos", "videos"),
+            Triple("▦", "Proyectos", "projects"),
+            Triple("◎", "Comunidades", "group")
+        )
+
+        shortcuts.forEach { (symbol, label, destination) ->
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(HomeSurface)
+                    .clickable {
+                        onNavigate(destination)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = symbol,
+                    color = HomeWhite,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Text(
+                    text = label,
+                    color = HomeGray,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
 private fun parseHomeDate(value: String?): Long {
     if (value.isNullOrBlank()) return 0L
     return try {
@@ -302,7 +353,6 @@ private fun parseHomeDate(value: String?): Long {
         0L
     }
 }
-
 private fun updateHomeRelation(
     post: LiraPost,
     active: Boolean,
@@ -356,6 +406,7 @@ private fun HomeMessage(message: String) {
         )
     }
 }
+
 @Composable
 private fun CreateMenuDialog(
     onDismiss: () -> Unit,
@@ -374,7 +425,7 @@ private fun CreateMenuDialog(
             )
         },
         text = {
-                        Column(
+            Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -493,7 +544,6 @@ private fun CreateOptionCard(
         }
     }
 }
-
 @Composable
 private fun HomeTopBar(
     onSearch: () -> Unit,
@@ -638,7 +688,6 @@ private fun StoryItem(
         )
     }
 }
-
 @Composable
 private fun StoryViewerDialog(
     story: LiraStory,
@@ -746,10 +795,11 @@ private fun FeedSelector(
         }
     }
 }
+
 @Composable
 private fun PostCard(
     post: LiraPost,
-        liked: Boolean,
+    liked: Boolean,
     reposted: Boolean,
     saved: Boolean,
     onLikeChanged: (Boolean) -> Unit,
@@ -896,8 +946,7 @@ private fun PostCard(
                 }
             }
         }
-
-        Box(
+                Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(4f / 5f)
@@ -1124,7 +1173,7 @@ private fun PostCard(
                         onValueChange = {
                             if (it.length <= 1000) commentText = it
                         },
-                                                modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(),
                         placeholder = {
                             Text("Escribe un comentario…")
                         },
@@ -1178,6 +1227,7 @@ private fun PostCard(
             }
         )
     }
+
     if (showReport) {
         AlertDialog(
             onDismissRequest = {
@@ -1477,4 +1527,3 @@ private fun BottomItem(
             fontWeight = FontWeight.Normal
         )
     }
-}
