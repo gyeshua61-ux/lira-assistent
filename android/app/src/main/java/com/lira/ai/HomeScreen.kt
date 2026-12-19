@@ -1,11 +1,13 @@
 package com.lira.ai
 
+import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.widget.ImageView
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +29,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,29 +49,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.net.URL
 import java.time.Instant
-import java.util.concurrent.Executors
 
-private val HomeBlack = Color(0xFF000000)
-private val HomeSurface = Color(0xFF17191D)
-private val HomeWhite = Color(0xFFF0F1F3)
-private val HomeGray = Color(0xFFAEB3BC)
+private val HomeBlack = Color(0xFF090A0D)
+private val HomeSurface = Color(0xFF15171C)
+private val HomeSurfaceElevated = Color(0xFF20232A)
+private val HomeWhite = Color(0xFFF4F5F7)
+private val HomeGray = Color(0xFF9DA3AE)
 private val HomeBlue = Color(0xFF477BDF)
-
-private val homeImageExecutor = Executors.newFixedThreadPool(3)
+private val HomeBlueSoft = Color(0xFF172641)
+private val HomeRed = Color(0xFFFF536C)
 
 @Composable
 fun HomeScreen(
     onNavigate: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+
     val posts = remember { mutableStateListOf<LiraPost>() }
     val stories = remember { mutableStateListOf<LiraStoryGroup>() }
     val likedIds = remember { mutableStateListOf<String>() }
@@ -79,77 +86,90 @@ fun HomeScreen(
     var currentLiraId by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf("") }
+    var unreadNotifications by remember { mutableStateOf(0) }
     var showCreateMenu by remember { mutableStateOf(false) }
     var selectedStory by remember { mutableStateOf<LiraStory?>(null) }
 
     LaunchedEffect(Unit) {
-        LiraAccountsApi.getProfile { result ->
-            result.onSuccess { profileResult ->
-                val profile = profileResult.profile
-                if (profileResult.exists && profile != null) {
-                    currentLiraId = profile.liraId
+        LiraAccountsApi.getProfile { profileResult ->
+            profileResult.onSuccess { lookup ->
+                val profile = lookup.profile
 
-                    LiraPostsApi.getProfilePosts(profile.liraId) { ownResult ->
-                        ownResult.onSuccess { data ->
-                            posts.clear()
-                            posts.addAll(data.posts)
-                            loading = false
-                        }.onFailure { error ->
-                            loadError = error.message
-                                ?: "No se pudieron cargar las publicaciones."
-                            loading = false
-                        }
+                if (!lookup.exists || profile == null) {
+                    loadError = "No se encontró el perfil de esta cuenta."
+                    loading = false
+                    return@onSuccess
+                }
+
+                currentLiraId = profile.liraId
+
+                LiraPostsApi.getProfilePosts(profile.liraId) { ownResult ->
+                    ownResult.onSuccess { data ->
+                        posts.clear()
+                        posts.addAll(data.posts)
+                        loading = false
+                    }.onFailure { error ->
+                        loadError = error.message
+                            ?: "No se pudieron cargar las publicaciones."
+                        loading = false
                     }
+                }
 
-                    LiraConnectionsApi.getConnections(
-                        type = "following",
-                        limit = 100
-                    ) { connectionsResult ->
-                        connectionsResult.onSuccess { page ->
-                            page.connections.forEach { connection ->
-                                LiraPostsApi.getProfilePosts(
-                                    connection.liraId
-                                ) { followedResult ->
-                                    followedResult.onSuccess { data ->
-                                        val merged = (posts.toList() + data.posts)
-                                            .distinctBy { "${it.liraId}:${it.id}" }
-                                            .sortedByDescending {
-                                                parseHomeDate(it.createdAt)
-                                            }
-                                        posts.clear()
-                                        posts.addAll(merged)
+                LiraConnectionsApi.getConnections(
+                    type = "following",
+                    limit = 100
+                ) { connectionsResult ->
+                    connectionsResult.onSuccess { page ->
+                        page.connections.forEach { connection ->
+                            LiraPostsApi.getProfilePosts(
+                                connection.liraId
+                            ) { followedResult ->
+                                followedResult.onSuccess { data ->
+                                    val merged = (
+                                        posts.toList() + data.posts
+                                    ).distinctBy {
+                                        "${it.liraId}:${it.id}"
+                                    }.sortedByDescending {
+                                        parseHomeDate(it.createdAt)
                                     }
+
+                                    posts.clear()
+                                    posts.addAll(merged)
                                 }
                             }
                         }
                     }
+                }
 
-                    LiraPostsApi.getLikedPosts(profile.liraId) { result ->
-                        result.onSuccess { data ->
-                            likedIds.clear()
-                            likedIds.addAll(data.posts.map { "${it.liraId}:${it.id}" })
-                        }
+                LiraPostsApi.getLikedPosts(profile.liraId) { result ->
+                    result.onSuccess { data ->
+                        likedIds.clear()
+                        likedIds.addAll(
+                            data.posts.map { "${it.liraId}:${it.id}" }
+                        )
                     }
+                }
 
-                    LiraPostsApi.getRepostedPosts(profile.liraId) { result ->
-                        result.onSuccess { data ->
-                            repostedIds.clear()
-                            repostedIds.addAll(data.posts.map { "${it.liraId}:${it.id}" })
-                        }
+                LiraPostsApi.getRepostedPosts(profile.liraId) { result ->
+                    result.onSuccess { data ->
+                        repostedIds.clear()
+                        repostedIds.addAll(
+                            data.posts.map { "${it.liraId}:${it.id}" }
+                        )
                     }
+                }
 
-                    LiraPostsApi.getSavedPosts { result ->
-                        result.onSuccess { data ->
-                            savedIds.clear()
-                            savedIds.addAll(data.posts.map { "${it.liraId}:${it.id}" })
-                        }
+                LiraPostsApi.getSavedPosts { result ->
+                    result.onSuccess { data ->
+                        savedIds.clear()
+                        savedIds.addAll(
+                            data.posts.map { "${it.liraId}:${it.id}" }
+                        )
                     }
-                } else {
-                    loadError = "No se encontró el perfil de esta cuenta."
-                    loading = false
                 }
             }.onFailure { error ->
-                loadError = error.message ?: "No se pudo cargar el perfil."
+                loadError = error.message
+                    ?: "No se pudo cargar el perfil."
                 loading = false
             }
         }
@@ -166,29 +186,42 @@ fun HomeScreen(
                 )
             }
         }
+
+        LiraNotificationsApi.getUnreadCount { result ->
+            result.onSuccess { count ->
+                unreadNotifications = count.unreadCount
+            }
+        }
     }
 
     val visiblePosts = when (selectedFeed) {
         "Siguiendo" -> posts.filter {
             it.liraId != currentLiraId
         }
+
         "Proyectos" -> posts.filter {
             it.contentType.equals("project", ignoreCase = true)
         }
+
         else -> posts.toList()
-    }.sortedByDescending { parseHomeDate(it.createdAt) }
+    }.sortedByDescending {
+        parseHomeDate(it.createdAt)
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = HomeBlack
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
             HomeTopBar(
+                unreadCount = unreadNotifications,
                 onSearch = { onNavigate("explore") },
                 onNotifications = { onNavigate("notifications") }
             )
 
-            HomeQuickNavigation(
+            HomeNavigationShortcuts(
                 onNavigate = onNavigate
             )
 
@@ -201,6 +234,7 @@ fun HomeScreen(
                         stories = stories,
                         onOpenStory = { story ->
                             selectedStory = story
+
                             LiraStoriesApi.registerView(
                                 storyId = story.id,
                                 ownerUid = story.ownerUid
@@ -221,7 +255,7 @@ fun HomeScreen(
 
                 if (loading && posts.isEmpty()) {
                     item {
-                        HomeMessage("Cargando publicaciones…")
+                        HomeLoadingState()
                     }
                 } else if (loadError.isNotBlank() && posts.isEmpty()) {
                     item {
@@ -229,7 +263,10 @@ fun HomeScreen(
                     }
                 } else if (visiblePosts.isEmpty()) {
                     item {
-                        HomeMessage("Todavía no hay publicaciones en esta sección.")
+                        HomeEmptyFeed(
+                            selectedFeed = selectedFeed,
+                            onExplore = { onNavigate("explore") }
+                        )
                     }
                 } else {
                     items(
@@ -246,8 +283,20 @@ fun HomeScreen(
                                     post = post,
                                     active = active,
                                     ids = likedIds,
-                                    add = { LiraPostsApi.likePost(post.liraId, post.id, it) },
-                                    remove = { LiraPostsApi.unlikePost(post.liraId, post.id, it) }
+                                    add = {
+                                        LiraPostsApi.likePost(
+                                            post.liraId,
+                                            post.id,
+                                            it
+                                        )
+                                    },
+                                    remove = {
+                                        LiraPostsApi.unlikePost(
+                                            post.liraId,
+                                            post.id,
+                                            it
+                                        )
+                                    }
                                 )
                             },
                             onRepostChanged = { active ->
@@ -255,8 +304,20 @@ fun HomeScreen(
                                     post = post,
                                     active = active,
                                     ids = repostedIds,
-                                    add = { LiraPostsApi.repostPost(post.liraId, post.id, it) },
-                                    remove = { LiraPostsApi.unrepostPost(post.liraId, post.id, it) }
+                                    add = {
+                                        LiraPostsApi.repostPost(
+                                            post.liraId,
+                                            post.id,
+                                            it
+                                        )
+                                    },
+                                    remove = {
+                                        LiraPostsApi.unrepostPost(
+                                            post.liraId,
+                                            post.id,
+                                            it
+                                        )
+                                    }
                                 )
                             },
                             onSaveChanged = { active ->
@@ -270,7 +331,9 @@ fun HomeScreen(
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(18.dp)) }
+                item {
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
             }
 
             HomeBottomBar(
@@ -279,8 +342,7 @@ fun HomeScreen(
             )
         }
     }
-
-    if (showCreateMenu) {
+        if (showCreateMenu) {
         CreateMenuDialog(
             onDismiss = { showCreateMenu = false },
             onSelect = { destination ->
@@ -297,55 +359,10 @@ fun HomeScreen(
         )
     }
 }
-@Composable
-private fun HomeQuickNavigation(
-    onNavigate: (String) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val shortcuts = listOf(
-            Triple("▶", "Videos", "videos"),
-            Triple("▦", "Proyectos", "projects"),
-            Triple("◎", "Comunidades", "group")
-        )
-
-        shortcuts.forEach { (symbol, label, destination) ->
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(HomeSurface)
-                    .clickable {
-                        onNavigate(destination)
-                    }
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = symbol,
-                    color = HomeWhite,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Text(
-                    text = label,
-                    color = HomeGray,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-    }
-}
 
 private fun parseHomeDate(value: String?): Long {
     if (value.isNullOrBlank()) return 0L
+
     return try {
         Instant.parse(value).toEpochMilli()
     } catch (_: Exception) {
@@ -362,10 +379,16 @@ private fun updateHomeRelation(
 ) {
     val key = "${post.liraId}:${post.id}"
     val operation = if (active) add else remove
+
     operation { result ->
-        result.onSuccess {
-            if (it.active && key !in ids) ids.add(key)
-            if (!it.active) ids.remove(key)
+        result.onSuccess { response ->
+            if (response.active && key !in ids) {
+                ids.add(key)
+            }
+
+            if (!response.active) {
+                ids.remove(key)
+            }
         }
     }
 }
@@ -376,18 +399,60 @@ private fun updateHomeSave(
     ids: MutableList<String>
 ) {
     val key = "${post.liraId}:${post.id}"
-    val operation: (((Result<LiraPostSaveResult>) -> Unit) -> Unit) =
+
+    val operation:
+        (((Result<LiraPostSaveResult>) -> Unit) -> Unit) =
         if (active) {
-            { callback -> LiraPostsApi.savePost(post.liraId, post.id, callback) }
+            { callback ->
+                LiraPostsApi.savePost(
+                    post.liraId,
+                    post.id,
+                    callback
+                )
+            }
         } else {
-            { callback -> LiraPostsApi.unsavePost(post.liraId, post.id, callback) }
+            { callback ->
+                LiraPostsApi.unsavePost(
+                    post.liraId,
+                    post.id,
+                    callback
+                )
+            }
         }
 
     operation { result ->
-        result.onSuccess {
-            if (it.saved && key !in ids) ids.add(key)
-            if (!it.saved) ids.remove(key)
+        result.onSuccess { response ->
+            if (response.saved && key !in ids) {
+                ids.add(key)
+            }
+
+            if (!response.saved) {
+                ids.remove(key)
+            }
         }
+    }
+}
+
+@Composable
+private fun HomeLoadingState() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 42.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(27.dp),
+            color = HomeBlue,
+            strokeWidth = 2.dp
+        )
+
+        Text(
+            text = "Cargando publicaciones",
+            color = HomeGray,
+            fontSize = 13.sp
+        )
     }
 }
 
@@ -396,16 +461,576 @@ private fun HomeMessage(message: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 45.dp),
+            .padding(horizontal = 25.dp, vertical = 42.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = message,
             color = HomeGray,
-            fontSize = 14.sp
+            fontSize = 13.sp
         )
     }
 }
+
+@Composable
+private fun HomeEmptyFeed(
+    selectedFeed: String,
+    onExplore: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 28.dp, vertical = 42.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "✦",
+            color = HomeBlue,
+            fontSize = 31.sp
+        )
+
+        Text(
+            text = when (selectedFeed) {
+                "Siguiendo" -> "Todavía no hay publicaciones nuevas"
+                "Proyectos" -> "Aún no hay proyectos para mostrar"
+                else -> "Tu inicio está listo para comenzar"
+            },
+            color = HomeWhite,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Text(
+            text = "Explora LIRA y encuentra cuentas y contenido.",
+            color = HomeGray,
+            fontSize = 12.sp
+        )
+
+        Text(
+            text = "Explorar",
+            color = HomeBlue,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(HomeBlueSoft)
+                .clickable(onClick = onExplore)
+                .padding(horizontal = 20.dp, vertical = 9.dp)
+        )
+    }
+}
+@Composable
+private fun HomeNavigationShortcuts(
+    onNavigate: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        HomeShortcut(
+            symbol = "▶",
+            title = "Videos",
+            subtitle = "Ver contenido",
+            onClick = { onNavigate("videos") }
+        )
+
+        HomeShortcut(
+            symbol = "▦",
+            title = "Proyectos",
+            subtitle = "Ideas y trabajo",
+            onClick = { onNavigate("projects") }
+        )
+
+        HomeShortcut(
+            symbol = "◎",
+            title = "Comunidades",
+            subtitle = "Grupos LIRA",
+            onClick = { onNavigate("group") }
+        )
+    }
+}
+
+@Composable
+private fun HomeShortcut(
+    symbol: String,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(15.dp))
+            .background(HomeSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(35.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(HomeBlueSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = symbol,
+                color = HomeWhite,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                color = HomeWhite,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Text(
+                text = subtitle,
+                color = HomeGray,
+                fontSize = 10.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeTopBar(
+    unreadCount: Int,
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HomeBlack)
+            .padding(horizontal = 17.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = "⌕",
+                color = HomeWhite,
+                fontSize = 29.sp,
+                modifier = Modifier.clickable(onClick = onSearch)
+            )
+        }
+
+        Box(
+            modifier = Modifier.weight(2f),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "𝙇𝙞𝙧𝙖",
+                color = HomeWhite,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onNotifications),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "♡",
+                    color = HomeWhite,
+                    fontSize = 28.sp
+                )
+
+                if (unreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(HomeRed)
+                            .border(
+                                width = 1.dp,
+                                color = HomeBlack,
+                                shape = CircleShape
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoriesSection(
+    stories: List<LiraStoryGroup>,
+    onOpenStory: (LiraStory) -> Unit,
+    onCreateStory: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 9.dp, bottom = 11.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 17.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Historias",
+                color = HomeWhite,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Text(
+                text = "Ver todas",
+                color = HomeGray,
+                fontSize = 11.sp
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 15.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(15.dp)
+        ) {
+            StoryItem(
+                name = "Tu historia",
+                photoUrl = null,
+                isOwn = true,
+                hasStory = false,
+                onClick = onCreateStory
+            )
+
+            stories.forEach { group ->
+                val latestStory = group.stories.maxByOrNull {
+                    parseHomeDate(it.createdAt)
+                }
+
+                if (latestStory != null) {
+                    StoryItem(
+                        name = group.account.displayName.ifBlank {
+                            "@${group.account.liraId}"
+                        },
+                        photoUrl = group.account.photoUrl,
+                        isOwn = false,
+                        hasStory = true,
+                        onClick = {
+                            onOpenStory(latestStory)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoryItem(
+    name: String,
+    photoUrl: String?,
+    isOwn: Boolean,
+    hasStory: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(66.dp)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(62.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (hasStory) {
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF477BDF),
+                                    Color(0xFF8A56D9),
+                                    Color(0xFFE45D89)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(HomeBlack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HomeAvatar(
+                            photoUrl = photoUrl,
+                            size = 50.dp
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(HomeSurfaceElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    HomeAvatar(
+                        photoUrl = photoUrl,
+                        size = 52.dp
+                    )
+                }
+            }
+
+            if (isOwn) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(21.dp)
+                        .clip(CircleShape)
+                        .background(HomeBlue)
+                        .border(
+                            width = 2.dp,
+                            color = HomeBlack,
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = name,
+            color = HomeGray,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+@Composable
+private fun StoryViewerDialog(
+    story: LiraStory,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val isVideo = story.mediaType.contains(
+        "video",
+        ignoreCase = true
+    ) || story.contentType.contains(
+        "video",
+        ignoreCase = true
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HomeSurface,
+        titleContentColor = HomeWhite,
+        textContentColor = HomeGray,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HomeAvatar(
+                    photoUrl = story.photoUrl,
+                    size = 37.dp
+                )
+
+                Column {
+                    Text(
+                        text = story.displayName.ifBlank {
+                            "@${story.ownerLiraId}"
+                        },
+                        color = HomeWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Text(
+                        text = "Historia",
+                        color = HomeGray,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (isVideo) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(Color.Black)
+                            .clickable {
+                                openHomeUrl(context, story.mediaUrl)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "▶",
+                                color = HomeWhite,
+                                fontSize = 42.sp
+                            )
+
+                            Text(
+                                text = "Abrir video",
+                                color = HomeGray,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                } else {
+                    HomeRemoteImage(
+                        url = story.mediaUrl,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                    )
+                }
+
+                if (story.caption.isNotBlank()) {
+                    Text(
+                        text = story.caption,
+                        color = HomeWhite,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "Cerrar",
+                    color = HomeBlue
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun FeedSelector(
+    selectedFeed: String,
+    onSelect: (String) -> Unit
+) {
+    val options = listOf(
+        "Para ti",
+        "Siguiendo",
+        "Proyectos"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HomeBlack)
+            .padding(top = 8.dp, bottom = 7.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 17.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { option ->
+                Column(
+                    modifier = Modifier
+                        .clickable {
+                            onSelect(option)
+                        }
+                        .padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = option,
+                        color = if (selectedFeed == option) {
+                            HomeWhite
+                        } else {
+                            HomeGray
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = if (selectedFeed == option) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Medium
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(7.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .width(25.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selectedFeed == option) {
+                                    HomeBlue
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(HomeSurface)
+        )
+    }
+}
+
 @Composable
 private fun CreateMenuDialog(
     onDismiss: () -> Unit,
@@ -418,36 +1043,37 @@ private fun CreateMenuDialog(
         textContentColor = HomeGray,
         title = {
             Text(
-                text = "Crear",
-                fontSize = 21.sp,
+                text = "Crear contenido",
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
-                        Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
                     CreateOptionCard(
                         title = "Publicación",
                         description = "Fotos y contenido",
                         symbol = "▧",
                         gradient = listOf(
-                            Color(0xFFEC4899),
-                            Color(0xFF8B5CF6)
+                            Color(0xFF8B5CF6),
+                            Color(0xFF477BDF)
                         ),
                         modifier = Modifier.weight(1f),
                         onClick = { onSelect("create") }
                     )
+
                     CreateOptionCard(
                         title = "Historia",
                         description = "Momentos de 24 h",
                         symbol = "◉",
                         gradient = listOf(
-                            Color(0xFFF97316),
-                            Color(0xFFEC4899)
+                            Color(0xFFEC4899),
+                            Color(0xFFF97316)
                         ),
                         modifier = Modifier.weight(1f),
                         onClick = { onSelect("storyCreate") }
@@ -455,7 +1081,7 @@ private fun CreateMenuDialog(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
                     CreateOptionCard(
                         title = "Video",
@@ -468,6 +1094,7 @@ private fun CreateMenuDialog(
                         modifier = Modifier.weight(1f),
                         onClick = { onSelect("videoCreate") }
                     )
+
                     CreateOptionCard(
                         title = "Sticker",
                         description = "Crear desde galería",
@@ -484,7 +1111,10 @@ private fun CreateMenuDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cerrar", color = HomeGray)
+                Text(
+                    text = "Cerrar",
+                    color = HomeGray
+                )
             }
         }
     )
@@ -501,8 +1131,8 @@ private fun CreateOptionCard(
 ) {
     Column(
         modifier = modifier
-            .height(132.dp)
-            .clip(RoundedCornerShape(19.dp))
+            .height(126.dp)
+            .clip(RoundedCornerShape(17.dp))
             .background(Brush.linearGradient(gradient))
             .clickable(onClick = onClick)
             .padding(12.dp),
@@ -510,296 +1140,46 @@ private fun CreateOptionCard(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f)),
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.19f)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = symbol,
                 color = Color.White,
-                fontSize = 23.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.Bold
             )
         }
 
-        Column {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             Text(
                 text = title,
                 color = Color.White,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(3.dp))
+
             Text(
                 text = description,
-                color = Color.White.copy(alpha = 0.88f),
+                color = Color.White.copy(alpha = 0.82f),
                 fontSize = 10.sp,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
-
-@Composable
-private fun HomeTopBar(
-    onSearch: () -> Unit,
-    onNotifications: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onSearch),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Text("⌕", color = HomeWhite, fontSize = 27.sp)
-        }
-
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "𝑳𝑰𝑹𝑨",
-                color = HomeWhite,
-                fontSize = 21.sp
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onNotifications),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Text("♡", color = HomeWhite, fontSize = 26.sp)
-        }
-    }
-}
-
-@Composable
-private fun StoriesSection(
-    stories: List<LiraStoryGroup>,
-    onOpenStory: (LiraStory) -> Unit,
-    onCreateStory: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        StoryItem(
-            name = "Tu historia",
-            photoUrl = null,
-            isOwn = true,
-            onClick = onCreateStory
-        )
-
-        stories.forEach { group ->
-            val latestStory = group.stories.maxByOrNull {
-                parseHomeDate(it.createdAt)
-            }
-
-            if (latestStory != null) {
-                StoryItem(
-                    name = group.account.displayName.ifBlank {
-                        "@${group.account.liraId}"
-                    },
-                    photoUrl = group.account.photoUrl,
-                    isOwn = false,
-                    onClick = { onOpenStory(latestStory) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StoryItem(
-    name: String,
-    photoUrl: String?,
-    isOwn: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(68.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xFF41444B),
-                            Color(0xFF202329)
-                        )
-                    )
-                )
-                .padding(3.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(HomeSurface),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!photoUrl.isNullOrBlank()) {
-                    HomeRemoteImage(
-                        url = photoUrl,
-                        modifier = Modifier.fillMaxSize(),
-                        circular = true
-                    )
-                } else {
-                    Text(
-                        text = if (isOwn) "+" else name.take(1).uppercase(),
-                        color = HomeWhite,
-                        fontSize = if (isOwn) 30.sp else 21.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = name,
-            color = HomeGray,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun StoryViewerDialog(
-    story: LiraStory,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = HomeSurface,
-        titleContentColor = HomeWhite,
-        textContentColor = HomeGray,
-        title = {
-            Text(
-                text = story.displayName.ifBlank {
-                    "@${story.ownerLiraId}"
-                },
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (story.mediaType.startsWith("image")) {
-                    HomeRemoteImage(
-                        url = story.mediaUrl,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(340.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                } else {
-                    Text(
-                        text = "Historia de video",
-                        color = HomeWhite,
-                        fontSize = 15.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(HomeBlack)
-                            .clickable {
-                                openHomeUrl(context, story.mediaUrl)
-                            }
-                            .padding(28.dp)
-                    )
-                }
-
-                if (story.caption.isNotBlank()) {
-                    Text(
-                        text = story.caption,
-                        color = HomeWhite,
-                        fontSize = 14.sp
-                    )
-                }
-
-                Text(
-                    text = "${story.viewsCount} visualizaciones",
-                    color = HomeGray,
-                    fontSize = 12.sp
-                )
-
-                TextButton(
-                    onClick = {
-                        openHomeUrl(context, story.mediaUrl)
-                    }
-                ) {
-                    Text("Abrir contenido", color = HomeBlue)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cerrar", color = HomeWhite)
-            }
-        }
-    )
-}
-
-@Composable
-private fun FeedSelector(
-    selectedFeed: String,
-    onSelect: (String) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp)
-    ) {
-        listOf("Para ti", "Siguiendo", "Proyectos").forEach { option ->
-            Text(
-                text = option,
-                color = if (selectedFeed == option) HomeWhite else HomeGray,
-                fontSize = 15.sp,
-                fontWeight = if (selectedFeed == option) {
-                    FontWeight.Bold
-                } else {
-                    FontWeight.Normal
-                },
-                modifier = Modifier.clickable {
-                    onSelect(option)
-                }
-            )
-        }
-    }
-}
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PostCard(
     post: LiraPost,
-        liked: Boolean,
+    liked: Boolean,
     reposted: Boolean,
     saved: Boolean,
     onLikeChanged: (Boolean) -> Unit,
@@ -808,271 +1188,108 @@ private fun PostCard(
 ) {
     val context = LocalContext.current
 
-    var menuExpanded by remember { mutableStateOf(false) }
-    var showComments by remember { mutableStateOf(false) }
-    var showReport by remember { mutableStateOf(false) }
-    var commentText by remember { mutableStateOf("") }
-    var reportReason by remember { mutableStateOf("spam") }
-    var reportDetails by remember { mutableStateOf("") }
-    var commentsLoading by remember { mutableStateOf(false) }
-    var commentsError by remember { mutableStateOf("") }
-    var reportMessage by remember { mutableStateOf("") }
-    var sendingComment by remember { mutableStateOf(false) }
-    var sendingReport by remember { mutableStateOf(false) }
-
-    val comments = remember {
+    val comments = remember(post.id) {
         mutableStateListOf<LiraPostComment>()
     }
 
-    val displayName = post.displayName.ifBlank {
-        "@${post.liraId}"
+    var showComments by remember { mutableStateOf(false) }
+    var commentsLoading by remember { mutableStateOf(false) }
+    var commentsError by remember { mutableStateOf("") }
+    var commentText by remember { mutableStateOf("") }
+    var sendingComment by remember { mutableStateOf(false) }
+
+    var showReport by remember { mutableStateOf(false) }
+    var reportReason by remember { mutableStateOf("spam") }
+    var reportDetails by remember { mutableStateOf("") }
+    var reportMessage by remember { mutableStateOf("") }
+    var sendingReport by remember { mutableStateOf(false) }
+
+    val isVideo = post.mediaType.contains(
+        "video",
+        ignoreCase = true
+    ) || post.contentType.contains(
+        "video",
+        ignoreCase = true
+    )
+
+    fun loadComments() {
+        showComments = true
+        commentsLoading = true
+        commentsError = ""
+        comments.clear()
+
+        LiraPostsApi.getPostComments(
+            ownerLiraId = post.liraId,
+            postId = post.id
+        ) { result ->
+            result.onSuccess { data ->
+                comments.clear()
+                comments.addAll(data.comments)
+                commentsLoading = false
+            }.onFailure { error ->
+                commentsError = error.message
+                    ?: "No se pudieron cargar los comentarios."
+                commentsLoading = false
+            }
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 24.dp)
+            .background(HomeBlack)
+            .padding(bottom = 17.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 15.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(HomeSurface),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!post.photoUrl.isNullOrBlank()) {
-                    HomeRemoteImage(
-                        url = post.photoUrl,
-                        modifier = Modifier.fillMaxSize(),
-                        circular = true
-                    )
-                } else {
-                    Text(
-                        text = displayName.take(1).uppercase(),
-                        color = HomeWhite,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            HomeAvatar(
+                photoUrl = post.photoUrl,
+                size = 40.dp
+            )
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 11.dp)
+                    .padding(start = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = displayName,
+                    text = post.displayName.ifBlank {
+                        "@${post.liraId}"
+                    },
                     color = HomeWhite,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+
                 Text(
                     text = "@${post.liraId}",
                     color = HomeGray,
-                    fontSize = 11.sp
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Box {
-                Text(
-                    text = "•••",
-                    color = HomeWhite,
-                    fontSize = 22.sp,
-                    modifier = Modifier.clickable {
-                        menuExpanded = true
+            Text(
+                text = "•••",
+                color = HomeGray,
+                fontSize = 19.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable {
+                        showReport = true
+                        reportMessage = ""
                     }
-                )
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = HomeSurface
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                                                        Text(
-                                if (saved) "Quitar de guardados"
-                                else "Guardar publicación",
-                                color = HomeWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onSaveChanged(!saved)
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (reposted) "Quitar reposteo"
-                                else "Repostear",
-                                color = HomeWhite
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onRepostChanged(!reposted)
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text("Compartir", color = HomeWhite)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            shareHomePost(context, post)
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = {
-                            Text("Reportar", color = HomeWhite)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            showReport = true
-                            reportMessage = ""
-                        }
-                    )
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(4f / 5f)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF292C32),
-                            Color(0xFF101114),
-                            Color(0xFF202329)
-                        )
-                    )
-                )
-                .clickable {
-                    openHomeUrl(context, post.mediaUrl)
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            if (post.mediaType.startsWith("image") ||
-                post.contentType.startsWith("image")
-            ) {
-                HomeRemoteImage(
-                    url = post.mediaUrl,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "▶",
-                        color = HomeWhite,
-                        fontSize = 38.sp
-                    )
-                    Text(
-                        text = "Abrir video",
-                        color = HomeGray,
-                        fontSize = 13.sp
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 17.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(19.dp)
-        ) {
-            Text(
-                text = if (liked) "♥" else "♡",
-                color = if (liked) {
-                    Color(0xFFFF4D67)
-                } else {
-                    HomeWhite
-                },
-                fontSize = 28.sp,
-                modifier = Modifier.clickable {
-                    onLikeChanged(!liked)
-                }
-            )
-
-            Text(
-                text = "○",
-                color = HomeWhite,
-                fontSize = 25.sp,
-                modifier = Modifier.clickable {
-                    showComments = true
-                    commentsLoading = true
-                    commentsError = ""
-                    LiraPostsApi.getPostComments(
-                        ownerLiraId = post.liraId,
-                        postId = post.id
-                    ) { result ->
-                        result.onSuccess { data ->
-                            comments.clear()
-                            comments.addAll(data.comments)
-                            commentsLoading = false
-                        }.onFailure { error ->
-                            commentsError = error.message
-                                ?: "No se pudieron cargar los comentarios."
-                            commentsLoading = false
-                        }
-                    }
-                }
-            )
-
-            Text(
-                text = "➤",
-                color = HomeWhite,
-                fontSize = 23.sp,
-                modifier = Modifier.clickable {
-                    shareHomePost(context, post)
-                }
-            )
-
-            Text(
-                text = if (reposted) "⟳" else "↻",
-                color = if (reposted) HomeBlue else HomeWhite,
-                fontSize = 25.sp,
-                modifier = Modifier.clickable {
-                    onRepostChanged(!reposted)
-                }
-            )
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            Text(
-                text = if (saved) "▣" else "▢",
-                color = if (saved) HomeBlue else HomeWhite,
-                fontSize = 25.sp,
-                modifier = Modifier.clickable {
-                    onSaveChanged(!saved)
-                }
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
             )
         }
-
-        Text(
-            text = "${post.likesCount + if (liked) 1 else 0} Me gusta",
-            color = HomeWhite,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 17.dp)
-        )
 
         if (post.caption.isNotBlank()) {
             Text(
@@ -1081,103 +1298,273 @@ private fun PostCard(
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 modifier = Modifier.padding(
-                    horizontal = 17.dp,
+                    horizontal = 16.dp,
                     vertical = 7.dp
                 )
             )
         }
 
-        Text(
-            text = "${post.commentsCount} comentarios",
-            color = HomeGray,
-            fontSize = 12.sp,
+        if (post.mediaUrl.isNotBlank()) {
+            if (isVideo) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .background(Color.Black)
+                        .clickable {
+                            openHomeUrl(context, post.mediaUrl)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Text(
+                            text = "▶",
+                            color = HomeWhite,
+                            fontSize = 42.sp
+                        )
+
+                        Text(
+                            text = "Reproducir video",
+                            color = HomeGray,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            } else {
+                HomeRemoteImage(
+                    url = post.mediaUrl,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                )
+            }
+        }
+
+        Row(
             modifier = Modifier
-                .padding(horizontal = 17.dp)
-                .clickable {
-                    showComments = true
-                    commentsLoading = true
-                    commentsError = ""
-                    LiraPostsApi.getPostComments(
-                        post.liraId,
-                        post.id
-                    ) { result ->
-                        result.onSuccess { data ->
-                            comments.clear()
-                            comments.addAll(data.comments)
-                            commentsLoading = false
-                        }.onFailure { error ->
-                            commentsError = error.message
-                                ?: "No se pudieron cargar los comentarios."
-                            commentsLoading = false
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(19.dp)
+        ) {
+            HomeActionIcon(
+                symbol = if (liked) "♥" else "♡",
+                color = if (liked) HomeRed else HomeWhite,
+                onClick = { onLikeChanged(!liked) }
+            )
+
+            HomeActionIcon(
+                symbol = "○",
+                color = HomeWhite,
+                onClick = { loadComments() }
+            )
+
+            HomeActionIcon(
+                symbol = "➤",
+                color = HomeWhite,
+                onClick = {
+                    shareHomePost(context, post)
+                }
+            )
+
+            HomeActionIcon(
+                symbol = if (reposted) "⟳" else "↻",
+                color = if (reposted) HomeBlue else HomeWhite,
+                onClick = {
+                    onRepostChanged(!reposted)
+                }
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            HomeActionIcon(
+                symbol = if (saved) "▣" else "▢",
+                color = if (saved) HomeBlue else HomeWhite,
+                onClick = {
+                    onSaveChanged(!saved)
+                }
+            )
+        }
+
+        Text(
+            text = "${post.likesCount + if (liked) 1 else 0} Me gusta",
+            color = HomeWhite,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+
+        if (post.commentsCount > 0) {
+            Text(
+                text = "Ver los ${post.commentsCount} comentarios",
+                color = HomeGray,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 7.dp)
+                    .clickable {
+                        loadComments()
+                    }
+            )
+        } else {
+            Text(
+                text = "Sé el primero en comentar",
+                color = HomeGray,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 7.dp)
+                    .clickable {
+                        loadComments()
+                    }
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 5.dp)
+                .height(1.dp)
+                .background(HomeSurface)
+        )
+    }
+        if (showComments) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                if (!sendingComment) {
+                    showComments = false
+                }
+            },
+            containerColor = HomeSurface,
+            contentColor = HomeWhite
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(570.dp)
+                    .padding(horizontal = 17.dp)
+            ) {
+                Text(
+                    text = "Comentarios",
+                    color = HomeWhite,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(
+                        top = 5.dp,
+                        bottom = 14.dp
+                    )
+                )
+
+                when {
+                    commentsLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = HomeBlue,
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    }
+
+                    commentsError.isNotBlank() -> {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = commentsError,
+                                color = HomeGray,
+                                fontSize = 12.sp
+                            )
+
+                            Text(
+                                text = "Reintentar",
+                                color = HomeBlue,
+                                fontSize = 13.sp,
+                                modifier = Modifier.clickable {
+                                    loadComments()
+                                }
+                            )
+                        }
+                    }
+
+                    comments.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text(
+                                    text = "○",
+                                    color = HomeGray,
+                                    fontSize = 28.sp
+                                )
+
+                                Text(
+                                    text = "Todavía no hay comentarios",
+                                    color = HomeWhite,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+
+                                Text(
+                                    text = "Inicia la conversación.",
+                                    color = HomeGray,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(15.dp)
+                        ) {
+                            items(
+                                items = comments,
+                                key = { it.id }
+                            ) { comment ->
+                                HomeCommentRow(comment = comment)
+                            }
                         }
                     }
                 }
-        )
-    }
 
-    if (showComments) {
-        AlertDialog(
-            onDismissRequest = {
-                if (!sendingComment) showComments = false
-            },
-            containerColor = HomeSurface,
-            titleContentColor = HomeWhite,
-            textContentColor = HomeGray,
-            title = {
-                Text("Comentarios")
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    when {
-                        commentsLoading -> {
-                            Text("Cargando comentarios…")
-                        }
-                        commentsError.isNotBlank() -> {
-                            Text(
-                                text = commentsError,
-                                color = Color(0xFFFF7777)
-                            )
-                        }
-                        comments.isEmpty() -> {
-                            Text("Todavía no hay comentarios.")
-                        }
-                    }
-
-                    comments.forEach { comment ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(HomeBlack)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = comment.displayName.ifBlank {
-                                    "@${comment.liraId}"
-                                },
-                                color = HomeWhite,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = comment.text,
-                                color = HomeGray,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
                     TextField(
                         value = commentText,
                         onValueChange = {
-                            if (it.length <= 1000) commentText = it
+                            if (it.length <= 1000) {
+                                commentText = it
+                            }
                         },
-                                                modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         placeholder = {
                             Text("Escribe un comentario…")
                         },
+                        shape = RoundedCornerShape(22.dp),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = HomeBlack,
                             unfocusedContainerColor = HomeBlack,
@@ -1185,68 +1572,72 @@ private fun PostCard(
                             unfocusedTextColor = HomeWhite,
                             focusedPlaceholderColor = HomeGray,
                             unfocusedPlaceholderColor = HomeGray,
-                            focusedIndicatorColor = HomeBlue,
-                            unfocusedIndicatorColor = Color.Transparent
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            cursorColor = HomeBlue
                         )
                     )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = commentText.isNotBlank() &&
-                        !sendingComment,
-                    onClick = {
-                        sendingComment = true
-                                                LiraPostsApi.createPostComment(
-                            ownerLiraId = post.liraId,
-                            postId = post.id,
-                            text = commentText
-                        ) { result ->
-                            result.onSuccess { data ->
-                                comments.add(data.comment)
-                                commentText = ""
-                            }.onFailure { error ->
-                                commentsError = error.message
-                                    ?: "No se pudo publicar el comentario."
-                            }
-                            sendingComment = false
-                        }
-                    }
-                ) {
+
                     Text(
-                        if (sendingComment) "Enviando…" else "Enviar",
-                        color = HomeBlue
+                        text = if (sendingComment) "…" else "Enviar",
+                        color = if (
+                            commentText.isNotBlank() && !sendingComment
+                        ) HomeBlue else HomeGray,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(
+                            enabled = commentText.isNotBlank() &&
+                                !sendingComment
+                        ) {
+                            sendingComment = true
+
+                            LiraPostsApi.createPostComment(
+                                ownerLiraId = post.liraId,
+                                postId = post.id,
+                                text = commentText
+                            ) { result ->
+                                result.onSuccess { data ->
+                                    comments.add(data.comment)
+                                    commentText = ""
+                                    commentsError = ""
+                                }.onFailure { error ->
+                                    commentsError = error.message
+                                        ?: "No se pudo publicar el comentario."
+                                }
+
+                                sendingComment = false
+                            }
+                        }
                     )
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showComments = false }
-                ) {
-                    Text("Cerrar", color = HomeGray)
-                }
             }
-        )
-    }
-    if (showReport) {
+        }
+        }
+            if (showReport) {
         AlertDialog(
             onDismissRequest = {
-                if (!sendingReport) showReport = false
+                if (!sendingReport) {
+                    showReport = false
+                }
             },
             containerColor = HomeSurface,
             titleContentColor = HomeWhite,
             textContentColor = HomeGray,
             title = {
-                Text("Reportar publicación")
+                Text(
+                    text = "Reportar publicación",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
             },
             text = {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     Text(
                         text = "Selecciona el motivo del reporte.",
                         color = HomeGray,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
 
                     val reasons = listOf(
@@ -1262,10 +1653,10 @@ private fun PostCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     if (reportReason == value) {
-                                        Color(0xFF252B36)
+                                        HomeBlueSoft
                                     } else {
                                         HomeBlack
                                     }
@@ -1277,14 +1668,19 @@ private fun PostCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (reportReason == value) "●" else "○",
+                                text = if (reportReason == value) {
+                                    "●"
+                                } else {
+                                    "○"
+                                },
                                 color = HomeBlue,
                                 modifier = Modifier.padding(end = 9.dp)
                             )
+
                             Text(
                                 text = label,
                                 color = HomeWhite,
-                                fontSize = 13.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -1292,7 +1688,9 @@ private fun PostCard(
                     TextField(
                         value = reportDetails,
                         onValueChange = {
-                            if (it.length <= 500) reportDetails = it
+                            if (it.length <= 500) {
+                                reportDetails = it
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = {
@@ -1313,8 +1711,8 @@ private fun PostCard(
                     if (reportMessage.isNotBlank()) {
                         Text(
                             text = reportMessage,
-                            color = Color(0xFFFF7777),
-                            fontSize = 12.sp
+                            color = HomeRed,
+                            fontSize = 11.sp
                         )
                     }
                 }
@@ -1333,15 +1731,19 @@ private fun PostCard(
                             details = reportDetails
                         ) { result ->
                             result.onSuccess { response ->
-                                reportMessage = if (response.reported) {
-                                    "Reporte enviado correctamente."
-                                } else if (response.alreadyReported) {
-                                    "Ya habías reportado esta publicación."
-                                } else {
-                                    "No se pudo confirmar el reporte."
+                                reportMessage = when {
+                                    response.reported ->
+                                        "Reporte enviado correctamente."
+
+                                    response.alreadyReported ->
+                                        "Ya habías reportado esta publicación."
+
+                                    else ->
+                                        "No se pudo confirmar el reporte."
                                 }
 
-                                if (response.reported ||
+                                if (
+                                    response.reported ||
                                     response.alreadyReported
                                 ) {
                                     showReport = false
@@ -1356,49 +1758,180 @@ private fun PostCard(
                     }
                 ) {
                     Text(
-                        if (sendingReport) "Enviando…" else "Enviar reporte",
+                        text = if (sendingReport) {
+                            "Enviando…"
+                        } else {
+                            "Enviar reporte"
+                        },
                         color = HomeBlue
                     )
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showReport = false },
-                    enabled = !sendingReport
+                    enabled = !sendingReport,
+                    onClick = { showReport = false }
                 ) {
-                    Text("Cancelar", color = HomeGray)
+                    Text(
+                        text = "Cancelar",
+                        color = HomeGray
+                    )
                 }
             }
         )
     }
 }
 
+@Composable
+private fun HomeActionIcon(
+    symbol: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(29.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = symbol,
+            color = color,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+@Composable
+private fun HomeCommentRow(
+    comment: LiraPostComment
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        HomeAvatar(
+            photoUrl = comment.photoUrl,
+            size = 36.dp
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = comment.displayName.ifBlank {
+                    "@${comment.liraId}"
+                },
+                color = HomeWhite,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = comment.text,
+                color = HomeWhite,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+
+            Text(
+                text = "Responder",
+                color = HomeGray,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeAvatar(
+    photoUrl: String?,
+    size: androidx.compose.ui.unit.Dp
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(HomeSurfaceElevated),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!photoUrl.isNullOrBlank()) {
+            HomeRemoteImage(
+                url = photoUrl,
+                modifier = Modifier.fillMaxSize(),
+                circular = true
+            )
+        } else {
+            Text(
+                text = "L",
+                color = HomeWhite,
+                fontSize = (size.value * 0.38f).sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeVectorIcon(
+    symbol: String,
+    color: Color,
+    size: androidx.compose.ui.unit.TextUnit = 22.sp
+) {
+    Text(
+        text = symbol,
+        color = color,
+        fontSize = size,
+        fontWeight = FontWeight.Medium
+    )
+}
+
 private fun shareHomePost(
-    context: android.content.Context,
+    context: Context,
     post: LiraPost
 ) {
-    val text = buildString {
-        append(post.displayName.ifBlank { "@${post.liraId}" })
+    val content = buildString {
+        append(
+            post.displayName.ifBlank {
+                "@${post.liraId}"
+            }
+        )
+
         append(" publicó en LIRA:\n\n")
+
         if (post.caption.isNotBlank()) {
             append(post.caption)
             append("\n\n")
         }
-        append(post.mediaUrl)
+
+        if (post.mediaUrl.isNotBlank()) {
+            append(post.mediaUrl)
+        }
     }
 
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
+        putExtra(Intent.EXTRA_TEXT, content)
     }
 
-    context.startActivity(
-        Intent.createChooser(intent, "Compartir publicación")
-    )
+    try {
+        context.startActivity(
+            Intent.createChooser(
+                intent,
+                "Compartir publicación"
+            )
+        )
+    } catch (_: Exception) {
+        // Android no tiene una aplicación disponible para compartir.
+    }
 }
 
 private fun openHomeUrl(
-    context: android.content.Context,
+    context: Context,
     value: String
 ) {
     if (value.isBlank()) return
@@ -1408,9 +1941,10 @@ private fun openHomeUrl(
             Intent.ACTION_VIEW,
             Uri.parse(value)
         )
+
         context.startActivity(intent)
     } catch (_: Exception) {
-        // No se abre contenido cuando Android no encuentra una aplicación compatible.
+        // No se abre el contenido si no existe una aplicación compatible.
     }
 }
 
@@ -1425,38 +1959,58 @@ private fun HomeRemoteImage(
     }
 
     LaunchedEffect(url) {
-        if (url.isNotBlank()) {
-            homeImageExecutor.execute {
+        bitmap = if (url.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
                 try {
-                    val loaded = URL(url).openStream().use {
-                        BitmapFactory.decodeStream(it)
+                    URL(url).openStream().use { stream ->
+                        BitmapFactory.decodeStream(stream)
                     }
-                    bitmap = loaded
                 } catch (_: Exception) {
-                    bitmap = null
+                    null
                 }
             }
         }
     }
 
-    AndroidView(
-        modifier = if (circular) {
-            modifier.clip(CircleShape)
-        } else {
-            modifier
-        },
-        factory = { context ->
-            ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(android.graphics.Color.DKGRAY)
-            }
-        },
-        update = { imageView ->
-            imageView.setImageBitmap(bitmap)
-        }
-    )
-}
+    val imageModifier = if (circular) {
+        modifier.clip(CircleShape)
+    } else {
+        modifier
+    }
 
+    val imageBitmap = bitmap
+
+    if (imageBitmap != null) {
+        Image(
+            bitmap = imageBitmap.asImageBitmap(),
+            contentDescription = "Imagen",
+            modifier = imageModifier,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = imageModifier
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            HomeSurfaceElevated,
+                            HomeSurface
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "L",
+                color = HomeGray.copy(alpha = 0.65f),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
 @Composable
 private fun HomeBottomBar(
     onNavigate: (String) -> Unit,
@@ -1467,7 +2021,10 @@ private fun HomeBottomBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .background(HomeBlack)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(
+                horizontal = 15.dp,
+                vertical = 9.dp
+            ),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1475,57 +2032,95 @@ private fun HomeBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF17191D))
-                .padding(horizontal = 5.dp, vertical = 5.dp),
+                .background(HomeSurface)
+                .padding(
+                    horizontal = 5.dp,
+                    vertical = 5.dp
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BottomItem("⌂", true) {
-                onNavigate("home")
+            HomeBottomItem(
+                symbol = "⌂",
+                selected = true,
+                description = "Inicio",
+                onClick = {
+                    onNavigate("home")
+                }
+            )
+
+            HomeBottomItem(
+                symbol = "⌕",
+                description = "Explorar",
+                onClick = {
+                    onNavigate("explore")
+                }
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(47.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(HomeBlue)
+                    .clickable(onClick = onCreateClick),
+                contentAlignment = Alignment.Center
+            ) {
+                HomeVectorIcon(
+                    symbol = "+",
+                    color = Color.White,
+                    size = 28.sp
+                )
             }
 
-            BottomItem("⌕") {
-                onNavigate("explore")
-            }
+            HomeBottomItem(
+                symbol = "✉",
+                description = "Mensajes",
+                onClick = {
+                    onNavigate("messages")
+                }
+            )
 
-            BottomItem("+") {
-                onCreateClick()
-            }
-
-            BottomItem("✉") {
-                onNavigate("messages")
-            }
-
-            BottomItem("◯") {
-                            onNavigate("profile")
-            }
+            HomeBottomItem(
+                symbol = "◯",
+                description = "Perfil",
+                onClick = {
+                    onNavigate("profile")
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun BottomItem(
+private fun HomeBottomItem(
     symbol: String,
     selected: Boolean = false,
+    description: String,
     onClick: () -> Unit
 ) {
-    Box(
+    Column(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .size(47.dp)
+            .clip(RoundedCornerShape(15.dp))
             .background(
-                if (selected) Color(0xFF30343B)
-                else Color.Transparent
+                if (selected) {
+                    HomeBlueSoft
+                } else {
+                    Color.Transparent
+                }
             )
             .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = symbol,
-            color = if (selected) HomeWhite else HomeGray,
-            fontSize = 25.sp,
-            fontWeight = FontWeight.Normal
+        HomeVectorIcon(
+            symbol = symbol,
+            color = if (selected) {
+                HomeWhite
+            } else {
+                HomeGray
+            },
+            size = 22.sp
         )
     }
-}    
-        
+}
