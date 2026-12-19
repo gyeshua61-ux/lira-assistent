@@ -397,8 +397,7 @@ router.get('/accounts/search', async (req, res) => {
       .collection('liraIds')
       .doc(normalizedLiraId)
       .get();
-
-    if (!identifierSnapshot.exists) {
+        if (!identifierSnapshot.exists) {
       return res.status(404).json({
         success: false,
         error: 'No se encontró ninguna cuenta con ese identificador LIRA.'
@@ -720,4 +719,213 @@ router.get('/accounts/public/:liraId', async (req, res) => {
   }
 });
 
+// Recomendar cuentas públicas según conexiones en común.
+// Las cuentas privadas, ya seguidas y con solicitud pendiente
+// quedan excluidas de los resultados.
+router.get('/accounts/recommendations', async (req, res) => {
+  const requestedLimit = Number.parseInt(
+    String(req.query.limit || '12'),
+    10
+  );
+
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(requestedLimit, 1), 20)
+    : 12;
+
+  try {
+    const db = getDatabase();
+
+    const currentUserRef = db
+      .collection('users')
+      .doc(req.user.uid);
+
+    const currentUserSnapshot = await currentUserRef.get();
+
+    if (!currentUserSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró tu perfil de LIRA.'
+      });
+    }
+
+    const followedSnapshot = await currentUserRef
+      .collection('following')
+      .limit(30)
+      .get();
+
+    const followedUids = followedSnapshot.docs
+      .map(document => document.id)
+      .filter(uid => uid && uid !== req.user.uid);
+
+    const followedSet = new Set(followedUids);
+    const candidateScores = new Map();
+
+    if (followedUids.length > 0) {
+      const seedProfiles = await db.getAll(
+        ...followedUids.map(uid =>
+          db.collection('users').doc(uid)
+        )
+      );
+
+      const publicSeedUids = seedProfiles
+        .filter(snapshot =>
+          snapshot.exists &&
+          snapshot.data()?.isPrivate !== true
+        )
+        .map(snapshot => snapshot.id);
+
+      const seedFollowingSnapshots = await Promise.all(
+        publicSeedUids.map(uid =>
+          db.collection('users')
+            .doc(uid)
+            .collection('following')
+            .limit(20)
+            .get()
+        )
+      );
+
+      for (const snapshot of seedFollowingSnapshots) {
+        for (const document of snapshot.docs) {
+          const candidateUid = document.id;
+
+          if (
+            !candidateUid ||
+            candidateUid === req.user.uid ||
+            followedSet.has(candidateUid)
+          ) {
+            continue;
+          }
+
+          candidateScores.set(
+            candidateUid,
+            (candidateScores.get(candidateUid) || 0) + 1
+          );
+        }
+      }
+    }
+
+    // Completar con perfiles públicos recientes cuando
+    // todavía no haya suficientes conexiones sugeridas.
+    if (candidateScores.size < limit * 2) {
+      const recentSnapshot = await db
+        .collection('users')
+        .orderBy('updatedAt', 'desc')
+        .limit(Math.min(100, limit * 6))
+        .get();
+
+      for (const document of recentSnapshot.docs) {
+        const uid = document.id;
+
+        if (
+          uid === req.user.uid ||
+          followedSet.has(uid) ||
+          candidateScores.has(uid)
+        ) {
+          continue;
+        }
+
+        candidateScores.set(uid, 0);
+      }
+    }
+
+    const candidateUids = Array.from(candidateScores.keys())
+      .sort((first, second) =>
+        (candidateScores.get(second) || 0) -
+        (candidateScores.get(first) || 0)
+      )
+      .slice(0, Math.min(100, limit * 5));
+
+    if (candidateUids.length === 0) {
+      return res.json({
+        success: true,
+        result: {
+          accounts: []
+        }
+      });
+    }
+
+    const profileRefs = candidateUids.map(uid =>
+      db.collection('users').doc(uid)
+    );
+
+    const requestRefs = candidateUids.map(uid =>
+      db.collection('users')
+        .doc(uid)
+        .collection('followRequests')
+        .doc(req.user.uid)
+    );
+
+    const candidateSnapshots = await db.getAll(
+      ...profileRefs,
+      ...requestRefs
+    );
+
+    const accounts = [];
+
+    for (let index = 0; index < candidateUids.length; index += 1) {
+      const profileSnapshot = candidateSnapshots[index];
+      const requestSnapshot = candidateSnapshots[
+        candidateUids.length + index
+      ];
+
+      if (
+        !profileSnapshot.exists ||
+        requestSnapshot.exists
+      ) {
+        continue;
+      }
+
+      const profile = profileSnapshot.data() || {};
+
+      if (profile.isPrivate === true) {
+        continue;
+      }
+
+      const normalizedLiraId = normalizeLiraId(
+        profile.liraId ||
+        profile.normalizedLiraId ||
+        ''
+      );
+
+      if (!normalizedLiraId) {
+        continue;
+      }
+
+      accounts.push({
+        uid: candidateUids[index],
+        liraId: `@${normalizedLiraId}`,
+        displayName: typeof profile.displayName === 'string'
+          ? profile.displayName
+          : '',
+        photoUrl: typeof profile.photoUrl === 'string'
+          ? profile.photoUrl
+          : null
+      });
+
+      if (accounts.length >= limit) {
+        break;
+      }
+    }
+
+    return res.json({
+      success: true,
+      result: {
+        accounts
+      }
+    });
+
+  } catch (error) {
+    console.error('[ACCOUNT_RECOMMENDATIONS_ERROR]', {
+      code: error.code || 'ACCOUNT_RECOMMENDATIONS_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudieron cargar las recomendaciones de personas.'
+    });
+  }
+});
+
 module.exports = router;
+    
