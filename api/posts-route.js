@@ -397,8 +397,7 @@ async function updatePostRelation(req, res, relationType, shouldExist) {
     const relationCollection = relationType === 'like'
       ? 'likedPosts'
       : 'reposts';
-
-    const relationRef = db.collection('users')
+        const relationRef = db.collection('users')
       .doc(req.user.uid)
       .collection(relationCollection)
       .doc(getRelationId(owner.uid, postId));
@@ -720,4 +719,479 @@ router.post(
   }
 );
 
+// Resolver una publicación y comprobar los permisos de lectura.
+async function resolveAccessiblePost(
+  db,
+  ownerLiraIdValue,
+  postIdValue,
+  viewerUid
+) {
+  const ownerLiraId = normalizeLiraId(ownerLiraIdValue);
+  const postId = typeof postIdValue === 'string'
+    ? postIdValue.trim()
+    : '';
+
+  if (!ownerLiraId || !postId || postId.length > 150) {
+    return { error: 'invalid' };
+  }
+
+  const owner = await findAccount(db, ownerLiraId);
+
+  if (!owner) {
+    return { error: 'owner_not_found' };
+  }
+
+  const postRef = getPostReference(db, owner.uid, postId);
+  const postSnapshot = await postRef.get();
+
+  if (!postSnapshot.exists) {
+    return { error: 'post_not_found' };
+  }
+
+  if (!await canViewPosts(db, owner, viewerUid)) {
+    return { error: 'forbidden' };
+  }
+
+  return {
+    owner,
+    postRef,
+    post: serializePost(postSnapshot)
+  };
+}
+
+function sendPostAccessError(res, error) {
+  if (error === 'invalid') {
+    return res.status(400).json({
+      success: false,
+      error: 'La publicación indicada no es válida.'
+    });
+  }
+
+  if (error === 'owner_not_found') {
+    return res.status(404).json({
+      success: false,
+      error: 'No se encontró la cuenta de esta publicación.'
+    });
+  }
+
+  if (error === 'post_not_found') {
+    return res.status(404).json({
+      success: false,
+      error: 'La publicación ya no existe.'
+    });
+  }
+
+  if (error === 'forbidden') {
+    return res.status(403).json({
+      success: false,
+      error: 'No tienes autorización para acceder a esta publicación.'
+    });
+  }
+
+  return res.status(500).json({
+    success: false,
+    error: 'No se pudo completar la operación.'
+  });
+}
+function serializeComment(document) {
+  const data = document.data() || {};
+  const createdAt = data.createdAt;
+
+  return {
+    id: document.id,
+    uid: data.uid || '',
+    liraId: data.liraId || '',
+    displayName: data.displayName || '',
+    photoUrl: data.photoUrl || null,
+    text: data.text || '',
+    createdAt: createdAt && typeof createdAt.toDate === 'function'
+      ? createdAt.toDate().toISOString()
+      : createdAt || null
+  };
+}
+
+// Consultar comentarios de una publicación.
+router.get(
+  '/posts/:ownerLiraId/:postId/comments',
+  async (req, res) => {
+    try {
+      const db = getDatabase();
+      const access = await resolveAccessiblePost(
+        db,
+        req.params.ownerLiraId,
+        req.params.postId,
+        req.user.uid
+      );
+
+      if (access.error) {
+        return sendPostAccessError(res, access.error);
+      }
+
+      const snapshot = await access.postRef
+        .collection('comments')
+        .orderBy('createdAt', 'desc')
+        .limit(50)
+        .get();
+
+      return res.json({
+        success: true,
+        result: {
+          comments: snapshot.docs.map(serializeComment),
+          total: snapshot.size
+        }
+      });
+    } catch (error) {
+      console.error('[POST_COMMENTS_GET_ERROR]', {
+        code: error.code || 'POST_COMMENTS_GET_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudieron cargar los comentarios.'
+      });
+    }
+  }
+);
+
+// Crear un comentario persistente.
+router.post(
+  '/posts/:ownerLiraId/:postId/comments',
+  async (req, res) => {
+    try {
+      const text = typeof req.body?.text === 'string'
+        ? req.body.text.trim()
+        : '';
+
+      if (!text || text.length > 1000) {
+        return res.status(400).json({
+          success: false,
+          error: 'El comentario debe tener entre 1 y 1000 caracteres.'
+        });
+      }
+
+      const db = getDatabase();
+      const access = await resolveAccessiblePost(
+        db,
+        req.params.ownerLiraId,
+        req.params.postId,
+        req.user.uid
+      );
+
+      if (access.error) {
+        return sendPostAccessError(res, access.error);
+      }
+
+      const profileSnapshot = await db.collection('users')
+        .doc(req.user.uid)
+        .get();
+
+      if (!profileSnapshot.exists) {
+        return res.status(404).json({
+          success: false,
+          error: 'No se encontró tu perfil.'
+        });
+      }
+
+      const profile = profileSnapshot.data() || {};
+      const normalizedId = normalizeLiraId(
+        profile.liraId || profile.normalizedLiraId || ''
+      );
+
+      const commentRef = access.postRef
+        .collection('comments')
+        .doc();
+
+      const comment = {
+        uid: req.user.uid,
+        liraId: normalizedId ? `@${normalizedId}` : '',
+        displayName: profile.displayName || '',
+        photoUrl: profile.photoUrl || null,
+        text,
+        createdAt: FieldValue.serverTimestamp()
+      };
+
+      await db.runTransaction(async transaction => {
+        const postSnapshot = await transaction.get(access.postRef);
+
+        if (!postSnapshot.exists) {
+          throw new Error('POST_NOT_FOUND');
+        }
+
+        transaction.set(commentRef, comment);
+        transaction.update(access.postRef, {
+          commentsCount: FieldValue.increment(1)
+        });
+      });
+
+      return res.status(201).json({
+        success: true,
+        result: {
+          comment: {
+            id: commentRef.id,
+            ...comment,
+            createdAt: new Date().toISOString()
+          }
+        }
+      });
+    } catch (error) {
+      if (error.message === 'POST_NOT_FOUND') {
+        return res.status(404).json({
+          success: false,
+          error: 'La publicación ya no existe.'
+        });
+      }
+
+      console.error('[POST_COMMENT_CREATE_ERROR]', {
+        code: error.code || 'POST_COMMENT_CREATE_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudo publicar el comentario.'
+      });
+    }
+  }
+);
+
+// Guardar una publicación.
+router.post(
+  '/posts/:ownerLiraId/:postId/save',
+  async (req, res) => {
+    try {
+      const db = getDatabase();
+      const access = await resolveAccessiblePost(
+        db,
+        req.params.ownerLiraId,
+        req.params.postId,
+        req.user.uid
+      );
+
+      if (access.error) {
+        return sendPostAccessError(res, access.error);
+      }
+
+      const savedRef = db.collection('users')
+        .doc(req.user.uid)
+        .collection('savedPosts')
+        .doc(getRelationId(access.owner.uid, req.params.postId));
+
+      await savedRef.set({
+        ownerUid: access.owner.uid,
+        ownerLiraId: access.owner.liraId,
+        postId: req.params.postId,
+        uid: req.user.uid,
+        createdAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+
+      return res.json({
+        success: true,
+        result: {
+          saved: true
+        }
+      });
+    } catch (error) {
+      console.error('[POST_SAVE_ERROR]', {
+        code: error.code || 'POST_SAVE_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudo guardar la publicación.'
+      });
+    }
+  }
+);
+
+// Quitar una publicación de guardados.
+router.delete(
+  '/posts/:ownerLiraId/:postId/save',
+  async (req, res) => {
+    try {
+      const db = getDatabase();
+      const access = await resolveAccessiblePost(
+        db,
+        req.params.ownerLiraId,
+        req.params.postId,
+        req.user.uid
+      );
+
+      if (access.error) {
+        return sendPostAccessError(res, access.error);
+      }
+
+      const savedRef = db.collection('users')
+        .doc(req.user.uid)
+        .collection('savedPosts')
+        .doc(getRelationId(access.owner.uid, req.params.postId));
+
+      await savedRef.delete();
+
+      return res.json({
+        success: true,
+        result: {
+          saved: false
+        }
+      });
+    } catch (error) {
+      console.error('[POST_UNSAVE_ERROR]', {
+        code: error.code || 'POST_UNSAVE_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudo quitar la publicación de guardados.'
+      });
+    }
+  }
+);
+
+// Consultar publicaciones guardadas por la cuenta autenticada.
+router.get('/posts/saved', async (req, res) => {
+  try {
+    const db = getDatabase();
+    const savedRef = db.collection('users')
+      .doc(req.user.uid)
+      .collection('savedPosts');
+
+    const snapshot = await savedRef
+      .orderBy('createdAt', 'desc')
+      .limit(PROFILE_POST_LIMIT)
+      .get();
+
+    const posts = await loadRelationPosts(
+      db,
+      snapshot,
+      req.user.uid
+    );
+
+    return res.json({
+      success: true,
+      result: {
+        posts,
+        total: snapshot.size
+      }
+    });
+  } catch (error) {
+    console.error('[POSTS_SAVED_GET_ERROR]', {
+      code: error.code || 'POSTS_SAVED_GET_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudieron cargar las publicaciones guardadas.'
+    });
+  }
+});
+
+// Reportar una publicación.
+router.post(
+  '/posts/:ownerLiraId/:postId/report',
+  async (req, res) => {
+    try {
+      const allowedReasons = new Set([
+        'spam',
+        'harassment',
+        'inappropriate',
+        'violence',
+        'false_information',
+        'other'
+      ]);
+
+      const reason = typeof req.body?.reason === 'string'
+        ? req.body.reason.trim()
+        : '';
+
+      const details = typeof req.body?.details === 'string'
+        ? req.body.details.trim()
+        : '';
+
+      if (!allowedReasons.has(reason)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Selecciona un motivo válido para el reporte.'
+        });
+      }
+
+      if (details.length > 500) {
+        return res.status(400).json({
+          success: false,
+          error: 'Los detalles no pueden superar los 500 caracteres.'
+        });
+      }
+
+      const db = getDatabase();
+      const access = await resolveAccessiblePost(
+        db,
+        req.params.ownerLiraId,
+        req.params.postId,
+        req.user.uid
+      );
+
+      if (access.error) {
+        return sendPostAccessError(res, access.error);
+      }
+
+      const reportId = crypto.createHash('sha256')
+        .update([
+          req.user.uid,
+          access.owner.uid,
+          req.params.postId
+        ].join('_'))
+        .digest('hex');
+
+      const reportRef = db.collection('postReports')
+        .doc(reportId);
+
+      const existingReport = await reportRef.get();
+
+      if (existingReport.exists) {
+        return res.json({
+          success: true,
+          result: {
+            reported: true,
+            alreadyReported: true
+          }
+        });
+      }
+
+      await reportRef.create({
+        reporterUid: req.user.uid,
+        ownerUid: access.owner.uid,
+        ownerLiraId: access.owner.liraId,
+        postId: req.params.postId,
+        reason,
+        details,
+        status: 'pending',
+        createdAt: FieldValue.serverTimestamp()
+      });
+
+      return res.status(201).json({
+        success: true,
+        result: {
+          reported: true,
+          alreadyReported: false
+        }
+      });
+    } catch (error) {
+      console.error('[POST_REPORT_ERROR]', {
+        code: error.code || 'POST_REPORT_ERROR',
+        message: error.message
+      });
+
+      return res.status(500).json({
+        success: false,
+        error: 'No se pudo enviar el reporte.'
+      });
+    }
+  }
+);
+
 module.exports = router;
+
+    
+    
