@@ -23,6 +23,7 @@ const socialRoute = require('./api/social-route');
 const connectionsRoute = require('./api/connections-route');
 const postsRoute = require('./api/posts-route');
 const storiesRoute = require('./api/stories-route');
+const notificationsRoute = require('./api/notifications-route');
 const projectsRoute = require('./api/projects-route');
 
 const {
@@ -141,6 +142,9 @@ app.use('/api', socialRoute);
 // API de conexiones: amigos, seguidores y seguidos.
 app.use('/api', connectionsRoute);
 
+// API del centro de notificaciones.
+app.use('/api', notificationsRoute);
+
 app.use('/api', postsRoute);
 
 // API de historias: publicación, consulta,
@@ -188,4 +192,3 @@ const PORT = config.server.port;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`LIRA AI activa en el puerto ${PORT}`);
 });
-
