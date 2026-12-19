@@ -2,6 +2,7 @@ package com.lira.ai
 
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.ImageView
 import androidx.compose.foundation.background
@@ -43,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Bitmap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -96,6 +96,7 @@ fun HomeScreen(
                             loading = false
                         }.onFailure { error ->
                             loadError = error.message
+                                ?: "No se pudieron cargar las publicaciones."
                             loading = false
                         }
                     }
@@ -373,7 +374,7 @@ private fun CreateMenuDialog(
             )
         },
         text = {
-            Column(
+                        Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -748,7 +749,7 @@ private fun FeedSelector(
 @Composable
 private fun PostCard(
     post: LiraPost,
-    liked: Boolean,
+        liked: Boolean,
     reposted: Boolean,
     saved: Boolean,
     onLikeChanged: (Boolean) -> Unit,
@@ -1123,7 +1124,7 @@ private fun PostCard(
                         onValueChange = {
                             if (it.length <= 1000) commentText = it
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier.fillMaxWidth(),
                         placeholder = {
                             Text("Escribe un comentario…")
                         },
@@ -1177,7 +1178,7 @@ private fun PostCard(
             }
         )
     }
-        if (showReport) {
+    if (showReport) {
         AlertDialog(
             onDismissRequest = {
                 if (!sendingReport) showReport = false
