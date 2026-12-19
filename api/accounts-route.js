@@ -125,7 +125,8 @@ router.get('/accounts/profile', async (req, res) => {
           liraId: `@${normalizedLiraId}`,
           displayName: profile.displayName || '',
           email: profile.email || req.user.email || '',
-          photoUrl: profile.photoUrl || null
+          photoUrl: profile.photoUrl || null,
+          isPrivate: profile.isPrivate === true
         }
       }
     });
@@ -139,6 +140,63 @@ router.get('/accounts/profile', async (req, res) => {
     return res.status(500).json({
       success: false,
       error: 'No se pudo consultar el perfil de LIRA.'
+    });
+  }
+});
+
+// Actualizar la privacidad de la cuenta autenticada.
+router.patch('/accounts/profile/privacy', async (req, res) => {
+  const body = req.body;
+
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body) ||
+    typeof body.isPrivate !== 'boolean'
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'Debes indicar un estado de privacidad válido.'
+    });
+  }
+
+  try {
+    const db = getDatabase();
+
+    const profileRef = db
+      .collection('users')
+      .doc(req.user.uid);
+
+    const profileSnapshot = await profileRef.get();
+
+    if (!profileSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        error: 'No se encontró tu perfil de LIRA.'
+      });
+    }
+
+    await profileRef.update({
+      isPrivate: body.isPrivate,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+
+    return res.json({
+      success: true,
+      result: {
+        isPrivate: body.isPrivate
+      }
+    });
+
+  } catch (error) {
+    console.error('[ACCOUNT_PRIVACY_UPDATE_ERROR]', {
+      code: error.code || 'ACCOUNT_PRIVACY_UPDATE_ERROR',
+      message: error.message
+    });
+
+    return res.status(500).json({
+      success: false,
+      error: 'No se pudo actualizar la privacidad de la cuenta.'
     });
   }
 });
@@ -348,8 +406,7 @@ router.post('/accounts/profile', async (req, res) => {
       }, {
         merge: true
       });
-
-      return {
+            return {
         liraId,
         displayName
       };
@@ -379,6 +436,7 @@ router.post('/accounts/profile', async (req, res) => {
     });
   }
 });
+
 // Buscar una cuenta mediante su identificador exacto.
 router.get('/accounts/search', async (req, res) => {
   const normalizedLiraId = normalizeLiraId(req.query.liraId);
@@ -397,7 +455,8 @@ router.get('/accounts/search', async (req, res) => {
       .collection('liraIds')
       .doc(normalizedLiraId)
       .get();
-        if (!identifierSnapshot.exists) {
+
+    if (!identifierSnapshot.exists) {
       return res.status(404).json({
         success: false,
         error: 'No se encontró ninguna cuenta con ese identificador LIRA.'
@@ -624,6 +683,7 @@ router.get('/accounts/search-many', async (req, res) => {
     });
   }
 });
+
 // Consultar el perfil público de otra cuenta LIRA.
 router.get('/accounts/public/:liraId', async (req, res) => {
   const normalizedLiraId = normalizeLiraId(req.params.liraId);
@@ -718,7 +778,6 @@ router.get('/accounts/public/:liraId', async (req, res) => {
     });
   }
 });
-
 // Recomendar cuentas públicas según conexiones en común.
 // Las cuentas privadas, ya seguidas y con solicitud pendiente
 // quedan excluidas de los resultados.
@@ -928,4 +987,3 @@ router.get('/accounts/recommendations', async (req, res) => {
 });
 
 module.exports = router;
-    
