@@ -297,6 +297,8 @@ fun LIRAApp() {
                             "explore" -> currentScreen = "explore"
                             "create" -> currentScreen = "create"
                             "stickers" -> currentScreen = "stickers"
+                            "storyCreate" -> currentScreen = "storyCreate"
+                            "videoCreate" -> currentScreen = "videoCreate"
                             "profile" -> currentScreen = "profile"
                             "group" -> currentScreen = "group"
                         }
@@ -346,7 +348,7 @@ fun LIRAApp() {
                 )
 
                 "create" -> LiraPostMediaEditor(
-                    onBack = { currentScreen = "home" },
+                                      onBack = { currentScreen = "home" },
                     onPostPublished = { _ ->
                         currentScreen = "home"
                     }
@@ -354,6 +356,17 @@ fun LIRAApp() {
 
                 "stickers" -> LiraStickerScreen(
                     onBack = { currentScreen = "home" }
+                )
+
+                "storyCreate" -> LiraStoryCreateScreen(
+                    onBack = { currentScreen = "home" },
+                    onStoryPublished = { _ -> currentScreen = "home" }
+                )
+
+                "videoCreate" -> LiraPostMediaEditor(
+                    onBack = { currentScreen = "home" },
+                    onPostPublished = { _ -> currentScreen = "home" },
+                    videoOnly = true
                 )
 
                 "profile" -> LiraProfileScreen(
@@ -685,7 +698,7 @@ fun CompleteProfileScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         OutlinedTextField(
-            value = liraId,
+                      value = liraId,
             onValueChange = {
                 liraId = it.replace(" ", "").lowercase()
                 errorMessage = ""
@@ -1034,8 +1047,7 @@ fun AuthScreen(
                             if (!result.isSuccessful) {
                                 isLoading = false
                                 errorMessage =
-                                    result.exception?.localizedMessage
-                                        ?: "No se pudo completar la autenticación."
+                                                                        ?: "No se pudo completar la autenticación."
                                 return@addOnCompleteListener
                             }
 
