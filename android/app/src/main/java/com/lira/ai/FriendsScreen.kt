@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.graphics.BitmapFactory
@@ -84,6 +85,12 @@ private enum class FriendsTab(
         endpoint = "following",
         emptyTitle = "Todavía no sigues cuentas",
         emptyDescription = "Encuentra personas y proyectos para seguir en LIRA."
+    ),
+    REQUESTS(
+        label = "Solicitudes",
+        endpoint = "requests",
+        emptyTitle = "No tienes solicitudes pendientes",
+        emptyDescription = "Cuando alguien solicite seguir tu cuenta, aparecerá aquí."
     );
 
     companion object {
@@ -91,6 +98,7 @@ private enum class FriendsTab(
             return when (value.lowercase()) {
                 "followers" -> FOLLOWERS
                 "following" -> FOLLOWING
+                "requests" -> REQUESTS
                 else -> FRIENDS
             }
         }
@@ -127,6 +135,15 @@ fun FriendsScreen(
     }
     var requestVersion by remember {
         mutableIntStateOf(0)
+    }
+    var followRequests by remember {
+        mutableStateOf<List<LiraFollowRequest>>(emptyList())
+    }
+    var isLoadingRequests by remember {
+        mutableStateOf(false)
+    }
+    var resolvingRequestIds by remember {
+        mutableStateOf<Set<String>>(emptySet())
     }
 
     fun loadConnections(reset: Boolean) {
@@ -189,15 +206,93 @@ fun FriendsScreen(
         }
     }
 
+    fun loadFollowRequests() {
+        if (isLoadingRequests) return
+
+        isLoadingRequests = true
+        errorMessage = ""
+
+        LiraSocialApi.getFollowRequests { result ->
+            isLoadingRequests = false
+
+            result.fold(
+                onSuccess = { loadedRequests ->
+                    followRequests = loadedRequests
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
+                        ?: "No se pudieron cargar las solicitudes."
+                }
+            )
+        }
+    }
+
+    fun refreshCurrentTab() {
+        if (selectedTab == FriendsTab.REQUESTS) {
+            loadFollowRequests()
+        } else {
+            loadConnections(reset = true)
+        }
+    }
+
+    fun resolveRequest(
+        request: LiraFollowRequest,
+        accept: Boolean
+    ) {
+        if (request.uid in resolvingRequestIds) return
+
+        resolvingRequestIds = resolvingRequestIds + request.uid
+        errorMessage = ""
+
+        val callback: (Result<Unit>) -> Unit = { result ->
+            resolvingRequestIds = resolvingRequestIds - request.uid
+
+            result.fold(
+                onSuccess = {
+                    followRequests = followRequests.filterNot {
+                        it.uid == request.uid
+                    }
+                },
+                onFailure = { error ->
+                    errorMessage = error.localizedMessage
+                        ?: if (accept) {
+                            "No se pudo aceptar la solicitud."
+                        } else {
+                            "No se pudo rechazar la solicitud."
+                        }
+                }
+            )
+        }
+
+        if (accept) {
+            LiraSocialApi.acceptFollowRequest(
+                liraId = request.liraId,
+                callback = callback
+            )
+        } else {
+            LiraSocialApi.rejectFollowRequest(
+                liraId = request.liraId,
+                callback = callback
+            )
+        }
+    }
+
     LaunchedEffect(selectedTab) {
         requestVersion++
         connections = emptyList()
+        followRequests = emptyList()
         nextCursor = null
         hasMore = false
         isLoading = false
         isLoadingMore = false
+        isLoadingRequests = false
         errorMessage = ""
-        loadConnections(reset = true)
+
+        if (selectedTab == FriendsTab.REQUESTS) {
+            loadFollowRequests()
+        } else {
+            loadConnections(reset = true)
+        }
     }
 
     Surface(
@@ -210,11 +305,13 @@ fun FriendsScreen(
             FriendsTopBar(
                 onBack = onBack,
                 onRefresh = {
-                    if (!isLoading && !isLoadingMore) {
-                        loadConnections(reset = true)
-                    }
+                    refreshCurrentTab()
                 },
-                refreshing = isLoading || isLoadingMore
+                refreshing = if (selectedTab == FriendsTab.REQUESTS) {
+                    isLoadingRequests
+                } else {
+                    isLoading || isLoadingMore
+                }
             )
 
             Column(
@@ -263,47 +360,89 @@ fun FriendsScreen(
             if (errorMessage.isNotBlank()) {
                 FriendsErrorPanel(
                     message = errorMessage,
+                    title = if (selectedTab == FriendsTab.REQUESTS) {
+                        "No se pudieron cargar las solicitudes"
+                    } else {
+                        "No se pudieron cargar las conexiones"
+                    },
                     onRetry = {
-                        if (!isLoading && !isLoadingMore) {
+                        if (selectedTab == FriendsTab.REQUESTS) {
+                            loadFollowRequests()
+                        } else if (!isLoading && !isLoadingMore) {
                             loadConnections(reset = true)
                         }
                     }
                 )
             }
 
-            AnimatedContent(
-                targetState = Triple(
-                    isLoading && connections.isEmpty(),
-                    connections.isEmpty(),
-                    selectedTab
-                ),
-                transitionSpec = {
-                    fadeIn(tween(180)) togetherWith
-                        fadeOut(tween(120))
-                },
-                label = "friends_content"
-            ) { state ->
+            if (selectedTab == FriendsTab.REQUESTS) {
                 when {
-                    state.first -> {
-                        FriendsLoadingState()
+                    isLoadingRequests && followRequests.isEmpty() -> {
+                        FriendsLoadingState(
+                            label = "Cargando solicitudes..."
+                        )
                     }
 
-                    state.second && errorMessage.isBlank() -> {
-                        FriendsEmptyState(tab = state.third)
+                    followRequests.isEmpty() && errorMessage.isBlank() -> {
+                        FriendsEmptyState(tab = FriendsTab.REQUESTS)
                     }
 
                     else -> {
-                        FriendsConnectionList(
-                            connections = connections,
-                            isLoadingMore = isLoadingMore,
-                            hasMore = hasMore,
+                        FriendsFollowRequestsList(
+                            requests = followRequests,
+                            resolvingRequestIds = resolvingRequestIds,
                             onOpenProfile = onOpenProfile,
-                            onLoadMore = {
-                                if (!isLoading && !isLoadingMore) {
-                                    loadConnections(reset = false)
-                                }
+                            onAccept = { request ->
+                                resolveRequest(
+                                    request = request,
+                                    accept = true
+                                )
+                            },
+                            onReject = { request ->
+                                
+                                resolveRequest(
+                                    request = request,
+                                    accept = false
+                                )
                             }
                         )
+                    }
+                }
+            } else {
+                AnimatedContent(
+                    targetState = Triple(
+                        isLoading && connections.isEmpty(),
+                        connections.isEmpty(),
+                        selectedTab
+                    ),
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith
+                            fadeOut(tween(120))
+                    },
+                    label = "friends_content"
+                ) { state ->
+                    when {
+                        state.first -> {
+                            FriendsLoadingState()
+                        }
+
+                        state.second && errorMessage.isBlank() -> {
+                            FriendsEmptyState(tab = state.third)
+                        }
+
+                        else -> {
+                            FriendsConnectionList(
+                                connections = connections,
+                                isLoadingMore = isLoadingMore,
+                                hasMore = hasMore,
+                                onOpenProfile = onOpenProfile,
+                                onLoadMore = {
+                                    if (!isLoading && !isLoadingMore) {
+                                        loadConnections(reset = false)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -398,7 +537,7 @@ private fun FriendsTabs(
     selectedTab: FriendsTab,
     onSelect: (FriendsTab) -> Unit
 ) {
-     Row(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
@@ -459,6 +598,200 @@ private fun FriendsTabs(
         }
     }
 }
+
+@Composable
+private fun FriendsFollowRequestsList(
+    requests: List<LiraFollowRequest>,
+    resolvingRequestIds: Set<String>,
+    onOpenProfile: (String) -> Unit,
+    onAccept: (LiraFollowRequest) -> Unit,
+    onReject: (LiraFollowRequest) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        item {
+            Text(
+                text = if (requests.size == 1) {
+                    "1 solicitud pendiente"
+                } else {
+                    "${requests.size} solicitudes pendientes"
+                },
+                color = FriendsMuted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(
+                    start = 4.dp,
+                    top = 8.dp,
+                    bottom = 3.dp
+                )
+            )
+        }
+
+        items(
+            items = requests,
+            key = { it.uid }
+        ) { request ->
+            FriendsFollowRequestCard(
+                request = request,
+                isResolving = request.uid in resolvingRequestIds,
+                onOpenProfile = {
+                    onOpenProfile(request.liraId)
+                },
+                onAccept = {
+                    onAccept(request)
+                },
+                onReject = {
+                    onReject(request)
+                }
+            )
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun FriendsFollowRequestCard(
+    request: LiraFollowRequest,
+    isResolving: Boolean,
+    onOpenProfile: () -> Unit,
+    onAccept: () -> Unit,
+    onReject: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(17.dp))
+            .background(FriendsSurface)
+            .padding(13.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ConnectionAvatar(
+                name = request.displayName,
+                liraId = request.liraId,
+                photoUrl = request.photoUrl,
+                size = 51
+            )
+
+            Spacer(modifier = Modifier.width(13.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(onClick = onOpenProfile)
+                    .padding(vertical = 5.dp)
+            ) {
+                Text(
+                    text = request.displayName.ifBlank {
+                        request.liraId
+                    },
+                    color = FriendsWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "@${request.liraId.removePrefix("@")}",
+                    color = FriendsMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(5.dp))
+
+                Text(
+                    text = "Quiere seguirte",
+                    color = FriendsAccent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            TextButton(
+                onClick = onOpenProfile
+            ) {
+                Text(
+                    text = "Perfil",
+                    color = FriendsMuted,
+                    fontSize = 10.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(11.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            TextButton(
+                onClick = onReject,
+                enabled = !isResolving,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(FriendsSurfaceRaised)
+            ) {
+                Text(
+                    text = "Rechazar",
+                    color = if (isResolving) {
+                        FriendsMuted
+                    } else {
+                        FriendsWhite
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            TextButton(
+                onClick = onAccept,
+                enabled = !isResolving,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(FriendsAccent.copy(alpha = 0.18f))
+            ) {
+                if (isResolving) {
+                    CircularProgressIndicator(
+                        color = FriendsAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = "Procesando",
+                        color = FriendsAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Text(
+                        text = "Aceptar",
+                        color = FriendsAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FriendsConnectionList(
     connections: List<LiraConnection>,
@@ -727,7 +1060,9 @@ private fun ConnectionAvatar(
 }
 
 @Composable
-private fun FriendsLoadingState() {
+private fun FriendsLoadingState(
+    label: String = "Cargando conexiones..."
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -746,7 +1081,7 @@ private fun FriendsLoadingState() {
             Spacer(modifier = Modifier.height(13.dp))
 
             Text(
-                text = "Cargando conexiones...",
+                text = label,
                 color = FriendsMuted,
                 fontSize = 12.sp
             )
@@ -798,7 +1133,7 @@ private fun FriendsEmptyState(
                 color = FriendsMuted,
                 fontSize = 12.sp,
                 lineHeight = 19.sp,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
     }
@@ -807,6 +1142,7 @@ private fun FriendsEmptyState(
 @Composable
 private fun FriendsErrorPanel(
     message: String,
+    title: String = "No se pudieron cargar las conexiones",
     onRetry: () -> Unit
 ) {
     Column(
@@ -821,7 +1157,7 @@ private fun FriendsErrorPanel(
             .padding(15.dp)
     ) {
         Text(
-            text = "No se pudieron cargar las conexiones",
+            text = title,
             color = FriendsError,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
@@ -848,3 +1184,4 @@ private fun FriendsErrorPanel(
         }
     }
 }
+
