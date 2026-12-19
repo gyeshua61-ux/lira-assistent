@@ -583,6 +583,7 @@ router.get('/projects/discover', async (req, res) => {
     return handleError(res, error, 'DISCOVER');
   }
 });
+
 // Consultar un proyecto propio.
 router.get('/projects/:projectId', (req, res) => {
   try {
@@ -637,22 +638,19 @@ router.patch(
         );
       }
 
-      const db = getDatabase();
-
-      const publicReference = getPublicProjectReference(
-        db,
-        req.user.uid,
-        projectId
-      );
-
+      // Para publicar se comprueba primero que el perfil
+      // exista, tenga un identificador LIRA válido y sea público.
+      // Para retirar la publicación no se exige Firestore:
+      // la privacidad debe poder aplicarse aunque el índice
+      // remoto no esté disponible.
       if (body.isPublic) {
         await getPublicOwnerProfile(req.user.uid);
-      } else {
-        // Eliminar primero el índice evita que el proyecto
-        // siga apareciendo mientras se actualiza la memoria.
-        await publicReference.delete();
       }
 
+      // El estado de privacidad se guarda primero en la memoria.
+      // Descubrir vuelve a consultar esta propiedad antes de
+      // devolver un proyecto, por lo que un índice antiguo no
+      // puede hacer visible un proyecto que ya es privado.
       const project = mutateMemory(
         req.user.uid,
         memory => {
@@ -696,7 +694,17 @@ router.patch(
       }
 
       if (body.isPublic) {
+        // Publicar en el índice después de guardar el estado
+        // en memoria. Si falla Firestore, se revierte a privado.
         try {
+          const db = getDatabase();
+
+          const publicReference = getPublicProjectReference(
+            db,
+            req.user.uid,
+            projectId
+          );
+
           await publicReference.set({
             ownerUid: req.user.uid,
             projectId,
@@ -748,6 +756,25 @@ router.patch(
           }
 
           throw error;
+        }
+      } else {
+        // La memoria ya contiene isPublic=false.
+        // La eliminación del índice es una limpieza secundaria:
+        // si Firestore falla, Descubrir igualmente excluirá
+        // este proyecto porque vuelve a comprobar la memoria.
+        try {
+          const db = getDatabase();
+
+          await getPublicProjectReference(
+            db,
+            req.user.uid,
+            projectId
+          ).delete();
+        } catch (error) {
+          console.error('[PROJECTS_UNPUBLISH_INDEX_ERROR]', {
+            code: error.code || 'PROJECTS_UNPUBLISH_INDEX_ERROR',
+            message: error.message
+          });
         }
       }
 
@@ -818,10 +845,9 @@ router.patch('/projects/:projectId', (req, res) => {
     return handleError(res, error, 'UPDATE');
   }
 });
-
 // Eliminar un proyecto propio.
 // No permite eliminarlo mientras existan elementos vinculados.
-router.delete('/projects/:projectId', (req, res) => {
+router.delete('/projects/:projectId', async (req, res) => {
   try {
     const projectId = validateProjectId(
       req.params.projectId
@@ -890,21 +916,24 @@ router.delete('/projects/:projectId', (req, res) => {
       );
     }
 
-    // Si falla la limpieza del índice, el proyecto eliminado
-    // seguirá sin mostrarse porque Descubrir vuelve a comprobar
-    // que exista y continúe publicado en la memoria del propietario.
-    getPublicProjectReference(
-      getDatabase(),
-      req.user.uid,
-      projectId
-    )
-      .delete()
-      .catch(error => {
-        console.error('[PROJECTS_DELETE_INDEX_ERROR]', {
-          code: error.code || 'PROJECTS_DELETE_INDEX_ERROR',
-          message: error.message
-        });
+    // El proyecto ya fue eliminado de la memoria.
+    // La limpieza de Firestore es secundaria: si falla,
+    // Descubrir no lo devolverá porque comprueba que el
+    // proyecto siga existiendo y marcado como público.
+    try {
+      const db = getDatabase();
+
+      await getPublicProjectReference(
+        db,
+        req.user.uid,
+        projectId
+      ).delete();
+    } catch (error) {
+      console.error('[PROJECTS_DELETE_INDEX_ERROR]', {
+        code: error.code || 'PROJECTS_DELETE_INDEX_ERROR',
+        message: error.message
       });
+    }
 
     return res.json({
       success: true,
