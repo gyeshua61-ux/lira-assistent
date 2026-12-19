@@ -21,7 +21,8 @@ data class LiraAccountProfileLookup(
     val exists: Boolean,
     val profile: LiraAccountProfile?,
     val email: String?,
-    val photoUrl: String?
+    val photoUrl: String?,
+    val isPrivate: Boolean = false
 )
 
 data class LiraAccountSearchResult(
@@ -120,6 +121,10 @@ object LiraAccountsApi {
 
                         val emailValue = profileData.opt("email")
                         val photoValue = profileData.opt("photoUrl")
+                        val isPrivate = profileData.optBoolean(
+                            "isPrivate",
+                            false
+                        )
 
                         val email = if (
                             emailValue == null ||
@@ -145,7 +150,8 @@ object LiraAccountsApi {
                                     exists = true,
                                     profile = profile,
                                     email = email,
-                                    photoUrl = photoUrl
+                                    photoUrl = photoUrl,
+                                    isPrivate = isPrivate
                                 )
                             )
                         )
@@ -155,6 +161,55 @@ object LiraAccountsApi {
                             Result.failure(
                                 Exception(
                                     "La respuesta del perfil no es válida.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
+
+    // Actualizar la privacidad de la cuenta autenticada.
+    fun updateAccountPrivacy(
+        isPrivate: Boolean,
+        callback: (Result<Boolean>) -> Unit
+    ) {
+        val body = JSONObject().apply {
+            put("isPrivate", isPrivate)
+        }
+
+        request(
+            method = "PATCH",
+            path = "/api/accounts/profile/privacy",
+            body = body
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val data = json.getJSONObject("result")
+                        val savedValue = data.getBoolean("isPrivate")
+
+                        if (savedValue != isPrivate) {
+                            callback(
+                                Result.failure(
+                                    Exception(
+                                        "El servidor no confirmó el cambio de privacidad."
+                                    )
+                                )
+                            )
+                        } else {
+                            callback(Result.success(savedValue))
+                        }
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "La respuesta de privacidad no es válida.",
                                     error
                                 )
                             )
@@ -319,8 +374,7 @@ object LiraAccountsApi {
             }
         }
     }
-
-    // Buscar una cuenta mediante su identificador exacto.
+        // Buscar una cuenta mediante su identificador exacto.
     // Se conserva para las invitaciones de grupos y otros módulos.
     fun searchAccount(
         liraId: String,
@@ -645,8 +699,7 @@ object LiraAccountsApi {
             )
         }
     }
-
-    // Validar formato del identificador.
+        // Validar formato del identificador.
     private fun isValidLiraId(value: String): Boolean {
         val normalized = value
             .trim()
