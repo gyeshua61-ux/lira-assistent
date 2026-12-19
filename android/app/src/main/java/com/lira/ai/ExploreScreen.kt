@@ -131,6 +131,10 @@ fun ExploreScreen(
         mutableStateOf(false)
     }
 
+    var searchRequestVersion by remember {
+        mutableStateOf(0)
+    }
+
     var searchResults by remember {
         mutableStateOf<List<LiraAccountSearchResult>>(emptyList())
     }
@@ -225,14 +229,21 @@ fun ExploreScreen(
         }
     }
 
-    fun searchAccounts(query: String) {
+    fun searchAccounts(
+        query: String,
+        requestVersion: Int
+    ) {
         val cleanQuery = query.trim()
 
-        if (cleanQuery.length < 2) {
-            searchResults = emptyList()
-            searchError = ""
-            searchPerformed = false
+        if (cleanQuery.length !in 2..40) {
             isSearching = false
+            searchResults = emptyList()
+            searchPerformed = cleanQuery.length > 40
+            searchError = if (cleanQuery.length > 40) {
+                "La búsqueda no puede superar los 40 caracteres."
+            } else {
+                ""
+            }
             return
         }
 
@@ -241,7 +252,10 @@ fun ExploreScreen(
         searchPerformed = true
 
         LiraAccountsApi.searchAccounts(cleanQuery) { result ->
-            if (searchText.trim() != cleanQuery) {
+            if (
+                requestVersion != searchRequestVersion ||
+                searchText.trim() != cleanQuery
+            ) {
                 return@searchAccounts
             }
 
@@ -297,20 +311,30 @@ fun ExploreScreen(
     }
 
     LaunchedEffect(searchText) {
+        searchRequestVersion += 1
+        val requestVersion = searchRequestVersion
         val cleanQuery = searchText.trim()
 
         searchError = ""
         searchResults = emptyList()
         searchPerformed = false
+        isSearching = false
 
         if (cleanQuery.length < 2) {
-            isSearching = false
+            return@LaunchedEffect
+        }
+
+        if (cleanQuery.length > 40) {
+            searchPerformed = true
+            searchError = "La búsqueda no puede superar los 40 caracteres."
             return@LaunchedEffect
         }
 
         delay(350)
 
-        searchAccounts(cleanQuery)
+        if (requestVersion == searchRequestVersion) {
+            searchAccounts(cleanQuery, requestVersion)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -374,7 +398,7 @@ fun ExploreScreen(
             }
 
             item {
-                Column(
+                                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
@@ -402,9 +426,11 @@ fun ExploreScreen(
                         ),
                         keyboardActions = KeyboardActions(
                             onSearch = {
-                                if (searchText.trim().length >= 2) {
-                                    searchAccounts(searchText)
-                                }
+                                searchRequestVersion += 1
+                                searchAccounts(
+                                    searchText,
+                                    searchRequestVersion
+                                )
                             }
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -772,7 +798,7 @@ fun ExploreScreen(
                         }
                     }
                 }
-            }
+                            }
                         if (
                 !isLoadingGroups &&
                 groupsError.isBlank() &&
@@ -1045,3 +1071,4 @@ private fun EmptyExploreState(
         )
     }
 }
+                
