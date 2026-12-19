@@ -298,7 +298,6 @@ fun LIRAApp() {
                             "create" -> currentScreen = "create"
                             "stickers" -> currentScreen = "stickers"
                             "storyCreate" -> currentScreen = "storyCreate"
-                            "videoCreate" -> currentScreen = "videoCreate"
                                                         "videoCreate" -> currentScreen = "videoCreate"
                             "videos" -> currentScreen = "videos"
                             "projects" -> currentScreen = "projects"
@@ -599,8 +598,34 @@ fun ProfileCheckScreen(
                 fontSize = 14.sp
             )
         }
-    }
+            }
 }
+
+
+@Composable
+fun ProfileCheckErrorScreen(
+    onRetry: () -> Unit,
+    onLogout: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LiraBackground)
+            .padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "No pudimos verificar tu perfil",
+            color = LiraWhite,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "Comprueba tu conexión e inténtalo nuevamente. Tu sesión sigue protegida.",
             color = LiraMuted,
             fontSize = 14.sp
         )
@@ -873,7 +898,7 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(65.dp))
 
         // Espacio reservado para el futuro logo oficial de LIRA.
-        Spacer(modifier = Modifier.height(80.dp))
+                Spacer(modifier = Modifier.height(80.dp))
 
         Text(
             text = if (isRegister) "Crear cuenta" else "Iniciar sesión",
@@ -1173,7 +1198,7 @@ fun PasswordRecoveryScreen(
             colors = authFieldColors(),
             enabled = !isLoading && !emailSent
         )
-
+        
         Spacer(modifier = Modifier.height(18.dp))
 
         if (message.isNotBlank()) {
@@ -1384,7 +1409,7 @@ fun authFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = LiraWhite,
     focusedPlaceholderColor = LiraMuted,
     unfocusedPlaceholderColor = LiraMuted
-    
+
 )
 @Composable
 fun LiraNotificationsScreen(
@@ -1474,7 +1499,7 @@ fun LiraNotificationsScreen(
 
     fun markNotificationAsRead(
         notification: LiraNotificationItem
-    ) {
+            ) {
         if (notification.isRead) return
 
         val callback: (Result<LiraNotificationMutation>) -> Unit =
@@ -1773,7 +1798,7 @@ fun LiraNotificationsScreen(
 
         if (errorMessage.isNotBlank() && notifications.isNotEmpty()) {
             Text(
-                text = errorMessage,
+                                text = errorMessage,
                 color = LiraError,
                 fontSize = 12.sp
             )
