@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.graphics.BitmapFactory
@@ -51,7 +50,8 @@ private val profileImageHandler = Handler(Looper.getMainLooper())
 fun LiraProfileScreen(
     onLogout: () -> Unit,
     onBack: () -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onOpenConnections: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -399,7 +399,7 @@ fun LiraProfileScreen(
             CircularProgressIndicator(color = ProfileWhite)
             Spacer(modifier = Modifier.height(25.dp))
         } else {
-            
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -431,7 +431,11 @@ fun LiraProfileScreen(
                     Text(externalLink, color = Color(0xFFB8C7E0), fontSize = 12.sp)
                 }
                 Spacer(modifier = Modifier.height(24.dp))
-                ProfileStatistics(stats = socialStats, error = socialError)
+                ProfileStatistics(
+                    stats = socialStats,
+                    error = socialError,
+                    onOpenConnections = onOpenConnections
+                )
                 Spacer(modifier = Modifier.height(22.dp))
                 if (!isEditing) {
                     ProfileActionButtons(
@@ -473,7 +477,7 @@ fun LiraProfileScreen(
                 Text(
                     text = "Fotografía y portada",
                     color = ProfileWhite,
-                    fontSize = 17.sp,
+                                        fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.Start)
                 )
@@ -775,7 +779,8 @@ fun LiraProfileScreen(
 @Composable
 private fun ProfileStatistics(
     stats: LiraSocialStats?,
-    error: String
+    error: String,
+    onOpenConnections: (String) -> Unit
 ) {
     if (stats == null) {
         Text(
@@ -793,18 +798,34 @@ private fun ProfileStatistics(
         verticalAlignment = Alignment.CenterVertically
     ) {
         ProfileStatisticItem(stats.posts, "Publicaciones")
-        ProfileStatisticItem(stats.followers, "Seguidores")
-        ProfileStatisticItem(stats.following, "Seguidos")
+        ProfileStatisticItem(
+            value = stats.followers,
+            label = "Seguidores",
+            onClick = { onOpenConnections("followers") }
+        )
+        ProfileStatisticItem(
+            value = stats.following,
+            label = "Seguidos",
+            onClick = { onOpenConnections("following") }
+        )
     }
 }
 
 @Composable
 private fun ProfileStatisticItem(
-    
     value: Int,
-    label: String
+    label: String,
+    onClick: (() -> Unit)? = null
 ) {
     Column(
+        modifier = if (onClick != null) {
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        } else {
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -946,15 +967,4 @@ private fun ProfileTopAction(
 private fun profileFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = ProfileWhite,
     unfocusedTextColor = ProfileWhite,
-    focusedBorderColor = ProfileWhite,
-    unfocusedBorderColor = ProfileBorder,
-    focusedLabelColor = ProfileWhite,
-    unfocusedLabelColor = ProfileMuted,
-    cursorColor = ProfileWhite,
-    focusedPlaceholderColor = ProfileMuted,
-    unfocusedPlaceholderColor = ProfileMuted
-)
-
-
-
-
+    focused
