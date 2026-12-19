@@ -12,24 +12,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -56,15 +54,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -139,7 +139,7 @@ private fun postEditorResolveContentType(
         "mp4" -> "video/mp4"
         "mov" -> "video/quicktime"
         "webm" -> "video/webm"
-        else -> cleanType ?: ""
+        else -> cleanType.orEmpty()
     }
 }
 
@@ -229,38 +229,34 @@ private fun postEditorCreateImagePreview(
     uri: Uri
 ): Bitmap? {
     return try {
-        val options = BitmapFactory.Options().apply {
+        val bounds = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
         }
 
         context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
+            BitmapFactory.decodeStream(it, null, bounds)
         }
 
-        if (options.outWidth <= 0 || options.outHeight <= 0) {
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             return null
         }
 
         var sampleSize = 1
 
         while (
-            options.outWidth / sampleSize > 1600 ||
-            options.outHeight / sampleSize > 1600
+            bounds.outWidth / sampleSize > 1600 ||
+            bounds.outHeight / sampleSize > 1600
         ) {
             sampleSize *= 2
         }
 
-        val decodeOptions = BitmapFactory.Options().apply {
+        val options = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.RGB_565
         }
 
         context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(
-                it,
-                null,
-                decodeOptions
-            )
+            BitmapFactory.decodeStream(it, null, options)
         }
     } catch (_: Exception) {
         null
@@ -377,11 +373,17 @@ fun LiraPostMediaEditor(
         }
     }
 
-    val previewPlayer = remember(selectedUri, mediaInfo?.contentType) {
+    val previewPlayer = remember(
+        selectedUri,
+        mediaInfo?.contentType
+    ) {
         val uri = selectedUri
         val type = mediaInfo?.contentType
 
-        if (uri != null && type in postEditorVideoTypes) {
+        if (
+            uri != null &&
+            type?.let { it in postEditorVideoTypes } == true
+        ) {
             ExoPlayer.Builder(context)
                 .build()
                 .apply {
@@ -400,8 +402,7 @@ fun LiraPostMediaEditor(
             previewPlayer?.release()
         }
     }
-
-    LaunchedEffect(selectedUri) {
+        LaunchedEffect(selectedUri) {
         val uri = selectedUri
 
         if (uri == null) {
@@ -429,8 +430,11 @@ fun LiraPostMediaEditor(
                     displayName
                 )
 
-                val isImage = contentType in postEditorImageTypes
-                val isVideo = contentType in postEditorVideoTypes
+                val isImage =
+                    contentType in postEditorImageTypes
+
+                val isVideo =
+                    contentType in postEditorVideoTypes
 
                 if (!isImage && !isVideo) {
                     throw IOException(
@@ -474,6 +478,8 @@ fun LiraPostMediaEditor(
             if (selectedUri == uri) {
                 mediaInfo = inspected
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             if (selectedUri == uri) {
                 selectedUri = null
@@ -500,13 +506,12 @@ fun LiraPostMediaEditor(
 
             coroutineScope.launch {
                 try {
-                    val maximumBytes = if (
-                        info.contentType in postEditorVideoTypes
-                    ) {
-                        POST_EDITOR_MAX_VIDEO_BYTES
-                    } else {
-                        POST_EDITOR_MAX_IMAGE_BYTES
-                    }
+                    val maximumBytes =
+                        if (info.contentType in postEditorVideoTypes) {
+                            POST_EDITOR_MAX_VIDEO_BYTES
+                        } else {
+                            POST_EDITOR_MAX_IMAGE_BYTES
+                        }
 
                     val fileBytes = withContext(Dispatchers.IO) {
                         postEditorReadBytes(
@@ -534,6 +539,9 @@ fun LiraPostMediaEditor(
                             }
                         )
                     }
+                } catch (error: CancellationException) {
+                    isPublishing = false
+                    throw error
                 } catch (error: Exception) {
                     isPublishing = false
                     publishError = error.localizedMessage
@@ -542,9 +550,10 @@ fun LiraPostMediaEditor(
             }
         }
     }
-        Surface(
+
+    Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF101010)
+        color = PostEditorBackground
     ) {
         Column(
             modifier = Modifier
@@ -559,15 +568,16 @@ fun LiraPostMediaEditor(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
-                    onClick = requestBack,
+                    onClick = { requestBack() },
                     contentPadding = PaddingValues(
                         horizontal = 8.dp,
                         vertical = 8.dp
-                    )
+                    ),
+                    enabled = !isPublishing
                 ) {
                     Text(
                         text = "Cancelar",
-                        color = Color(0xFFBDBDBD),
+                        color = PostEditorGray,
                         fontSize = 15.sp
                     )
                 }
@@ -576,7 +586,7 @@ fun LiraPostMediaEditor(
 
                 Text(
                     text = "Nueva publicación",
-                    color = Color.White,
+                    color = PostEditorWhite,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -592,11 +602,15 @@ fun LiraPostMediaEditor(
                     )
                 ) {
                     Text(
-                        text = if (isPublishing) "Publicando..." else "Publicar",
+                        text = if (isPublishing) {
+                            "Publicando..."
+                        } else {
+                            "Publicar"
+                        },
                         color = if (canPublish) {
                             Color(0xFF8EAFFF)
                         } else {
-                            Color(0xFF666666)
+                            PostEditorMuted
                         },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
@@ -606,7 +620,7 @@ fun LiraPostMediaEditor(
 
             Text(
                 text = "Comparte algo con tu comunidad",
-                color = Color(0xFFAAAAAA),
+                color = PostEditorGray,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
@@ -616,10 +630,10 @@ fun LiraPostMediaEditor(
                     .fillMaxWidth()
                     .height(330.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1B1B1B))
+                    .background(PostEditorSurface)
                     .border(
                         width = 1.dp,
-                        color = Color(0xFF303030),
+                        color = PostEditorSurfaceLight,
                         shape = RoundedCornerShape(22.dp)
                     ),
                 contentAlignment = Alignment.Center
@@ -644,25 +658,28 @@ fun LiraPostMediaEditor(
                                 fontWeight = FontWeight.Light
                             )
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(
+                                modifier = Modifier.height(10.dp)
+                            )
 
                             Text(
                                 text = "Selecciona una foto o video",
-                                color = Color.White,
+                                color = PostEditorWhite,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
 
                             Text(
                                 text = "Elige contenido de tu galería",
-                                color = Color(0xFF999999),
+                                color = PostEditorGray,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         }
                     }
 
-                    mediaInfo?.contentType?.startsWith("video/") == true -> {
+                    mediaInfo?.contentType
+                        ?.let { it in postEditorVideoTypes } == true -> {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { viewContext ->
@@ -680,7 +697,8 @@ fun LiraPostMediaEditor(
                     mediaInfo?.previewBitmap != null -> {
                         Image(
                             bitmap = mediaInfo!!.previewBitmap!!.asImageBitmap(),
-                            contentDescription = "Vista previa de la publicación",
+                            contentDescription =
+                                "Vista previa de la publicación",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Fit
                         )
@@ -689,7 +707,7 @@ fun LiraPostMediaEditor(
                     else -> {
                         Text(
                             text = "No se pudo generar la vista previa",
-                            color = Color(0xFFAAAAAA),
+                            color = PostEditorGray,
                             fontSize = 14.sp
                         )
                     }
@@ -703,24 +721,31 @@ fun LiraPostMediaEditor(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Text(
                             text = mediaInfo!!.displayName,
-                            color = Color.White,
+                            color = PostEditorWhite,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
 
                         Text(
-                            text = "${mediaInfo!!.contentType} · ${postEditorFormatSize(mediaInfo!!.sizeBytes)}",
-                            color = Color(0xFF999999),
+                            text = "${mediaInfo!!.contentType} · ${
+                                postEditorFormatSize(mediaInfo!!.sizeBytes)
+                            }",
+                            color = PostEditorGray,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
 
-                    TextButton(onClick = launchMediaPicker) {
+                    TextButton(
+                        onClick = { launchMediaPicker() },
+                        enabled = !isPublishing
+                    ) {
                         Text(
                             text = "Cambiar",
                             color = Color(0xFF8EAFFF)
@@ -733,7 +758,8 @@ fun LiraPostMediaEditor(
                             mediaInfo = null
                             mediaError = ""
                             publishError = ""
-                        }
+                        },
+                        enabled = !isPublishing
                     ) {
                         Text(
                             text = "Quitar",
@@ -746,7 +772,7 @@ fun LiraPostMediaEditor(
             if (mediaError.isNotBlank()) {
                 Text(
                     text = mediaError,
-                    color = Color(0xFFFF7777),
+                    color = PostEditorError,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 10.dp)
                 )
@@ -756,7 +782,7 @@ fun LiraPostMediaEditor(
 
             Text(
                 text = "Descripción",
-                color = Color.White,
+                color = PostEditorWhite,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -765,31 +791,36 @@ fun LiraPostMediaEditor(
 
             OutlinedTextField(
                 value = caption,
-                onValueChange = {
-                    if (it.length <= POST_EDITOR_MAX_CAPTION_LENGTH) {
-                        caption = it
+                onValueChange = { newValue ->
+                    if (
+                        newValue.length <=
+                        POST_EDITOR_MAX_CAPTION_LENGTH
+                    ) {
+                        caption = newValue
                         publishError = ""
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 130.dp),
+                enabled = !isPublishing,
                 placeholder = {
                     Text(
                         text = "Escribe algo sobre esta publicación...",
-                        color = Color(0xFF777777)
+                        color = PostEditorMuted
                     )
                 },
                 textStyle = TextStyle(
-                    color = Color.White,
+                    color = PostEditorWhite,
                     fontSize = 15.sp
                 ),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Color(0xFF667FAF),
                     unfocusedBorderColor = Color(0xFF383838),
                     cursorColor = Color(0xFF8EAFFF),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White
+                    focusedTextColor = PostEditorWhite,
+                    unfocusedTextColor = PostEditorWhite,
+                    disabledTextColor = PostEditorGray
                 ),
                 shape = RoundedCornerShape(16.dp)
             )
@@ -802,15 +833,14 @@ fun LiraPostMediaEditor(
             ) {
                 Text(
                     text = "${caption.length}/$POST_EDITOR_MAX_CAPTION_LENGTH",
-                    color = Color(0xFF888888),
+                    color = PostEditorGray,
                     fontSize = 12.sp
                 )
             }
-
-            if (publishError.isNotBlank()) {
+                        if (publishError.isNotBlank()) {
                 Text(
                     text = publishError,
-                    color = Color(0xFFFF7777),
+                    color = PostEditorError,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 12.dp)
                 )
@@ -819,14 +849,17 @@ fun LiraPostMediaEditor(
             Spacer(modifier = Modifier.height(24.dp))
 
             Button(
-                onClick = launchMediaPicker,
+                onClick = { launchMediaPicker() },
+                enabled = !isPublishing,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(15.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(0xFF242A35),
-                    contentColor = Color.White
+                    contentColor = PostEditorWhite,
+                    disabledContainerColor = Color(0xFF292929),
+                    disabledContentColor = PostEditorMuted
                 )
             ) {
                 Text(
@@ -853,7 +886,7 @@ fun LiraPostMediaEditor(
                     containerColor = Color(0xFF496DAF),
                     contentColor = Color.White,
                     disabledContainerColor = Color(0xFF292929),
-                    disabledContentColor = Color(0xFF777777)
+                    disabledContentColor = PostEditorMuted
                 )
             ) {
                 if (isPublishing) {
@@ -862,7 +895,10 @@ fun LiraPostMediaEditor(
                         color = Color.White,
                         strokeWidth = 2.dp
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Spacer(
+                        modifier = Modifier.width(10.dp)
+                    )
                 }
 
                 Text(
@@ -878,8 +914,9 @@ fun LiraPostMediaEditor(
 
             Spacer(modifier = Modifier.height(28.dp))
         }
-        }
-            if (showDiscardDialog) {
+    }
+
+    if (showDiscardDialog) {
         AlertDialog(
             onDismissRequest = {
                 showDiscardDialog = false
@@ -887,14 +924,14 @@ fun LiraPostMediaEditor(
             title = {
                 Text(
                     text = "¿Descartar publicación?",
-                    color = Color.White,
+                    color = PostEditorWhite,
                     fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
                 Text(
                     text = "Perderás el contenido y el texto que hayas preparado.",
-                    color = Color(0xFFBBBBBB)
+                    color = PostEditorGray
                 )
             },
             confirmButton = {
@@ -922,7 +959,7 @@ fun LiraPostMediaEditor(
                     )
                 }
             },
-            containerColor = Color(0xFF202020),
+            containerColor = PostEditorSurface,
             shape = RoundedCornerShape(20.dp)
         )
     }
