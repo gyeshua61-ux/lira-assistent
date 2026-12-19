@@ -198,7 +198,7 @@ private fun CreateMenuDialog(
                         symbol = "◉",
                         gradient = listOf(
                             Color(0xFFF97316),
-                            Color(0xFFEC4899)
+                                                        Color(0xFFEC4899)
                         ),
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -398,13 +398,12 @@ private fun StoryItem(
         Text(
             text = name,
             color = HomeGray,
-                        fontSize = 10.sp,
+            fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
-
 @Composable
 private fun FeedSelector(
     selectedFeed: String,
@@ -598,7 +597,7 @@ private fun PostCard(post: FeedPost) {
             Text(
                 text = "○",
                 color = HomeWhite,
-                fontSize = 25.sp,
+                                fontSize = 25.sp,
                 modifier = Modifier.clickable {
                     showComments = true
                 }
