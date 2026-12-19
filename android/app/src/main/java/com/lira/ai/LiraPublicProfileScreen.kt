@@ -99,6 +99,22 @@ fun LiraPublicProfileScreen(
         mutableIntStateOf(0)
     }
 
+    var followRequests by remember(liraId) {
+        mutableStateOf<List<LiraFollowRequest>>(emptyList())
+    }
+    var isFollowRequestsLoading by remember(liraId) {
+        mutableStateOf(false)
+    }
+    var followRequestsError by remember(liraId) {
+        mutableStateOf("")
+    }
+    var followRequestsRetryKey by remember(liraId) {
+        mutableIntStateOf(0)
+    }
+    var activeFollowRequestId by remember(liraId) {
+        mutableStateOf<String?>(null)
+    }
+
     LaunchedEffect(liraId, retryKey) {
         isLoading = true
         errorMessage = ""
@@ -111,6 +127,9 @@ fun LiraPublicProfileScreen(
         isPostsLoading = true
         postsError = ""
         isOwnProfile = false
+        followRequests = emptyList()
+        followRequestsError = ""
+        isFollowRequestsLoading = false
 
         LiraAccountsApi.getProfile { ownResult ->
             ownResult.onSuccess { ownProfile ->
@@ -142,6 +161,33 @@ fun LiraPublicProfileScreen(
                     errorMessage = error.localizedMessage
                         ?: "No se pudo cargar este perfil."
                     isLoading = false
+                }
+            )
+        }
+    }
+
+    LaunchedEffect(isOwnProfile, followRequestsRetryKey) {
+        if (!isOwnProfile) {
+            followRequests = emptyList()
+            isFollowRequestsLoading = false
+            followRequestsError = ""
+            return@LaunchedEffect
+        }
+
+        isFollowRequestsLoading = true
+        followRequestsError = ""
+
+        LiraSocialApi.getFollowRequests { result ->
+            result.fold(
+                onSuccess = { requests ->
+                    followRequests = requests
+                    isFollowRequestsLoading = false
+                    followRequestsError = ""
+                },
+                onFailure = { error ->
+                    isFollowRequestsLoading = false
+                    followRequestsError = error.localizedMessage
+                        ?: "No se pudieron cargar las solicitudes."
                 }
             )
         }
@@ -398,7 +444,7 @@ fun LiraPublicProfileScreen(
                                 color = Color(0xFFB8C7E0),
                                 fontSize = 14.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                                                            )
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(24.dp))
@@ -456,8 +502,7 @@ fun LiraPublicProfileScreen(
                                 )
                             }
                         }
-
-                        if (socialStats == null && socialError.isBlank()) {
+                                                if (socialStats == null && socialError.isBlank()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "Cargando estadísticas...",
@@ -465,6 +510,84 @@ fun LiraPublicProfileScreen(
                                 color = PublicProfileMuted,
                                 fontSize = 12.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+
+                        if (isOwnProfile) {
+                            Spacer(modifier = Modifier.height(24.dp))
+
+                            PublicProfileFollowRequestsSection(
+                                requests = followRequests,
+                                isLoading = isFollowRequestsLoading,
+                                error = followRequestsError,
+                                activeRequestId = activeFollowRequestId,
+                                onRetry = {
+                                    followRequestsRetryKey++
+                                },
+                                onAccept = { request ->
+                                    if (activeFollowRequestId != null) {
+                                        return@PublicProfileFollowRequestsSection
+                                    }
+
+                                    activeFollowRequestId = request.uid
+                                    followRequestsError = ""
+
+                                    LiraSocialApi.acceptFollowRequest(
+                                        request.liraId
+                                    ) { result ->
+                                        activeFollowRequestId = null
+
+                                        result.fold(
+                                            onSuccess = {
+                                                followRequests = followRequests
+                                                    .filterNot {
+                                                        it.uid == request.uid
+                                                    }
+
+                                                LiraSocialApi.getProfileStats(
+                                                    currentProfile.liraId
+                                                ) { statsResult ->
+                                                    statsResult.onSuccess {
+                                                        socialStats = it
+                                                    }
+                                                }
+                                            },
+                                            onFailure = { error ->
+                                                followRequestsError =
+                                                    error.localizedMessage
+                                                        ?: "No se pudo aceptar la solicitud."
+                                            }
+                                        )
+                                    }
+                                },
+                                onReject = { request ->
+                                    if (activeFollowRequestId != null) {
+                                        return@PublicProfileFollowRequestsSection
+                                    }
+
+                                    activeFollowRequestId = request.uid
+                                    followRequestsError = ""
+
+                                    LiraSocialApi.rejectFollowRequest(
+                                        request.liraId
+                                    ) { result ->
+                                        activeFollowRequestId = null
+
+                                        result.fold(
+                                            onSuccess = {
+                                                followRequests = followRequests
+                                                    .filterNot {
+                                                        it.uid == request.uid
+                                                    }
+                                            },
+                                            onFailure = { error ->
+                                                followRequestsError =
+                                                    error.localizedMessage
+                                                        ?: "No se pudo rechazar la solicitud."
+                                            }
+                                        )
+                                    }
+                                }
                             )
                         }
 
@@ -657,6 +780,176 @@ fun LiraPublicProfileScreen(
 }
 
 @Composable
+private fun PublicProfileFollowRequestsSection(
+    requests: List<LiraFollowRequest>,
+    isLoading: Boolean,
+    error: String,
+    activeRequestId: String?,
+    onRetry: () -> Unit,
+    onAccept: (LiraFollowRequest) -> Unit,
+    onReject: (LiraFollowRequest) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = PublicProfileSurface,
+                shape = RoundedCornerShape(18.dp)
+            )
+            .border(
+                width = 1.dp,
+                color = PublicProfileBorder.copy(alpha = 0.38f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = "Solicitudes de seguimiento",
+                    color = PublicProfileWhite,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = when (requests.size) {
+                        0 -> "Gestiona quién puede seguir tu cuenta."
+                        1 -> "1 solicitud pendiente."
+                        else -> "${requests.size} solicitudes pendientes."
+                    },
+                    color = PublicProfileMuted,
+                    fontSize = 12.sp
+                )
+            }
+
+            if (requests.isNotEmpty()) {
+                Surface(
+                    color = PublicProfileWhite,
+                    shape = CircleShape
+                ) {
+                    Text(
+                        text = requests.size.toString(),
+                        modifier = Modifier.padding(
+                            horizontal = 10.dp,
+                            vertical = 5.dp
+                        ),
+                        color = PublicProfileBackground,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        when {
+            isLoading -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = PublicProfileWhite,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Cargando solicitudes...",
+                        color = PublicProfileMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
+            error.isNotBlank() -> {
+                Text(
+                    text = error,
+                    color = PublicProfileMuted,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(
+                    onClick = onRetry
+                ) {
+                    Text(
+                        text = "Volver a intentar",
+                        color = PublicProfileWhite
+                    )
+                }
+            }
+
+            requests.isEmpty() -> {
+                Text(
+                    text = "No tienes solicitudes pendientes.",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    color = PublicProfileMuted,
+                    fontSize = 13.sp
+                )
+            }
+
+            else -> {
+                requests.forEachIndexed { index, request ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = PublicProfileBorder.copy(alpha = 0.32f)
+                        )
+                    }
+
+                    PublicProfileFollowRequestItem(
+                        request = request,
+                        isProcessing = activeRequestId == request.uid,
+                        isAnotherRequestProcessing =
+                            activeRequestId != null &&
+                                activeRequestId != request.uid,
+                        onAccept = { onAccept(request) },
+                        onReject = { onReject(request) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicProfileFollowRequestItem(
+    request: LiraFollowRequest,
+    isProcessing: Boolean,
+    isAnotherRequestProcessing: Boolean,
+    onAccept: () -> Unit,
+    onReject: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .background(
+                    color = Color(0xFF30343C),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = request.displayName
+                    .ifBlank { request.liraId }
+                    .firstOrNu
+                @Composable
 private fun PublicProfileHeader(
     coverType: String?,
     coverUrl: String?,
@@ -798,7 +1091,7 @@ private fun PublicProfilePostsTabs(
     }
 
     HorizontalDivider(
-                color = PublicProfileBorder.copy(alpha = 0.32f)
+        color = PublicProfileBorder.copy(alpha = 0.32f)
     )
 }
 
@@ -817,7 +1110,7 @@ private fun PublicProfileTabButton(
     ) {
         Text(
             text = label,
-                        color = if (selected) PublicProfileWhite else PublicProfileMuted,
+            color = if (selected) PublicProfileWhite else PublicProfileMuted,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1
@@ -951,4 +1244,4 @@ private fun PublicProfilePostImage(
             }
         }
     }
-}    
+}
