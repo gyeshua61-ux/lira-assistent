@@ -49,6 +49,8 @@ object LiraAccountsApi {
     private const val MAX_PROFILE_IMAGE_SIZE =
         5 * 1024 * 1024
 
+    private const val ACCOUNT_SEARCH_LIMIT = 20
+
     private val allowedImageTypes = setOf(
         "image/jpeg",
         "image/png",
@@ -315,8 +317,8 @@ object LiraAccountsApi {
             }
         }
     }
-
-    // Buscar una cuenta mediante su identificador exacto.
+        // Buscar una cuenta mediante su identificador exacto.
+    // Se conserva para las invitaciones de grupos y otros módulos.
     fun searchAccount(
         liraId: String,
         callback: (Result<LiraAccountSearchResult>) -> Unit
@@ -376,6 +378,101 @@ object LiraAccountsApi {
                             Result.failure(
                                 Exception(
                                     "Los datos de la cuenta no son válidos.",
+                                    error
+                                )
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    callback(Result.failure(error))
+                }
+            )
+        }
+    }
+
+    // Buscar varias cuentas por nombre visible o identificador.
+    // Devuelve una lista para la pantalla Explorar.
+    fun searchAccounts(
+        query: String,
+        callback: (Result<List<LiraAccountSearchResult>>) -> Unit
+    ) {
+        val cleanQuery = query.trim()
+
+        if (cleanQuery.length !in 2..40) {
+            deliverTypedResult(
+                callback,
+                Result.failure(
+                    IllegalArgumentException(
+                        "Escribe al menos 2 caracteres para buscar cuentas."
+                    )
+                )
+            )
+            return
+        }
+
+        val encodedQuery = URLEncoder.encode(
+            cleanQuery,
+            "UTF-8"
+        )
+
+        request(
+            method = "GET",
+            path = "/api/accounts/search-many?q=$encodedQuery&limit=$ACCOUNT_SEARCH_LIMIT"
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val data = json.getJSONObject("result")
+                        val accountsJson = data.getJSONArray("accounts")
+                        val accounts = mutableListOf<LiraAccountSearchResult>()
+
+                        for (index in 0 until accountsJson.length()) {
+                            val accountData = accountsJson.getJSONObject(index)
+
+                            val uid = accountData.optString("uid", "")
+                            val liraId = accountData.optString("liraId", "")
+
+                            if (
+                                uid.isBlank() ||
+                                liraId.isBlank()
+                            ) {
+                                continue
+                            }
+
+                            val photoValue = accountData.opt("photoUrl")
+
+                            val photoUrl = if (
+                                photoValue == null ||
+                                photoValue == JSONObject.NULL
+                            ) {
+                                null
+                            } else {
+                                photoValue.toString().takeIf {
+                                    it.isNotBlank()
+                                }
+                            }
+
+                            accounts.add(
+                                LiraAccountSearchResult(
+                                    uid = uid,
+                                    liraId = liraId,
+                                    displayName = accountData.optString(
+                                        "displayName",
+                                        ""
+                                    ),
+                                    photoUrl = photoUrl
+                                )
+                            )
+                        }
+
+                        callback(Result.success(accounts))
+
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                Exception(
+                                    "Los resultados de búsqueda no son válidos.",
                                     error
                                 )
                             )
