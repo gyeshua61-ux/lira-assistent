@@ -1,5 +1,14 @@
 package com.lira.ai
 
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,95 +40,104 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.net.URL
+import kotlin.concurrent.thread
 
-private val FriendsBackground = Color(0xFF08090B)
-private val FriendsSurface = Color(0xFF17191D)
-private val FriendsSurfaceLight = Color(0xFF22252B)
-private val FriendsWhite = Color(0xFFF0F1F3)
-private val FriendsMuted = Color(0xFFAEB3BC)
-private val FriendsBorder = Color(0xFF30343B)
+private val FriendsBackground = Color(0xFF090A0D)
+private val FriendsSurface = Color(0xFF15171B)
+private val FriendsSurfaceRaised = Color(0xFF202329)
+private val FriendsSurfaceSelected = Color(0xFF292D35)
+private val FriendsWhite = Color(0xFFF4F5F7)
+private val FriendsMuted = Color(0xFFA4AAB4)
+private val FriendsAccent = Color(0xFF6689E8)
 private val FriendsError = Color(0xFFFF7777)
+private val FriendsBorder = Color(0xFF30343D)
 
 private enum class FriendsTab(
     val label: String,
     val endpoint: String,
-    val emptyMessage: String
+    val emptyTitle: String,
+    val emptyDescription: String
 ) {
     FRIENDS(
         label = "Amigos",
         endpoint = "friends",
-        emptyMessage = "Todavía no tienes amigos en LIRA."
+        emptyTitle = "Tu comunidad empieza aquí",
+        emptyDescription = "Cuando sigas a alguien que también te siga, aparecerá en esta lista."
     ),
     FOLLOWERS(
         label = "Seguidores",
         endpoint = "followers",
-        emptyMessage = "Todavía no tienes seguidores."
+        emptyTitle = "Todavía no tienes seguidores",
+        emptyDescription = "Cuando alguien comience a seguirte, aparecerá aquí."
     ),
     FOLLOWING(
         label = "Seguidos",
         endpoint = "following",
-        emptyMessage = "Todavía no sigues ninguna cuenta."
-    )
+        emptyTitle = "Todavía no sigues cuentas",
+        emptyDescription = "Encuentra personas y proyectos para seguir en LIRA."
+    );
+
+    companion object {
+        fun from(value: String): FriendsTab {
+            return when (value.lowercase()) {
+                "followers" -> FOLLOWERS
+                "following" -> FOLLOWING
+                else -> FRIENDS
+            }
+        }
+    }
 }
 
 @Composable
 fun FriendsScreen(
     onBack: () -> Unit,
-    onOpenProfile: (String) -> Unit
+    onOpenProfile: (String) -> Unit,
+    initialTab: String = "friends"
 ) {
-    var selectedTab by remember {
-        mutableStateOf(FriendsTab.FRIENDS)
+    var selectedTab by remember(initialTab) {
+        mutableStateOf(FriendsTab.from(initialTab))
     }
 
     var connections by remember {
         mutableStateOf<List<LiraConnection>>(emptyList())
     }
-
     var nextCursor by remember {
         mutableStateOf<String?>(null)
     }
-
     var hasMore by remember {
         mutableStateOf(false)
     }
-
     var isLoading by remember {
         mutableStateOf(false)
     }
-
     var isLoadingMore by remember {
         mutableStateOf(false)
     }
-
     var errorMessage by remember {
         mutableStateOf("")
     }
-
     var requestVersion by remember {
         mutableIntStateOf(0)
     }
 
     fun loadConnections(reset: Boolean) {
-        if (isLoading || isLoadingMore) {
-            return
-        }
+        if (isLoading || isLoadingMore) return
 
         if (!reset && (!hasMore || nextCursor.isNullOrBlank())) {
             return
         }
 
         val requestedTab = selectedTab
-        val requestedCursor = if (reset) {
-            null
-        } else {
-            nextCursor
-        }
+        val requestedCursor = if (reset) null else nextCursor
 
         requestVersion++
         val currentRequest = requestVersion
@@ -141,7 +159,6 @@ fun FriendsScreen(
             cursor = requestedCursor,
             limit = 50
         ) { result ->
-
             if (
                 currentRequest != requestVersion ||
                 selectedTab != requestedTab
@@ -154,17 +171,13 @@ fun FriendsScreen(
 
             result.fold(
                 onSuccess = { page ->
-
                     val combined = if (reset) {
                         page.connections
                     } else {
                         connections + page.connections
                     }
 
-                    connections = combined.distinctBy {
-                        it.uid
-                    }
-
+                    connections = combined.distinctBy { it.uid }
                     nextCursor = page.nextCursor
                     hasMore = page.hasMore
                 },
@@ -178,14 +191,12 @@ fun FriendsScreen(
 
     LaunchedEffect(selectedTab) {
         requestVersion++
-
         connections = emptyList()
         nextCursor = null
         hasMore = false
         isLoading = false
         isLoadingMore = false
         errorMessage = ""
-
         loadConnections(reset = true)
     }
 
@@ -196,275 +207,103 @@ fun FriendsScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
+            FriendsTopBar(
+                onBack = onBack,
+                onRefresh = {
+                    if (!isLoading && !isLoadingMore) {
+                        loadConnections(reset = true)
+                    }
+                },
+                refreshing = isLoading || isLoadingMore
+            )
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = 16.dp,
-                        vertical = 12.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 13.dp,
+                        bottom = 12.dp
+                    )
             ) {
-                TextButton(
-                    onClick = onBack
-                ) {
-                    Text(
-                        text = "‹",
-                        color = FriendsWhite,
-                        fontSize = 31.sp
-                    )
+                Text(
+                    text = "TU COMUNIDAD",
+                    color = FriendsAccent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = "Conexiones",
+                    color = FriendsWhite,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    text = "Personas que forman parte de tu mundo en LIRA.",
+                    color = FriendsMuted,
+                    fontSize = 12.sp
+                )
+            }
+
+            FriendsTabs(
+                selectedTab = selectedTab,
+                onSelect = { tab ->
+                    if (selectedTab != tab) {
+                        selectedTab = tab
+                    }
                 }
+            )
 
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "Amigos",
-                        color = FriendsWhite,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Text(
-                        text = "Tus conexiones en LIRA",
-                        color = FriendsMuted,
-                        fontSize = 12.sp
-                    )
-                }
-
-                TextButton(
-                    onClick = {
+            if (errorMessage.isNotBlank()) {
+                FriendsErrorPanel(
+                    message = errorMessage,
+                    onRetry = {
                         if (!isLoading && !isLoadingMore) {
                             loadConnections(reset = true)
                         }
-                    },
-                    enabled = !isLoading && !isLoadingMore
-                ) {
-                    Text(
-                        text = "Actualizar",
-                        color = FriendsWhite,
-                        fontSize = 12.sp
-                    )
-                }
+                    }
+                )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = 16.dp,
-                        vertical = 10.dp
-                    )
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(FriendsSurface)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                FriendsTab.values().forEach { tab ->
+            AnimatedContent(
+                targetState = Triple(
+                    isLoading && connections.isEmpty(),
+                    connections.isEmpty(),
+                    selectedTab
+                ),
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith
+                        fadeOut(tween(120))
+                },
+                label = "friends_content"
+            ) { state ->
+                when {
+                    state.first -> {
+                        FriendsLoadingState()
+                    }
 
-                    val selected = selectedTab == tab
+                    state.second && errorMessage.isBlank() -> {
+                        FriendsEmptyState(tab = state.third)
+                    }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (selected) {
-                                    FriendsSurfaceLight
-                                } else {
-                                    Color.Transparent
-                                }
-                            )
-                            .clickable {
-                                if (selectedTab != tab) {
-                                    selectedTab = tab
+                    else -> {
+                        FriendsConnectionList(
+                            connections = connections,
+                            isLoadingMore = isLoadingMore,
+                            hasMore = hasMore,
+                            onOpenProfile = onOpenProfile,
+                            onLoadMore = {
+                                if (!isLoading && !isLoadingMore) {
+                                    loadConnections(reset = false)
                                 }
                             }
-                            .padding(
-                                vertical = 13.dp,
-                                horizontal = 3.dp
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            color = if (selected) {
-                                FriendsWhite
-                            } else {
-                                FriendsMuted
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) {
-                                FontWeight.SemiBold
-                            } else {
-                                FontWeight.Normal
-                            }
                         )
-                    }
-                }
-            }
-
-            if (errorMessage.isNotBlank()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = 18.dp,
-                            vertical = 12.dp
-                        )
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(FriendsSurface)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        text = errorMessage,
-                        color = FriendsError,
-                        fontSize = 13.sp
-                    )
-
-                    Spacer(
-                        modifier = Modifier.height(8.dp)
-                    )
-
-                    TextButton(
-                        onClick = {
-                            loadConnections(reset = true)
-                        }
-                    ) {
-                        Text(
-                            text = "Intentar nuevamente",
-                            color = FriendsWhite
-                        )
-                    }
-                }
-            }
-
-            when {
-                isLoading && connections.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            color = FriendsWhite,
-                            strokeWidth = 2.dp
-                        )
-                    }
-                }
-
-                !isLoading &&
-                    errorMessage.isBlank() &&
-                    connections.isEmpty() -> {
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .weight(1f)
-                            .padding(28.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment =
-                                Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "◯",
-                                color = FriendsMuted,
-                                fontSize = 38.sp
-                            )
-
-                            Spacer(
-                                modifier = Modifier.height(14.dp)
-                            )
-
-                            Text(
-                                text = selectedTab.emptyMessage,
-                                color = FriendsWhite,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-
-                            Spacer(
-                                modifier = Modifier.height(6.dp)
-                            )
-
-                            Text(
-                                text = "Tus conexiones aparecerán aquí.",
-                                color = FriendsMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .weight(1f)
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement =
-                            Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(
-                            items = connections,
-                            key = { it.uid }
-                        ) { connection ->
-
-                            ConnectionRow(
-                                connection = connection,
-                                onClick = {
-                                    onOpenProfile(
-                                        connection.liraId
-                                    )
-                                }
-                            )
-                        }
-
-                        if (isLoadingMore) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = FriendsWhite,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        } else if (hasMore) {
-                            item {
-                                TextButton(
-                                    onClick = {
-                                        loadConnections(
-                                            reset = false
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = "Cargar más",
-                                        color = FriendsWhite,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-                        }
-
-                        item {
-                            Spacer(
-                                modifier = Modifier.height(20.dp)
-                            )
-                        }
                     }
                 }
             }
@@ -473,46 +312,256 @@ fun FriendsScreen(
 }
 
 @Composable
-private fun ConnectionRow(
+private fun FriendsTopBar(
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    refreshing: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = 14.dp,
+                vertical = 9.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(FriendsSurface)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "‹",
+                color = FriendsWhite,
+                fontSize = 30.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = "LIRA",
+                color = FriendsWhite,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 2.sp
+            )
+            Text(
+                text = "COMUNIDAD",
+                color = FriendsMuted,
+                fontSize = 9.sp,
+                letterSpacing = 1.5.sp
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(FriendsSurface)
+                .clickable(
+                    enabled = !refreshing,
+                    onClick = onRefresh
+                )
+                .padding(
+                    horizontal = 13.dp,
+                    vertical = 10.dp
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (refreshing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = FriendsAccent,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Text(
+                    text = "Actualizar",
+                    color = FriendsWhite,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsTabs(
+    selectedTab: FriendsTab,
+    onSelect: (FriendsTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = 16.dp,
+                vertical = 9.dp
+            )
+            .clip(RoundedCornerShape(15.dp))
+            .background(FriendsSurface)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        FriendsTab.values().forEach { tab ->
+            val selected = selectedTab == tab
+            val indicatorAlpha by animateFloatAsState(
+                targetValue = if (selected) 1f else 0f,
+                animationSpec = tween(180),
+                label = "tab_indicator"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        if (selected) {
+                            FriendsSurfaceSelected
+                        } else {
+                            Color.Transparent
+                        }
+                    )
+                    .clickable {
+                        onSelect(tab)
+                    }
+                    .padding(
+                        horizontal = 3.dp,
+                        vertical = 13.dp
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = tab.label,
+                    color = if (selected) {
+                        FriendsWhite
+                    } else {
+                        FriendsMuted
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) {
+                        FontWeight.Bold
+                    } else {
+                        FontWeight.Medium
+                    },
+                    modifier = Modifier.alpha(
+                        0.78f + indicatorAlpha * 0.22f
+                    )
+                )
+            }
+        }
+    }
+}
+@Composable
+private fun FriendsConnectionList(
+    connections: List<LiraConnection>,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    onOpenProfile: (String) -> Unit,
+    onLoadMore: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        item {
+            Text(
+                text = "${connections.size} conexiones cargadas",
+                color = FriendsMuted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(
+                    start = 4.dp,
+                    top = 8.dp,
+                    bottom = 3.dp
+                )
+            )
+        }
+
+        items(
+            items = connections,
+            key = { it.uid }
+        ) { connection ->
+            ConnectionCard(
+                connection = connection,
+                onClick = {
+                    onOpenProfile(connection.liraId)
+                }
+            )
+        }
+
+        if (isLoadingMore) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = FriendsAccent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+            }
+        } else if (hasMore) {
+            item {
+                TextButton(
+                    onClick = onLoadMore,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "Mostrar más conexiones",
+                        color = FriendsAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun ConnectionCard(
     connection: LiraConnection,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(17.dp))
             .background(FriendsSurface)
             .clickable(onClick = onClick)
             .padding(
                 horizontal = 13.dp,
-                vertical = 12.dp
+                vertical = 13.dp
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(49.dp)
-                .clip(CircleShape)
-                .background(FriendsSurfaceLight),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = connection.displayName
-                    .firstOrNull()
-                    ?.uppercase()
-                    ?: connection.liraId
-                        .firstOrNull()
-                        ?.uppercase()
-                        ?: "L",
-                color = FriendsWhite,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        Spacer(
-            modifier = Modifier.width(12.dp)
+        ConnectionAvatar(
+            name = connection.displayName,
+            liraId = connection.liraId,
+            photoUrl = connection.photoUrl,
+            size = 51
         )
+
+        Spacer(modifier = Modifier.width(13.dp))
 
         Column(
             modifier = Modifier.weight(1f)
@@ -528,9 +577,7 @@ private fun ConnectionRow(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(
-                modifier = Modifier.height(3.dp)
-            )
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = "@${connection.liraId.removePrefix("@")}",
@@ -539,12 +586,265 @@ private fun ConnectionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
+            Spacer(modifier = Modifier.height(7.dp))
+
+            ConnectionRelationLabel(
+                isFollower = connection.isFollower,
+                isFollowing = connection.isFollowing
+            )
         }
 
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(FriendsSurfaceRaised)
+                .padding(
+                    horizontal = 11.dp,
+                    vertical = 9.dp
+                )
+        ) {
+            Text(
+                text = "Ver perfil",
+                color = FriendsWhite,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectionRelationLabel(
+    isFollower: Boolean,
+    isFollowing: Boolean
+) {
+    val label = when {
+        isFollower && isFollowing -> "Amigos"
+        isFollowing -> "Siguiendo"
+        isFollower -> "Te sigue"
+        else -> "Conexión"
+    }
+
+    val labelColor = when {
+        isFollower && isFollowing -> FriendsAccent
+        isFollowing -> FriendsMuted
+        isFollower -> FriendsWhite
+        else -> FriendsMuted
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(labelColor)
+        )
+
         Text(
-            text = "Ver perfil  ›",
+            text = label,
+            color = labelColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun ConnectionAvatar(
+    name: String,
+    liraId: String,
+    photoUrl: String?,
+    size: Int
+) {
+    var bitmap by remember(photoUrl) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+
+    LaunchedEffect(photoUrl) {
+        bitmap = null
+
+        if (!photoUrl.isNullOrBlank()) {
+            val requestedUrl = photoUrl
+
+            thread(
+                name = "lira-friends-avatar"
+            ) {
+                val loaded = try {
+                    URL(requestedUrl).openStream().use {
+                        BitmapFactory.decodeStream(it)
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+
+                Handler(Looper.getMainLooper()).post {
+                    if (photoUrl == requestedUrl) {
+                        bitmap = loaded
+                    }
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(FriendsSurfaceRaised),
+        contentAlignment = Alignment.Center
+    ) {
+        val currentBitmap = bitmap
+
+        if (currentBitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = currentBitmap.asImageBitmap(),
+                contentDescription = "Foto de ${name.ifBlank { liraId }}",
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val initial = name
+                .firstOrNull()
+                ?.uppercase()
+                ?: liraId
+                    .firstOrNull()
+                    ?.uppercase()
+                ?: "L"
+
+            Text(
+                text = initial,
+                color = FriendsWhite,
+                fontSize = (size / 2.5).sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun FriendsLoadingState() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(30.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CircularProgressIndicator(
+                color = FriendsAccent,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(30.dp)
+            )
+
+            Spacer(modifier = Modifier.height(13.dp))
+
+            Text(
+                text = "Cargando conexiones...",
+                color = FriendsMuted,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun FriendsEmptyState(
+    tab: FriendsTab
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(30.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(CircleShape)
+                    .background(FriendsSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "L",
+                    color = FriendsAccent,
+                    fontSize = 35.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = tab.emptyTitle,
+                color = FriendsWhite,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = tab.emptyDescription,
+                color = FriendsMuted,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun FriendsErrorPanel(
+    message: String,
+    onRetry: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = 17.dp,
+                vertical = 9.dp
+            )
+            .clip(RoundedCornerShape(15.dp))
+            .background(FriendsSurface)
+            .padding(15.dp)
+    ) {
+        Text(
+            text = "No se pudieron cargar las conexiones",
+            color = FriendsError,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(5.dp))
+
+        Text(
+            text = message,
             color = FriendsMuted,
             fontSize = 11.sp
         )
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        TextButton(
+            onClick = onRetry
+        ) {
+            Text(
+                text = "Intentar nuevamente",
+                color = FriendsAccent,
+                fontSize = 12.sp
+            )
+        }
     }
 }
