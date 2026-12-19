@@ -318,7 +318,7 @@ fun LiraPublicProfileScreen(
                         modifier = Modifier.align(Alignment.Center),
                         color = PublicProfileWhite
                     )
-                }
+                                    }
             }
 
             errorMessage.isNotBlank() -> {
@@ -668,8 +668,7 @@ fun LiraPublicProfileScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
-
-                                OutlinedButton(
+                                                                OutlinedButton(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         onMessage(currentProfile.liraId)
@@ -932,24 +931,79 @@ private fun PublicProfileFollowRequestItem(
     onAccept: () -> Unit,
     onReject: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(
-                    color = Color(0xFF30343C),
-                    shape = CircleShape
-                ),
+            modifier = Modifier.size(44.dp).background(Color(0xFF30343C), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = request.displayName
-                    .ifBlank { request.liraId }
-                    .firstOrNu
-                @Composable
+                text = request.displayName.ifBlank { request.liraId }.firstOrNull()?.uppercase() ?: "L",
+                color = PublicProfileWhite,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = request.displayName.ifBlank { "Usuario LIRA" },
+                color = PublicProfileWhite,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "@${request.liraId.removePrefix("@")}",
+                color = PublicProfileMuted,
+                fontSize = 12.sp,
+                maxLines = 1
+            )
+        }
+                if (isProcessing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = PublicProfileWhite,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(
+                    onClick = onAccept,
+                    enabled = !isAnotherRequestProcessing,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PublicProfileWhite,
+                        contentColor = PublicProfileBackground,
+                        disabledContainerColor = PublicProfileSurface,
+                        disabledContentColor = PublicProfileMuted
+                    ),
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    Text("Aceptar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onReject,
+                    enabled = !isAnotherRequestProcessing,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, PublicProfileBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = PublicProfileWhite,
+                        disabledContentColor = PublicProfileMuted
+                    ),
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    Text("Rechazar", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PublicProfileHeader(
     coverType: String?,
     coverUrl: String?,
