@@ -4,7 +4,7 @@ import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateFloatAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -398,7 +398,7 @@ private fun FriendsTabs(
     selectedTab: FriendsTab,
     onSelect: (FriendsTab) -> Unit
 ) {
-    Row(
+     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
@@ -798,7 +798,7 @@ private fun FriendsEmptyState(
                 color = FriendsMuted,
                 fontSize = 12.sp,
                 lineHeight = 19.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
     }
