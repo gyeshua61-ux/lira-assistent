@@ -2,6 +2,7 @@ package com.lira.ai
 
 import android.os.Handler
 import android.os.Looper
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -21,7 +22,8 @@ data class LiraPost(
     val contentType: String,
     val createdAt: String?,
     val likesCount: Int = 0,
-    val repostsCount: Int = 0
+    val repostsCount: Int = 0,
+    val commentsCount: Int = 0
 )
 
 data class LiraPostsResult(
@@ -33,6 +35,34 @@ data class LiraPostRelationResult(
     val active: Boolean,
     val changed: Boolean,
     val count: Int
+)
+
+data class LiraPostComment(
+    val id: String,
+    val uid: String,
+    val liraId: String,
+    val displayName: String,
+    val photoUrl: String?,
+    val text: String,
+    val createdAt: String?
+)
+
+data class LiraPostCommentsResult(
+    val comments: List<LiraPostComment>,
+    val total: Int
+)
+
+data class LiraPostCommentResult(
+    val comment: LiraPostComment
+)
+
+data class LiraPostSaveResult(
+    val saved: Boolean
+)
+
+data class LiraPostReportResult(
+    val reported: Boolean,
+    val alreadyReported: Boolean
 )
 
 object LiraPostsApi {
@@ -129,6 +159,20 @@ object LiraPostsApi {
         authenticatedRequest(
             method = "GET",
             path = "/api/posts/profile/$cleanId/reposts",
+            contentType = null,
+            bytes = null,
+            parser = ::parsePosts,
+            callback = callback
+        )
+    }
+
+    // Consultar las publicaciones guardadas.
+    fun getSavedPosts(
+        callback: (Result<LiraPostsResult>) -> Unit
+    ) {
+        authenticatedRequest(
+            method = "GET",
+            path = "/api/posts/saved",
             contentType = null,
             bytes = null,
             parser = ::parsePosts,
@@ -238,6 +282,209 @@ object LiraPostsApi {
         )
     }
 
+    // Consultar comentarios de una publicación.
+    fun getPostComments(
+        ownerLiraId: String,
+        postId: String,
+        callback: (Result<LiraPostCommentsResult>) -> Unit
+    ) {
+        val path = buildPostPath(
+            ownerLiraId,
+            postId,
+            "comments"
+        )
+
+        if (path == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "La publicación indicada no es válida."
+                )
+            ))
+            return
+        }
+
+        authenticatedRequest(
+            method = "GET",
+            path = path,
+            contentType = null,
+            bytes = null,
+            parser = ::parseComments,
+            callback = callback
+        )
+    }
+
+    // Publicar un comentario persistente.
+    fun createPostComment(
+        ownerLiraId: String,
+        postId: String,
+        text: String,
+        callback: (Result<LiraPostCommentResult>) -> Unit
+    ) {
+        val path = buildPostPath(
+            ownerLiraId,
+            postId,
+            "comments"
+        )
+
+        val cleanText = text.trim()
+
+        if (path == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "La publicación indicada no es válida."
+                )
+            ))
+            return
+        }
+
+        if (cleanText.isBlank() || cleanText.length > 1000) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El comentario debe tener entre 1 y 1000 caracteres."
+                )
+            ))
+            return
+        }
+
+        val body = JSONObject()
+            .put("text", cleanText)
+            .toString()
+
+        authenticatedRequest(
+            method = "POST",
+            path = path,
+            contentType = "application/json; charset=utf-8",
+            bytes = body.toByteArray(Charsets.UTF_8),
+            parser = ::parseCommentResult,
+            callback = callback
+        )
+    }
+
+    // Guardar una publicación.
+    fun savePost(
+        ownerLiraId: String,
+        postId: String,
+        callback: (Result<LiraPostSaveResult>) -> Unit
+    ) {
+        updateSavedPost(
+            ownerLiraId,
+            postId,
+            method = "POST",
+            callback = callback
+        )
+    }
+
+    // Quitar una publicación de guardados.
+    fun unsavePost(
+        ownerLiraId: String,
+        postId: String,
+        callback: (Result<LiraPostSaveResult>) -> Unit
+    ) {
+        updateSavedPost(
+            ownerLiraId,
+            postId,
+            method = "DELETE",
+            callback = callback
+        )
+    }
+
+    private fun updateSavedPost(
+        ownerLiraId: String,
+        postId: String,
+        method: String,
+        callback: (Result<LiraPostSaveResult>) -> Unit
+    ) {
+        val path = buildPostPath(
+            ownerLiraId,
+            postId,
+            "save"
+        )
+
+        if (path == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "La publicación indicada no es válida."
+                )
+            ))
+            return
+        }
+
+        authenticatedRequest(
+            method = method,
+            path = path,
+            contentType = null,
+            bytes = null,
+            parser = ::parseSaveResult,
+            callback = callback
+        )
+    }
+        // Reportar una publicación.
+    fun reportPost(
+        ownerLiraId: String,
+        postId: String,
+        reason: String,
+        details: String = "",
+        callback: (Result<LiraPostReportResult>) -> Unit
+    ) {
+        val path = buildPostPath(
+            ownerLiraId,
+            postId,
+            "report"
+        )
+
+        val allowedReasons = setOf(
+            "spam",
+            "harassment",
+            "inappropriate",
+            "violence",
+            "false_information",
+            "other"
+        )
+
+        val cleanDetails = details.trim()
+
+        if (path == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "La publicación indicada no es válida."
+                )
+            ))
+            return
+        }
+
+        if (reason !in allowedReasons) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "Selecciona un motivo válido para el reporte."
+                )
+            ))
+            return
+        }
+
+        if (cleanDetails.length > 500) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "Los detalles no pueden superar los 500 caracteres."
+                )
+            ))
+            return
+        }
+
+        val body = JSONObject()
+            .put("reason", reason)
+            .put("details", cleanDetails)
+            .toString()
+
+        authenticatedRequest(
+            method = "POST",
+            path = path,
+            contentType = "application/json; charset=utf-8",
+            bytes = body.toByteArray(Charsets.UTF_8),
+            parser = ::parseReportResult,
+            callback = callback
+        )
+    }
+
     // Crear una publicación multimedia.
     fun createPost(
         fileBytes: ByteArray,
@@ -305,6 +552,27 @@ object LiraPostsApi {
         )
     }
 
+    private fun buildPostPath(
+        ownerLiraId: String,
+        postId: String,
+        action: String
+    ): String? {
+        val cleanId = normalizeLiraId(ownerLiraId)
+        val cleanPostId = postId.trim()
+
+        if (cleanId == null) return null
+
+        if (
+            cleanPostId.isBlank() ||
+            cleanPostId.length > 150 ||
+            !Regex("^[a-zA-Z0-9_-]+$").matches(cleanPostId)
+        ) {
+            return null
+        }
+
+        return "/api/posts/$cleanId/$cleanPostId/$action"
+    }
+
     private fun normalizeLiraId(value: String): String? {
         val normalized = value
             .trim()
@@ -348,7 +616,8 @@ object LiraPostsApi {
                 ?.takeIf { it != JSONObject.NULL }
                 ?.toString(),
             likesCount = data.optInt("likesCount", 0),
-            repostsCount = data.optInt("repostsCount", 0)
+            repostsCount = data.optInt("repostsCount", 0),
+            commentsCount = data.optInt("commentsCount", 0)
         )
     }
 
@@ -362,6 +631,75 @@ object LiraPostsApi {
         )
     }
 
+    private fun parseComments(
+        data: JSONObject
+    ): LiraPostCommentsResult {
+        val array = data.optJSONArray("comments")
+        val comments = mutableListOf<LiraPostComment>()
+
+        if (array != null) {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                comments.add(parseComment(item))
+            }
+        }
+
+        return LiraPostCommentsResult(
+            comments = comments,
+            total = data.optInt("total", comments.size)
+        )
+    }
+
+    private fun parseCommentResult(
+        data: JSONObject
+    ): LiraPostCommentResult {
+        val comment = data.optJSONObject("comment")
+            ?: throw IllegalStateException(
+                "El servidor no devolvió el comentario creado."
+            )
+
+        return LiraPostCommentResult(
+            comment = parseComment(comment)
+        )
+    }
+
+    private fun parseComment(
+        data: JSONObject
+    ): LiraPostComment {
+        return LiraPostComment(
+            id = data.optString("id"),
+            uid = data.optString("uid"),
+            liraId = data.optString("liraId"),
+            displayName = data.optString("displayName"),
+            photoUrl = data.optString("photoUrl")
+                .takeIf { it.isNotBlank() && it != "null" },
+            text = data.optString("text"),
+            createdAt = data.opt("createdAt")
+                ?.takeIf { it != JSONObject.NULL }
+                ?.toString()
+        )
+    }
+
+    private fun parseSaveResult(
+        data: JSONObject
+    ): LiraPostSaveResult {
+        return LiraPostSaveResult(
+            saved = data.optBoolean("saved", false)
+        )
+    }
+
+    private fun parseReportResult(
+        data: JSONObject
+    ): LiraPostReportResult {
+        return LiraPostReportResult(
+            reported = data.optBoolean("reported", false),
+            alreadyReported = data.optBoolean(
+                "alreadyReported",
+                false
+            )
+        )
+    }
+
     private fun <T> authenticatedRequest(
         method: String,
         path: String,
@@ -372,7 +710,9 @@ object LiraPostsApi {
     ) {
         FirebaseTokenProvider.getToken { tokenResult ->
             val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+                mainHandler.post {
+                    callback(Result.failure(error))
+                }
                 return@getToken
             }
 
@@ -462,4 +802,3 @@ object LiraPostsApi {
         }
     }
 }
-
