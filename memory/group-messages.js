@@ -271,7 +271,10 @@ async function createLiraMemberMessage({
 } = {}) {
   const cleanGroupId = validateGroupId(groupId);
   const cleanUserId = validateUserId(userId);
-  const cleanContent = cleanMessage(message);
+  const cleanContent = cleanMessage(
+    message,
+    MAX_LIRA_MESSAGE_LENGTH
+  );
   const cleanAuthor = cleanLabel(
     author,
     'Miembro',
