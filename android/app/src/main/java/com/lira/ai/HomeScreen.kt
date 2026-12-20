@@ -398,7 +398,37 @@ private fun updateHomeSave(
 
     val operation:
         (((Result<LiraPostSaveResult>) -> Unit) -> Unit) =
-                if (active) {
+        if (active) {
+            { callback ->
+                LiraPostsApi.savePost(
+                    post.liraId,
+                    post.id,
+                    callback
+                )
+            }
+        } else {
+            { callback ->
+                LiraPostsApi.unsavePost(
+                    post.liraId,
+                    post.id,
+                    callback
+                )
+            }
+        }
+
+    operation { result ->
+        result.onSuccess { response ->
+            if (response.saved && key !in ids) {
+                ids.add(key)
+            }
+
+            if (!response.saved) {
+                ids.remove(key)
+            }
+        }
+    }
+}
+            if (active) {
             { callback ->
                 LiraPostsApi.savePost(
                     post.liraId,
@@ -1148,7 +1178,67 @@ private fun CreateOptionCard(
         }
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PostCard(
+    post: LiraPost,
+    liked: Boolean,
+    reposted: Boolean,
+    saved: Boolean,
+    onLikeChanged: (Boolean) -> Unit,
+    onRepostChanged: (Boolean) -> Unit,
+    onSaveChanged: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+
+    val comments = remember(post.id) {
+        mutableStateListOf<LiraPostComment>()
+    }
+
+    var showComments by remember { mutableStateOf(false) }
+    var commentsLoading by remember { mutableStateOf(false) }
+    var commentsError by remember { mutableStateOf("") }
+    var commentText by remember { mutableStateOf("") }
+    var sendingComment by remember { mutableStateOf(false) }
+    var showVoiceRecorder by remember { mutableStateOf(false) }
+    var sendingAudioComment by remember { mutableStateOf(false) }
+
+    var showReport by remember { mutableStateOf(false) }
+    var reportReason by remember { mutableStateOf("spam") }
+    var reportDetails by remember { mutableStateOf("") }
+    var reportMessage by remember { mutableStateOf("") }
+    var sendingReport by remember { mutableStateOf(false) }
+
+    val isVideo = post.mediaType.contains(
+        "video",
+        ignoreCase = true
+    ) || post.contentType.contains(
+        "video",
+        ignoreCase = true
+    )
+
+    fun loadComments() {
+        showComments = true
+        commentsLoading = true
+        commentsError = ""
+        comments.clear()
+
+        LiraPostsApi.getPostComments(
+            ownerLiraId = post.liraId,
+            postId = post.id
+        ) { result ->
+            result.onSuccess { data ->
                                 comments.clear()
+                comments.addAll(data.comments)
+                                commentsLoading = false
+            }.onFailure { error ->
+                commentsError = error.message
+                    ?: "No se pudieron cargar los comentarios."
+                commentsLoading = false
+            }
+        }
+    }
+                                    comments.clear()
                 comments.addAll(data.comments)
                                 commentsLoading = false
             }.onFailure { error ->
@@ -1281,24 +1371,29 @@ private fun CreateOptionCard(
                 color = if (liked) HomeRed else HomeWhite,
                 onClick = { onLikeChanged(!liked) }
             )
+
             HomeActionButton(
                 symbol = "comment",
                 count = post.commentsCount,
                 color = HomeWhite,
                 onClick = { loadComments() }
             )
+
             HomeActionButton(
                 symbol = "share",
                 color = HomeWhite,
                 onClick = { shareHomePost(context, post) }
             )
+
             HomeActionButton(
                 symbol = "repost",
                 count = post.repostsCount,
                 color = if (reposted) HomeBlue else HomeWhite,
                 onClick = { onRepostChanged(!reposted) }
             )
+
             Spacer(modifier = Modifier.weight(1f))
+
             HomeActionButton(
                 symbol = if (saved) "save-active" else "save",
                 color = if (saved) HomeBlue else HomeWhite,
@@ -1532,7 +1627,7 @@ private fun CreateOptionCard(
                                     !showVoiceRecorder
                             ) {
                                 showVoiceRecorder = true
-                                                            },
+                                                                                            },
                         contentAlignment = Alignment.Center
                     ) {
                         HomeVectorIcon(
@@ -1548,7 +1643,7 @@ private fun CreateOptionCard(
                             commentText.isNotBlank() &&
                                 !sendingComment &&
                                 !sendingAudioComment
-                                                    ) HomeBlue else HomeGray,
+                        ) HomeBlue else HomeGray,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable(
@@ -1768,6 +1863,7 @@ private fun HomeActionButton(
             color = color,
             size = 21.sp
         )
+
         if (count != null) {
             Text(
                 text = count.toString(),
@@ -1779,6 +1875,7 @@ private fun HomeActionButton(
         }
     }
 }
+
 @Composable
 private fun HomeCommentRow(
     comment: LiraPostComment
@@ -1802,7 +1899,7 @@ private fun HomeCommentRow(
                     "@${comment.liraId}"
                 },
                 color = HomeWhite,
-                                fontSize = 12.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -1876,65 +1973,21 @@ private fun HomeVectorIcon(
         val cx = w / 2f
         val cy = h / 2f
         when (symbol) {
-            "like", "like-active" -> {
+            "home" -> {
                 val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(cx, h * 0.88f)
-                    cubicTo(w * 0.08f, h * 0.48f, w * 0.10f, h * 0.19f, w * 0.34f, h * 0.19f)
-                    cubicTo(w * 0.47f, h * 0.19f, cx, h * 0.34f, cx, h * 0.43f)
-                    cubicTo(cx, h * 0.34f, w * 0.69f, h * 0.19f, w * 0.82f, h * 0.19f)
-                    cubicTo(w * 1.06f, h * 0.19f, w * 0.92f, h * 0.48f, cx, h * 0.88f)
-                }
-                if (symbol == "like-active") drawPath(path, color) else drawPath(path, color, style = stroke)
-            }
-            "comment" -> {
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.17f, h * 0.18f)
-                    quadraticTo(w * 0.08f, h * 0.18f, w * 0.08f, h * 0.30f)
-                    lineTo(w * 0.08f, h * 0.68f)
-                    quadraticTo(w * 0.08f, h * 0.80f, w * 0.20f, h * 0.80f)
-                    lineTo(w * 0.30f, h * 0.80f)
-                    lineTo(w * 0.23f, h * 0.94f)
-                    lineTo(w * 0.48f, h * 0.80f)
-                    lineTo(w * 0.80f, h * 0.80f)
-                    quadraticTo(w * 0.92f, h * 0.80f, w * 0.92f, h * 0.68f)
-                    lineTo(w * 0.92f, h * 0.30f)
-                    quadraticTo(w * 0.92f, h * 0.18f, w * 0.80f, h * 0.18f)
-                    close()
+                    moveTo(w * 0.13f, h * 0.47f)
+                    lineTo(cx, h * 0.14f)
+                    lineTo(w * 0.87f, h * 0.47f)
+                    moveTo(w * 0.25f, h * 0.42f)
+                    lineTo(w * 0.25f, h * 0.87f)
+                    lineTo(w * 0.75f, h * 0.87f)
+                    lineTo(w * 0.75f, h * 0.42f)
+                    moveTo(w * 0.43f, h * 0.87f)
+                    lineTo(w * 0.43f, h * 0.61f)
+                    lineTo(w * 0.57f, h * 0.61f)
+                    lineTo(w * 0.57f, h * 0.87f)
                 }
                 drawPath(path, color, style = stroke)
-            }
-            "share" -> {
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.12f, h * 0.50f)
-                    lineTo(w * 0.82f, h * 0.16f)
-                    lineTo(w * 0.61f, h * 0.87f)
-                    lineTo(w * 0.45f, h * 0.57f)
-                    close()
-                    moveTo(w * 0.45f, h * 0.57f)
-                    lineTo(w * 0.82f, h * 0.16f)
-                }
-                drawPath(path, color, style = stroke)
-            }
-            "repost" -> {
-                drawArc(color, 205f, 235f, false, topLeft = androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.13f), size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.72f), style = stroke)
-                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.43f), androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.16f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.16f), androidx.compose.ui.geometry.Offset(w * 0.40f, h * 0.16f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawArc(color, 25f, 235f, false, topLeft = androidx.compose.ui.geometry.Offset(w * 0.15f, h * 0.15f), size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.72f), style = stroke)
-                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.57f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.84f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.84f), androidx.compose.ui.geometry.Offset(w * 0.60f, h * 0.84f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            "save", "save-active" -> {
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.25f, h * 0.12f)
-                    lineTo(w * 0.75f, h * 0.12f)
-                    lineTo(w * 0.75f, h * 0.90f)
-                    lineTo(cx, h * 0.70f)
-                    lineTo(w * 0.25f, h * 0.90f)
-                    close()
-                }
-                if (symbol == "save-active") drawPath(path, color) else drawPath(path, color, style = stroke)
-            }
-                            drawPath(path, color, style = stroke)
             }
             "search" -> {
                 drawCircle(color = color, radius = w * 0.29f, center = androidx.compose.ui.geometry.Offset(w * 0.43f, h * 0.42f), style = stroke)
@@ -1986,7 +2039,7 @@ private fun HomeVectorIcon(
                     ),
                     style = stroke
                 )
-                                drawLine(
+                                                drawLine(
                     color,
                     androidx.compose.ui.geometry.Offset(cx, h * 0.84f),
                     androidx.compose.ui.geometry.Offset(cx, h * 0.94f),
@@ -2000,6 +2053,112 @@ private fun HomeVectorIcon(
                     stroke.width,
                     cap = androidx.compose.ui.graphics.StrokeCap.Round
                 )
+            }
+            "like", "like-active" -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx, h * 0.88f)
+                    cubicTo(w * 0.08f, h * 0.48f, w * 0.10f, h * 0.19f, w * 0.34f, h * 0.19f)
+                    cubicTo(w * 0.47f, h * 0.19f, cx, h * 0.34f, cx, h * 0.43f)
+                    cubicTo(cx, h * 0.34f, w * 0.69f, h * 0.19f, w * 0.82f, h * 0.19f)
+                    cubicTo(w * 1.06f, h * 0.19f, w * 0.92f, h * 0.48f, cx, h * 0.88f)
+                }
+                if (symbol == "like-active") {
+                    drawPath(path, color)
+                } else {
+                    drawPath(path, color, style = stroke)
+                }
+            }
+            "comment" -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.17f, h * 0.18f)
+                    quadraticTo(w * 0.08f, h * 0.18f, w * 0.08f, h * 0.30f)
+                    lineTo(w * 0.08f, h * 0.68f)
+                    quadraticTo(w * 0.08f, h * 0.80f, w * 0.20f, h * 0.80f)
+                    lineTo(w * 0.30f, h * 0.80f)
+                    lineTo(w * 0.23f, h * 0.94f)
+                    lineTo(w * 0.48f, h * 0.80f)
+                    lineTo(w * 0.80f, h * 0.80f)
+                    quadraticTo(w * 0.92f, h * 0.80f, w * 0.92f, h * 0.68f)
+                    lineTo(w * 0.92f, h * 0.30f)
+                    quadraticTo(w * 0.92f, h * 0.18f, w * 0.80f, h * 0.18f)
+                    close()
+                }
+                drawPath(path, color, style = stroke)
+            }
+            "share" -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.12f, h * 0.50f)
+                    lineTo(w * 0.82f, h * 0.16f)
+                    lineTo(w * 0.61f, h * 0.87f)
+                    lineTo(w * 0.45f, h * 0.57f)
+                    close()
+                    moveTo(w * 0.45f, h * 0.57f)
+                    lineTo(w * 0.82f, h * 0.16f)
+                }
+                drawPath(path, color, style = stroke)
+            }
+            "repost" -> {
+                drawArc(
+                    color,
+                    205f,
+                    235f,
+                    false,
+                    topLeft = androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.13f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.72f),
+                    style = stroke
+                )
+                drawLine(
+                    color,
+                    androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.43f),
+                    androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.16f),
+                    stroke.width,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.16f),
+                    androidx.compose.ui.geometry.Offset(w * 0.40f, h * 0.16f),
+                    stroke.width,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawArc(
+                    color,
+                    25f,
+                    235f,
+                    false,
+                    topLeft = androidx.compose.ui.geometry.Offset(w * 0.15f, h * 0.15f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.72f),
+                    style = stroke
+                )
+                drawLine(
+                    color,
+                    androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.57f),
+                    androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.84f),
+                    stroke.width,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.84f),
+                    androidx.compose.ui.geometry.Offset(w * 0.60f, h * 0.84f),
+                    stroke.width,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+            "save", "save-active" -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.25f, h * 0.12f)
+                    lineTo(w * 0.75f, h * 0.12f)
+                    lineTo(w * 0.75f, h * 0.90f)
+                    lineTo(cx, h * 0.70f)
+                    lineTo(w * 0.25f, h * 0.90f)
+                    close()
+                }
+                if (symbol == "save-active") {
+                    drawPath(path, color)
+                } else {
+                    drawPath(path, color, style = stroke)
+                }
             }
             "+" -> {
                 drawLine(color, androidx.compose.ui.geometry.Offset(cx, h * 0.18f), androidx.compose.ui.geometry.Offset(cx, h * 0.82f), stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
@@ -2202,7 +2361,7 @@ private fun HomeBottomBar(
 
             HomeBottomItem(
                 symbol = "profile",
-                                description = "Perfil",
+                description = "Perfil",
                 onClick = {
                     onNavigate("profile")
                 }
