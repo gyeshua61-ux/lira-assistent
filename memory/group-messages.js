@@ -1,3 +1,4 @@
+
 'use strict';
 
 const fs = require('fs').promises;
@@ -14,14 +15,22 @@ const GROUPS_DIR = path.resolve(
 );
 
 const MESSAGES_FILE = path.join(GROUPS_DIR, 'messages.json');
+
 const MAX_MESSAGE_LENGTH = 4000;
+const MAX_LIRA_MESSAGE_LENGTH = 10000;
 const MAX_AUTHOR_LENGTH = 100;
 const MAX_LIRA_ID_LENGTH = 64;
+
+const LIRA_USER_ID = 'lira-assistant';
+const LIRA_AUTHOR = 'LIRA';
+const LIRA_ID = 'lira';
+
 const VALID_CHANNELS = new Set([
   'general',
   'ideas',
   'announcements',
-  'projects'
+  'projects',
+  'lira'
 ]);
 
 let writeQueue = Promise.resolve();
@@ -60,7 +69,7 @@ function validateChannelId(channelId = 'general') {
   return channelId;
 }
 
-function cleanMessage(value) {
+function cleanMessage(value, maxLength = MAX_MESSAGE_LENGTH) {
   if (typeof value !== 'string') {
     throw new Error('El mensaje no es válido.');
   }
@@ -71,7 +80,7 @@ function cleanMessage(value) {
     throw new Error('El mensaje es obligatorio.');
   }
 
-  if (message.length > MAX_MESSAGE_LENGTH) {
+  if (message.length > maxLength) {
     throw new Error('El mensaje es demasiado largo.');
   }
 
@@ -80,7 +89,9 @@ function cleanMessage(value) {
 
 function cleanLabel(value, fallback, maxLength) {
   if (typeof value !== 'string') return fallback;
+
   const clean = value.trim();
+
   return clean ? clean.slice(0, maxLength) : fallback;
 }
 
@@ -161,6 +172,7 @@ async function updateStore(operation) {
     });
 
   writeQueue = currentOperation;
+
   return currentOperation;
 }
 
@@ -173,10 +185,15 @@ async function readOperation(operation) {
     });
 
   writeQueue = currentOperation;
+
   return currentOperation;
 }
 
-async function listMessages(groupId, channelId = 'general', limit = 50) {
+async function listMessages(
+  groupId,
+  channelId = 'general',
+  limit = 50
+) {
   const cleanGroupId = validateGroupId(groupId);
   const cleanChannelId = validateChannelId(channelId);
 
@@ -204,10 +221,25 @@ async function createMessage({
 } = {}) {
   const cleanGroupId = validateGroupId(groupId);
   const cleanChannelId = validateChannelId(channelId);
+
+  if (cleanChannelId === 'lira') {
+    throw new Error(
+      'Los mensajes del canal LIRA deben crearse mediante su operación específica.'
+    );
+  }
+
   const cleanUserId = validateUserId(userId);
   const cleanContent = cleanMessage(message);
-  const cleanAuthor = cleanLabel(author, 'Miembro', MAX_AUTHOR_LENGTH);
-  const cleanLiraId = cleanLabel(liraId, '', MAX_LIRA_ID_LENGTH);
+  const cleanAuthor = cleanLabel(
+    author,
+    'Miembro',
+    MAX_AUTHOR_LENGTH
+  );
+  const cleanLiraId = cleanLabel(
+    liraId,
+    '',
+    MAX_LIRA_ID_LENGTH
+  );
 
   return updateStore(store => {
     const item = {
@@ -222,11 +254,41 @@ async function createMessage({
     };
 
     store.messages.push(item);
+
+    return item;
+  });
+}
+
+async function createLiraMessage({
+  groupId,
+  message
+} = {}) {
+  const cleanGroupId = validateGroupId(groupId);
+  const cleanContent = cleanMessage(
+    message,
+    MAX_LIRA_MESSAGE_LENGTH
+  );
+
+  return updateStore(store => {
+    const item = {
+      id: crypto.randomUUID(),
+      groupId: cleanGroupId,
+      channelId: 'lira',
+      userId: LIRA_USER_ID,
+      author: LIRA_AUTHOR,
+      liraId: LIRA_ID,
+      message: cleanContent,
+      createdAt: new Date().toISOString()
+    };
+
+    store.messages.push(item);
+
     return item;
   });
 }
 
 module.exports = {
   listMessages,
-  createMessage
+  createMessage,
+  createLiraMessage
 };
