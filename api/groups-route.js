@@ -95,6 +95,8 @@ const CLIENT_ERROR_MESSAGES = [
   'El asistente todavía no está inicializado en este grupo.',
   'LIRA todavía no está configurada en este grupo.',
   'El asistente no está activo en este grupo.',
+  'La persona que quieres autorizar debe pertenecer al grupo.',
+  'No se puede retirar al propietario del grupo.',
   'El campo groupId no es válido.',
   'El campo actorId no es válido.',
   'El campo message no es válido.',
@@ -102,14 +104,17 @@ const CLIENT_ERROR_MESSAGES = [
   'El campo name no es válido.',
   'El campo taskId no es válido.',
   'El campo groupName no es válido.',
-  'El campo projectId no es válido.'
+  'El campo projectId no es válido.',
+  'El campo newAdminId no es válido.',
+  'El campo adminId no es válido.'
 ];
 
 const GROUP_CHANNELS = new Set([
   'general',
   'ideas',
   'announcements',
-  'projects'
+  'projects',
+  'lira'
 ]);
 
 function getErrorStatus(error) {
@@ -400,7 +405,7 @@ router.post(
         req.user.uid,
         req.params.groupId,
         req.params.requestId,
-                body.decision
+        body.decision
       )
     );
   }
@@ -515,6 +520,13 @@ router.post('/groups/:groupId/messages', (req, res) => {
     return res.status(400).json({
       success: false,
       error: 'El canal de la comunidad no es válido.'
+    });
+  }
+
+  if (channelId === 'lira') {
+    return res.status(400).json({
+      success: false,
+      error: 'Los mensajes del canal LIRA deben enviarse mediante su conversación específica.'
     });
   }
 
@@ -646,7 +658,8 @@ router.patch('/groups/:groupId/lira/settings', (req, res) => {
   );
 });
 
-// Enviar un mensaje a LIRA dentro del grupo.
+// Enviar un mensaje a LIRA dentro del canal público #lira.
+// El mensaje y la respuesta se guardan en el historial compartido.
 router.post('/groups/:groupId/lira/messages', (req, res) => {
   const body = getBody(req);
 
@@ -662,14 +675,130 @@ router.post('/groups/:groupId/lira/messages', (req, res) => {
     });
   }
 
+  return execute(res, async () => {
+    const groupId = req.params.groupId;
+    const actorId = req.user.uid;
+
+    // El motor verifica la membresía y procesa el mensaje.
+    const result = await groupAssistant.processMessage({
+      groupId,
+      actorId,
+      message: body.message
+    });
+
+    // Si LIRA está desactivada, no se registra un intercambio
+    // que no llegó a procesarse.
+    if (!result || result.enabled !== true) {
+      return result;
+    }
+
+    // La identidad del miembro procede de Firebase.
+    const profile = await getGroupMemberProfile(actorId);
+
+    // Se guarda la intervención del miembro en #lira.
+    await groupMessagesStore.createLiraMemberMessage({
+      groupId,
+      userId: actorId,
+      author: profile.displayName,
+      message: body.message
+    });
+
+    // Se guarda la respuesta de la inteligencia central.
+    await groupMessagesStore.createLiraMessage({
+      groupId,
+      message: result.reply
+    });
+
+    // Se conserva el formato que espera el cliente Android.
+    return result;
+  });
+});
+
+// ============================================================
+// CONVERSACIÓN PRIVADA DEL PANEL ADMINISTRATIVO
+// ============================================================
+
+// Consultar el historial privado del panel de administración.
+// Este historial nunca se publica en el canal #lira.
+router.get('/groups/:groupId/lira/admin/messages', (req, res) =>
+  execute(res, () =>
+    groupAssistant.getGroupAdminHistory({
+      groupId: req.params.groupId,
+      actorId: req.user.uid
+    })
+  )
+);
+
+// Enviar un mensaje a LIRA desde el panel administrativo.
+router.post('/groups/:groupId/lira/admin/messages', (req, res) => {
+  const body = getBody(req);
+
+  if (
+    !body ||
+    typeof body.message !== 'string' ||
+    !body.message.trim() ||
+    body.message.length > 10000
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'El mensaje no es válido.'
+    });
+  }
+
   return execute(res, () =>
-    groupAssistant.processMessage({
+    groupAssistant.processAdminMessage({
       groupId: req.params.groupId,
       actorId: req.user.uid,
       message: body.message
     })
   );
 });
+
+// ============================================================
+// ADMINISTRADORES AUTORIZADOS DE LIRA
+// ============================================================
+
+// Autorizar a un miembro para administrar LIRA.
+// El motor comprueba que quien ejecuta la acción tenga permisos
+// y que la persona autorizada pertenezca a la comunidad.
+router.post('/groups/:groupId/lira/admins', (req, res) => {
+  const body = getBody(req);
+
+  if (
+    !body ||
+    typeof body.newAdminId !== 'string' ||
+    !body.newAdminId.trim() ||
+    body.newAdminId.trim().length > 128
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'El identificador del nuevo administrador no es válido.'
+    });
+  }
+
+  return execute(res, () =>
+    groupAssistant.addGroupAdmin({
+      groupId: req.params.groupId,
+      actorId: req.user.uid,
+      newAdminId: body.newAdminId
+    }),
+    201
+  );
+});
+
+// Retirar la autorización administrativa de LIRA.
+// No elimina a la persona de la comunidad ni modifica su rol general.
+router.delete(
+  '/groups/:groupId/lira/admins/:adminId',
+  (req, res) =>
+    execute(res, () =>
+      groupAssistant.removeGroupAdmin({
+        groupId: req.params.groupId,
+        actorId: req.user.uid,
+        adminId: req.params.adminId
+      })
+    )
+);
 
 // Consultar el espacio compartido de trabajo de LIRA.
 router.get('/groups/:groupId/lira/workspace', (req, res) =>
