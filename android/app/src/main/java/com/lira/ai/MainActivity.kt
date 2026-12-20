@@ -354,8 +354,10 @@ fun LIRAApp() {
                     }
                 )
 
-                "notifications" -> LiraNotificationsScreen(
-                    onBack = { currentScreen = "home" },
+                "notifications" -> LiraNotificationsCenter(
+                    onBack = {
+                        currentScreen = "home"
+                    },
                     onOpenProfile = { liraId ->
                         selectedPublicLiraId = liraId
                         publicProfileReturnScreen = "notifications"
@@ -398,8 +400,7 @@ fun LIRAApp() {
                     onPostPublished = { _ -> currentScreen = "home" },
                     videoOnly = true
                 )
-
-                "profile" -> LiraProfileScreen(
+                                "profile" -> LiraProfileScreen(
                     onLogout = {
                         auth.signOut()
                         currentScreen = "welcome"
@@ -798,7 +799,7 @@ fun CompleteProfileScreen(
                     }
                 }
             },
-            enabled = !isLoading,
+                        enabled = !isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -1598,7 +1599,7 @@ fun LiraNotificationsScreen(
         ) {
             Text(
                 "Marcar todas como leídas",
-                color = if (unreadCount > 0) {
+                                color = if (unreadCount > 0) {
                     LiraWhite
                 } else {
                     LiraMuted
@@ -1855,3 +1856,4 @@ fun LiraNotificationsScreen(
         Spacer(modifier = Modifier.height(30.dp))
     }
 }
+                
