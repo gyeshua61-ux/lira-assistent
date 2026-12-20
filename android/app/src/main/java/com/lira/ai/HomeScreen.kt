@@ -398,36 +398,6 @@ private fun updateHomeSave(
 
     val operation:
         (((Result<LiraPostSaveResult>) -> Unit) -> Unit) =
-        if (active) {
-            { callback ->
-                LiraPostsApi.savePost(
-                    post.liraId,
-                    post.id,
-                    callback
-                )
-            }
-        } else {
-            { callback ->
-                LiraPostsApi.unsavePost(
-                    post.liraId,
-                    post.id,
-                    callback
-                )
-            }
-        }
-
-    operation { result ->
-        result.onSuccess { response ->
-            if (response.saved && key !in ids) {
-                ids.add(key)
-            }
-
-            if (!response.saved) {
-                ids.remove(key)
-            }
-        }
-    }
-}
             if (active) {
             { callback ->
                 LiraPostsApi.savePost(
@@ -458,7 +428,6 @@ private fun updateHomeSave(
         }
     }
 }
-
 @Composable
 private fun HomeLoadingState() {
     Column(
@@ -828,9 +797,9 @@ private fun StoryItem(
                         .size(56.dp)
                         .clip(CircleShape)
                         .background(HomeSurfaceElevated),
-                                                            contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center
                 ) {
-                    HomeAvatar(
+                                      HomeAvatar(
                         photoUrl = photoUrl,
                         size = 52.dp
                     )
@@ -928,7 +897,7 @@ private fun StoryViewerDialog(
                             .fillMaxWidth()
                             .height(260.dp)
                             .clip(RoundedCornerShape(17.dp))
-                                                        .background(Color.Black)
+                            .background(Color.Black)
                             .clickable {
                                 openHomeUrl(context, story.mediaUrl)
                             },
@@ -1229,17 +1198,7 @@ private fun PostCard(
         ) { result ->
             result.onSuccess { data ->
                                 comments.clear()
-                comments.addAll(data.comments)
-                                commentsLoading = false
-            }.onFailure { error ->
-                commentsError = error.message
-                    ?: "No se pudieron cargar los comentarios."
-                commentsLoading = false
-            }
-        }
-    }
-                                    comments.clear()
-                comments.addAll(data.comments)
+                                                comments.addAll(data.comments)
                                 commentsLoading = false
             }.onFailure { error ->
                 commentsError = error.message
@@ -1639,7 +1598,7 @@ private fun PostCard(
 
                     Text(
                         text = if (sendingComment || sendingAudioComment) "…" else "Enviar",
-                        color = if (
+                                                color = if (
                             commentText.isNotBlank() &&
                                 !sendingComment &&
                                 !sendingAudioComment
@@ -2039,7 +1998,7 @@ private fun HomeVectorIcon(
                     ),
                     style = stroke
                 )
-                                                drawLine(
+                                drawLine(
                     color,
                     androidx.compose.ui.geometry.Offset(cx, h * 0.84f),
                     androidx.compose.ui.geometry.Offset(cx, h * 0.94f),
@@ -2403,3 +2362,5 @@ private fun HomeBottomItem(
         )
     }
 }
+                                
+    
