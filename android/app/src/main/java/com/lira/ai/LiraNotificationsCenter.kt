@@ -30,15 +30,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 private val NotificationBackground = Color(0xFF08090B)
 private val NotificationPanel = Color(0xFF12161C)
 private val NotificationCard = Color(0xFF15191F)
-private val NotificationUnread = Color(0xFF1A2230)
+private val NotificationUnread = Color(0xFF192332)
 private val NotificationText = Color(0xFFF0F1F3)
 private val NotificationMuted = Color(0xFF9BA3AE)
 private val NotificationAccent = Color(0xFF477DDA)
 private val NotificationError = Color(0xFFFF7777)
+private val NotificationBorder = Color(0xFF252C36)
 
 @Composable
 fun LiraNotificationsCenter(
@@ -57,8 +62,12 @@ fun LiraNotificationsCenter(
     var isLoadingMore by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var refreshKey by remember { mutableStateOf(0) }
+    var requestGeneration by remember { mutableStateOf(0) }
 
     LaunchedEffect(filterType, unreadOnly, refreshKey) {
+        val requestId = requestGeneration + 1
+        requestGeneration = requestId
+
         isLoading = true
         isLoadingMore = false
         errorMessage = ""
@@ -70,32 +79,39 @@ fun LiraNotificationsCenter(
             type = filterType,
             unreadOnly = unreadOnly
         ) { result ->
-            result.fold(
-                onSuccess = { page ->
-                    notifications = page.notifications
-                    nextCursor = page.pagination.nextCursor
-                    hasMore = page.pagination.hasMore
-                    isLoading = false
-                },
-                onFailure = { error ->
-                    errorMessage = error.localizedMessage
-                        ?: "No se pudieron cargar las notificaciones."
-                    isLoading = false
-                }
-            )
+            if (requestGeneration == requestId) {
+                result.fold(
+                    onSuccess = { page ->
+                        notifications = page.notifications
+                        nextCursor = page.pagination.nextCursor
+                        hasMore = page.pagination.hasMore
+                        isLoading = false
+                    },
+                    onFailure = { error ->
+                        errorMessage = error.localizedMessage
+                            ?: "No se pudieron cargar las notificaciones."
+                        isLoading = false
+                    }
+                )
+            }
         }
 
         LiraNotificationsApi.getUnreadCount { result ->
-            result.onSuccess { count ->
-                unreadCount = count.unreadCount
+            if (requestGeneration == requestId) {
+                result.onSuccess { count ->
+                    unreadCount = count.unreadCount.coerceAtLeast(0)
+                }
             }
         }
     }
 
     fun refreshUnreadCount() {
+        val requestId = requestGeneration
         LiraNotificationsApi.getUnreadCount { result ->
-            result.onSuccess { count ->
-                unreadCount = count.unreadCount
+            if (requestGeneration == requestId) {
+                result.onSuccess { count ->
+                    unreadCount = count.unreadCount.coerceAtLeast(0)
+                }
             }
         }
     }
@@ -103,20 +119,31 @@ fun LiraNotificationsCenter(
     fun markNotificationAsRead(notification: LiraNotificationItem) {
         if (notification.isRead) return
 
+        val groupKey = notification.groupKey
+        val isLikeGroup = notification.type == "like" &&
+            !groupKey.isNullOrBlank()
+
         val callback: (Result<LiraNotificationMutation>) -> Unit = { result ->
             result.fold(
                 onSuccess = {
-                    notifications = notifications.map { current ->
-                        val sameNotification = current.id == notification.id
-                        val sameGroup = !notification.groupKey.isNullOrBlank() &&
-                            current.groupKey == notification.groupKey
+                    val belongsToSameEvent: (LiraNotificationItem) -> Boolean = { current ->
+                        current.id == notification.id ||
+                            (isLikeGroup && current.type == "like" &&
+                                current.groupKey == groupKey)
+                    }
 
-                        if (sameNotification || sameGroup) {
-                            current.copy(isRead = true, unreadCount = 0)
-                        } else {
-                            current
+                    notifications = if (unreadOnly) {
+                        notifications.filterNot(belongsToSameEvent)
+                    } else {
+                        notifications.map { current ->
+                            if (belongsToSameEvent(current)) {
+                                current.copy(isRead = true, unreadCount = 0)
+                            } else {
+                                current
+                            }
                         }
                     }
+                    errorMessage = ""
                     refreshUnreadCount()
                 },
                 onFailure = { error ->
@@ -126,11 +153,9 @@ fun LiraNotificationsCenter(
             )
         }
 
-        if (notification.type == "like" &&
-            !notification.groupKey.isNullOrBlank()
-        ) {
+        if (isLikeGroup) {
             LiraNotificationsApi.markLikeGroupAsRead(
-                notification.groupKey,
+                groupKey!!,
                 callback
             )
         } else {
@@ -161,10 +186,21 @@ fun LiraNotificationsCenter(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = onBack) {
-                Text("Volver", color = NotificationMuted, fontSize = 14.sp)
+                Text(
+                    text = "Volver",
+                    color = NotificationMuted,
+                    fontSize = 13.sp
+                )
             }
-            TextButton(onClick = { refreshKey++ }) {
-                Text("Actualizar", color = NotificationText, fontSize = 13.sp)
+            TextButton(
+                onClick = { refreshKey++ },
+                enabled = !isLoading
+            ) {
+                Text(
+                    text = "Actualizar",
+                    color = NotificationText,
+                    fontSize = 13.sp
+                )
             }
         }
 
@@ -186,9 +222,9 @@ fun LiraNotificationsCenter(
         )
         Spacer(modifier = Modifier.height(5.dp))
         Text(
-            text = "Seguimiento de la actividad de tu comunidad.",
+            text = "Novedades, interacciones y actividad de tu comunidad.",
             color = NotificationMuted,
-                      fontSize = 13.sp
+            fontSize = 13.sp
         )
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -196,34 +232,49 @@ fun LiraNotificationsCenter(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = NotificationPanel,
-            shape = RoundedCornerShape(22.dp)
+            shape = RoundedCornerShape(22.dp),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                NotificationBorder
+            )
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 17.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column {
                     Text(
-                        text = "Bandeja de actividad",
+                        text = "Actividad pendiente",
                         color = NotificationText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (unreadCount == 1) "Tienes 1 aviso pendiente" else "Tienes $unreadCount avisos pendientes",
+                        text = if (unreadCount == 1) {
+                            "Tienes 1 notificación sin leer"
+                        } else {
+                            "Tienes $unreadCount notificaciones sin leer"
+                        },
                         color = NotificationMuted,
                         fontSize = 12.sp
                     )
                 }
                 Surface(
-                    color = if (unreadCount > 0) NotificationAccent else Color(0xFF292E36),
+                    color = if (unreadCount > 0) {
+                        NotificationAccent
+                    } else {
+                        Color(0xFF292E36)
+                    },
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(
                         text = unreadCount.toString(),
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(
+                            horizontal = 14.dp,
+                            vertical = 8.dp
+                        ),
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -232,22 +283,30 @@ fun LiraNotificationsCenter(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
             horizontalArrangement = Arrangement.End
         ) {
             TextButton(
-                enabled = unreadCount > 0,
+                enabled = unreadCount > 0 && !isLoading,
                 onClick = {
                     LiraNotificationsApi.markAllAsRead { result ->
                         result.fold(
                             onSuccess = {
-                                notifications = notifications.map { notification ->
-                                    notification.copy(isRead = true, unreadCount = 0)
+                                notifications = if (unreadOnly) {
+                                    emptyList()
+                                } else {
+                                    notifications.map { notification ->
+                                        notification.copy(
+                                            isRead = true,
+                                            unreadCount = 0
+                                        )
+                                    }
                                 }
                                 unreadCount = 0
+                                errorMessage = ""
                             },
                             onFailure = { error ->
                                 errorMessage = error.localizedMessage
@@ -259,13 +318,17 @@ fun LiraNotificationsCenter(
             ) {
                 Text(
                     text = "Marcar todas como leídas",
-                    color = if (unreadCount > 0) NotificationText else NotificationMuted,
+                    color = if (unreadCount > 0) {
+                        NotificationText
+                    } else {
+                        NotificationMuted
+                    },
                     fontSize = 12.sp
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
             text = "FILTRAR ACTIVIDAD",
             color = NotificationMuted,
@@ -284,18 +347,36 @@ fun LiraNotificationsCenter(
             filters.forEach { (value, label) ->
                 val selected = filterType == value
                 Surface(
-                    modifier = Modifier.clickable {
-                        if (filterType != value) filterType = value
+                    modifier = Modifier.clickable(
+                        enabled = !isLoading && filterType != value
+                    ) {
+                        filterType = value
                     },
-                    color = if (selected) NotificationAccent else NotificationPanel,
-                    shape = RoundedCornerShape(50)
+                    color = if (selected) {
+                        NotificationAccent
+                    } else {
+                        NotificationPanel
+                    },
+                    shape = RoundedCornerShape(50),
+                    border = if (selected) null else
+                        androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            NotificationBorder
+                        )
                 ) {
                     Text(
                         text = label,
-                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(
+                            horizontal = 15.dp,
+                            vertical = 10.dp
+                        ),
                         color = if (selected) Color.White else NotificationMuted,
                         fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        fontWeight = if (selected) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Normal
+                        }
                     )
                 }
                 Spacer(modifier = Modifier.width(7.dp))
@@ -307,12 +388,25 @@ fun LiraNotificationsCenter(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { unreadOnly = !unreadOnly },
-            color = if (unreadOnly) Color(0xFF18263A) else NotificationPanel,
-            shape = RoundedCornerShape(14.dp)
+                .clickable(enabled = !isLoading) {
+                    unreadOnly = !unreadOnly
+                },
+            color = if (unreadOnly) {
+                Color(0xFF18263A)
+            } else {
+                NotificationPanel
+            },
+            shape = RoundedCornerShape(14.dp),
+            border = androidx.compose.foundation.BorderStroke(
+                             1.dp,
+                if (unreadOnly) NotificationAccent else NotificationBorder
+            )
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.padding(
+                    horizontal = 14.dp,
+                    vertical = 12.dp
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -324,7 +418,11 @@ fun LiraNotificationsCenter(
                 )
                 Text(
                     text = if (unreadOnly) "ACTIVADO" else "DESACTIVADO",
-                    color = if (unreadOnly) NotificationAccent else NotificationMuted,
+                    color = if (unreadOnly) {
+                        NotificationAccent
+                    } else {
+                        NotificationMuted
+                    },
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp
@@ -340,11 +438,14 @@ fun LiraNotificationsCenter(
             }
             errorMessage.isNotBlank() && notifications.isEmpty() -> {
                 NotificationMessagePanel(errorMessage, isError = true)
+                TextButton(onClick = { refreshKey++ }) {
+                    Text("Reintentar", color = NotificationAccent)
+                }
             }
             notifications.isEmpty() -> {
                 NotificationMessagePanel(
-                    if (unreadOnly) {
-                        "No tienes avisos pendientes en este filtro."
+                    message = if (unreadOnly) {
+                        "No tienes notificaciones pendientes en este filtro."
                     } else {
                         "Todavía no hay actividad en esta sección."
                     }
@@ -376,13 +477,15 @@ fun LiraNotificationsCenter(
             )
         }
 
-        if (hasMore && !isLoading) {
+        if (hasMore && !isLoading && notifications.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = !isLoadingMore) {
                         val cursor = nextCursor
+                        val pageRequestId = requestGeneration
+
                         if (!cursor.isNullOrBlank()) {
                             isLoadingMore = true
                             LiraNotificationsApi.getNotifications(
@@ -390,29 +493,44 @@ fun LiraNotificationsCenter(
                                 unreadOnly = unreadOnly,
                                 cursor = cursor
                             ) { result ->
-                                result.fold(
-                                    onSuccess = { page ->
-                                        notifications = (notifications + page.notifications)
-                                            .distinctBy { it.id }
-                                        nextCursor = page.pagination.nextCursor
-                                        hasMore = page.pagination.hasMore
-                                        isLoadingMore = false
-                                    },
-                                    onFailure = { error ->
-                                        errorMessage = error.localizedMessage
-                                            ?: "No se pudieron cargar más notificaciones."
-                                        isLoadingMore = false
-                                    }
-                                )
+                                if (requestGeneration == pageRequestId) {
+                                    result.fold(
+                                        onSuccess = { page ->
+                                            notifications = (
+                                                notifications + page.notifications
+                                            ).distinctBy { it.id }
+                                            nextCursor = page.pagination.nextCursor
+                                            hasMore = page.pagination.hasMore
+                                            isLoadingMore = false
+                                            errorMessage = ""
+                                        },
+                                        onFailure = { error ->
+                                            errorMessage = error.localizedMessage
+                                                ?: "No se pudieron cargar más notificaciones."
+                                            isLoadingMore = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     },
                 color = NotificationPanel,
-                shape = RoundedCornerShape(15.dp)
+                shape = RoundedCornerShape(15.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    NotificationBorder
+                )
             ) {
                 Text(
-                    text = if (isLoadingMore) "Cargando más..." else "Cargar más notificaciones",
-                    modifier = Modifier.padding(vertical = 14.dp, horizontal = 16.dp),
+                    text = if (isLoadingMore) {
+                        "Cargando más..."
+                    } else {
+                        "Cargar más notificaciones"
+                    },
+                    modifier = Modifier.padding(
+                        vertical = 14.dp,
+                        horizontal = 16.dp
+                    ),
                     color = NotificationText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -443,7 +561,11 @@ private fun NotificationActivityCard(
     val eventTitle = when (notification.type) {
         "follow" -> "Nuevo seguidor"
         "follow_request" -> "Solicitud de seguimiento"
-        "like" -> if (groupedLike) "Les gusta tu publicación" else "Me gusta"
+        "like" -> if (groupedLike) {
+            "Les gusta tu publicación"
+        } else {
+            "Me gusta"
+        }
         "comment" -> "Nuevo comentario"
         "reply" -> "Nueva respuesta"
         "mention" -> "Te mencionaron"
@@ -452,8 +574,16 @@ private fun NotificationActivityCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = if (notification.isRead) NotificationCard else NotificationUnread,
-        shape = RoundedCornerShape(19.dp)
+        color = if (notification.isRead) {
+            NotificationCard
+        } else {
+            NotificationUnread
+        },
+        shape = RoundedCornerShape(19.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (notification.isRead) NotificationBorder else Color(0xFF2D4565)
+        )
     ) {
         Column(modifier = Modifier.padding(15.dp)) {
             Row(
@@ -467,16 +597,33 @@ private fun NotificationActivityCard(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    text = if (notification.isRead) "LEÍDA" else "NUEVA",
-                    color = if (notification.isRead) NotificationMuted else NotificationAccent,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
+                Surface(
+                    color = if (notification.isRead) {
+                        Color(0xFF252B33)
+                    } else {
+                        Color(0xFF203A5C)
+                    },
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = if (notification.isRead) "LEÍDA" else "NUEVA",
+                        modifier = Modifier.padding(
+                            horizontal = 9.dp,
+                            vertical = 5.dp
+                        ),
+                        color = if (notification.isRead) {
+                            NotificationMuted
+                        } else {
+                            Color(0xFF9FC3FF)
+                        },
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(9.dp))
             Text(
                 text = actorLine,
                 color = NotificationText,
@@ -494,38 +641,45 @@ private fun NotificationActivityCard(
             }
 
             notification.createdAt?.let { date ->
-                Spacer(modifier = Modifier.height(7.dp))
-                Text(
-                    text = date.replace("T", " ").take(16),
-                    color = NotificationMuted,
-                    fontSize = 10.sp
-                )
+                val formattedDate = formatNotificationDate(date)
+                if (formattedDate.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = formattedDate,
+                        color = NotificationMuted,
+                        fontSize = 10.sp
+                    )
+                }
             }
 
-            if (primaryActor != null && primaryActor.liraId.isNotBlank()) {
+            if (
+                (primaryActor != null && primaryActor.liraId.isNotBlank()) ||
+                !notification.isRead
+            ) {
                 Spacer(modifier = Modifier.height(5.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(
-                        onClick = { onOpenProfile(primaryActor.liraId) }
-                    ) {
-                        Text("Ver perfil", color = NotificationAccent, fontSize = 12.sp)
+                    if (primaryActor != null && primaryActor.liraId.isNotBlank()) {
+                        TextButton(
+                            onClick = { onOpenProfile(primaryActor.liraId) }
+                        ) {
+                            Text(
+                                text = "Ver perfil",
+                                color = NotificationAccent,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                     if (!notification.isRead) {
                         TextButton(onClick = onMarkAsRead) {
-                            Text("Marcar leída", color = NotificationMuted, fontSize = 12.sp)
+                            Text(
+                                text = "Marcar leída",
+                                color = NotificationMuted,
+                                fontSize = 12.sp
+                            )
                         }
-                    }
-                }
-            } else if (!notification.isRead) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onMarkAsRead) {
-                        Text("Marcar leída", color = NotificationMuted, fontSize = 12.sp)
                     }
                 }
             }
@@ -541,14 +695,59 @@ private fun NotificationMessagePanel(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = NotificationPanel,
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            NotificationBorder
+        )
     ) {
         Text(
             text = message,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 22.dp),
+            modifier = Modifier.padding(
+                horizontal = 18.dp,
+                vertical = 22.dp
+            ),
             color = if (isError) NotificationError else NotificationMuted,
             fontSize = 13.sp
         )
     }
 }
-          
+
+private fun formatNotificationDate(value: String): String {
+    val raw = value.trim()
+    if (raw.isBlank()) return ""
+
+    val inputPatterns = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ssXXX"
+    )
+
+    var parsedDate: Date? = null
+
+    for (pattern in inputPatterns) {
+        try {
+            val parser = SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = false
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            parsedDate = parser.parse(raw)
+            if (parsedDate != null) break
+        } catch (_: Exception) {
+            // Intenta el siguiente formato ISO-8601 admitido.
+        }
+    }
+
+    if (parsedDate == null) {
+        return raw.replace("T", " ").removeSuffix("Z").take(16)
+    }
+
+    return SimpleDateFormat(
+        "dd/MM/yyyy · HH:mm",
+        Locale.getDefault()
+    ).apply {
+        timeZone = TimeZone.getDefault()
+    }.format(parsedDate)
+}   
+                
