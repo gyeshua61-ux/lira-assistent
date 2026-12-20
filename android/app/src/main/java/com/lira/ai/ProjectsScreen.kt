@@ -56,7 +56,8 @@ private val ProjectsSuccess = Color(0xFF83CFA4)
 
 private enum class ProjectsTab(val label: String) {
     DISCOVER("Descubrir"),
-    MINE("Mis proyectos")
+    MINE("Mis proyectos"),
+    LIRA("GitHub + LIRA")
 }
 
 @Composable
@@ -71,6 +72,8 @@ fun ProjectsScreen(
     var searchText by remember {
         mutableStateOf("")
     }
+
+    val liraMessages = remember { mutableStateListOf<LiraChatMessage>() }
 
     var projects by remember {
         mutableStateOf<List<LiraProject>>(emptyList())
@@ -115,6 +118,12 @@ fun ProjectsScreen(
     }
 
     fun loadProjects(preserveNotice: Boolean = false) {
+        // La pestaña LIRA no debe iniciar consultas de proyectos.
+        if (selectedTab == ProjectsTab.LIRA) {
+            isLoading = false
+            return
+        }
+
         val requestId = requestVersion + 1
         requestVersion = requestId
 
@@ -166,6 +175,8 @@ fun ProjectsScreen(
                     )
                 }
             }
+
+            ProjectsTab.LIRA -> return
         }
     }
 
@@ -286,7 +297,9 @@ fun ProjectsScreen(
     }
 
     LaunchedEffect(selectedTab) {
-        loadProjects()
+        if (selectedTab != ProjectsTab.LIRA) {
+            loadProjects()
+        }
     }
 
     Column(
@@ -385,7 +398,7 @@ fun ProjectsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = tab.label,
+                                                text = tab.label,
                         color = if (selected) {
                             ProjectsWhite
                         } else {
@@ -398,8 +411,17 @@ fun ProjectsScreen(
                             FontWeight.Normal
                         }
                     )
-                                                        }
+                }
             }
+        }
+
+        if (selectedTab == ProjectsTab.LIRA) {
+            LiraInformaticaScreen(
+                messages = liraMessages,
+                onBack = { selectedTab = ProjectsTab.DISCOVER },
+                onOpenProjects = { selectedTab = ProjectsTab.MINE }
+            )
+            return@Column
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -538,7 +560,7 @@ fun ProjectsScreen(
             }
         }
     }
-        if (showEditor) {
+        if (showEditor && selectedTab != ProjectsTab.LIRA) {
         ProjectEditorDialog(
             project = editorProject,
             isSaving = isSaving,
@@ -558,7 +580,7 @@ fun ProjectsScreen(
         )
     }
 
-    deletingProject?.let { project ->
+    deletingProject?.takeIf { selectedTab != ProjectsTab.LIRA }?.let { project ->
         AlertDialog(
             onDismissRequest = {
                 deletingProject = null
@@ -777,6 +799,7 @@ private fun ProjectCard(
                         )
                     }
                 }
+                                }
             } else {
                 val ownerId = project.ownerLiraId.orEmpty()
                 val ownerName = project.ownerDisplayName
