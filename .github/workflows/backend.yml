@@ -1,3 +1,4 @@
+
 name: Backend LIRA
 
 on:
@@ -9,6 +10,7 @@ on:
       - "brain/**"
       - "integrations/**"
       - "memory/**"
+      - "test/**"
       - "lira-group-assistant.js"
       - "index.js"
       - "package.json"
@@ -21,6 +23,7 @@ on:
       - "brain/**"
       - "integrations/**"
       - "memory/**"
+      - "test/**"
       - "lira-group-assistant.js"
       - "index.js"
       - "package.json"
@@ -29,7 +32,7 @@ on:
 
 jobs:
   syntax-check:
-    name: Revisar sintaxis del backend
+    name: Revisar sintaxis y pruebas del backend
     runs-on: ubuntu-latest
 
     steps:
@@ -54,3 +57,6 @@ jobs:
           node --check integrations/group-github.js
           node --check lira-group-assistant.js
           node --check memory/groups.js
+
+      - name: Ejecutar pruebas de integración de LIRA Grupos
+        run: npm run test:groups
