@@ -93,6 +93,8 @@ const CLIENT_ERROR_MESSAGES = [
   'keepConversationContext debe ser booleano.',
   'Las instrucciones del grupo superan el límite permitido.',
   'El asistente todavía no está inicializado en este grupo.',
+  'LIRA todavía no está configurada en este grupo.',
+  'El asistente no está activo en este grupo.',
   'El campo groupId no es válido.',
   'El campo actorId no es válido.',
   'El campo message no es válido.',
@@ -121,6 +123,15 @@ function getErrorStatus(error) {
 
   if (FORBIDDEN_MESSAGES.includes(error.message)) return 403;
   if (NOT_FOUND_MESSAGES.includes(error.message)) return 404;
+
+  if (
+    error.message === 'El asistente todavía no está inicializado en este grupo.' ||
+    error.message === 'LIRA todavía no está configurada en este grupo.' ||
+    error.message === 'El asistente no está activo en este grupo.'
+  ) {
+    return 409;
+  }
+
   if (CLIENT_ERROR_MESSAGES.includes(error.message)) return 400;
 
   if (
@@ -389,7 +400,7 @@ router.post(
         req.user.uid,
         req.params.groupId,
         req.params.requestId,
-        body.decision
+                body.decision
       )
     );
   }
