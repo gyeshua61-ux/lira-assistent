@@ -1,4 +1,3 @@
-
 name: Backend LIRA
 
 on:
@@ -43,6 +42,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
 
       - name: Comprobar archivos principales
         run: |
