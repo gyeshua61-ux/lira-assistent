@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -299,8 +298,7 @@ fun GroupScreen(
             }.onFailure { error ->
                 messageErrorsByChannel[key] = error.message
                     ?: "No se pudo enviar el mensaje."
-                
-            }
+                            }
         }
     }
 
@@ -600,8 +598,7 @@ fun GroupScreen(
                     selectedGroupId = invitation.groupId
                     selectedSection = "text"
                     loadGroups()
-                    
-                    adminNotice = "Te has unido a ${invitation.groupName}."
+                                        adminNotice = "Te has unido a ${invitation.groupName}."
                 } else {
                     invitationNotice = "Invitación rechazada."
                 }
@@ -901,7 +898,7 @@ fun GroupScreen(
                         onValueChange = { searchQuery = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        textStyle = TextStyle(
+                                                textStyle = TextStyle(
                             color = GroupWhite,
                             fontSize = 13.sp
                         ),
@@ -928,7 +925,7 @@ fun GroupScreen(
                         )
                     }
                 }
-                
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1201,8 +1198,7 @@ fun GroupScreen(
                                                             false
                                                         )
                                                     }
-                                                    
-                                                ) {
+                                                                                                    ) {
                                                     Text(
                                                         "Rechazar",
                                                         color = GroupSilver,
@@ -1370,7 +1366,8 @@ fun GroupScreen(
                             "General" to "text",
                             "Voz" to "voice",
                             "Proyectos" to "projects",
-                            "GitHub" to "github"
+                            "GitHub" to "github",
+                            "LIRA" to "lira"
                         ).forEach { (label, id) ->
                             val active = selectedSection == id
 
@@ -1501,8 +1498,7 @@ fun GroupScreen(
                                 )
                             }
                         }
-                        
-                        "github" -> {
+                                                "github" -> {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1516,6 +1512,28 @@ fun GroupScreen(
                                 } else {
                                     Text(
                                         "Selecciona una comunidad para utilizar GitHub.",
+                                        color = GroupSilver,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(17.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        "lira" -> {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) {
+                                if (selectedGroupId.isNotBlank()) {
+                                    LiraGroupAssistantSection(
+                                        groupId = selectedGroupId,
+                                        groupName = selectedGroup.name
+                                    )
+                                } else {
+                                    Text(
+                                        "Selecciona una comunidad para utilizar LIRA.",
                                         color = GroupSilver,
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(17.dp)
@@ -1779,7 +1797,7 @@ fun GroupScreen(
             confirmButton = {
                 TextButton(onClick = { showGroupSelector = false }) {
                     Text("Cerrar", color = GroupWhite)
-                }
+                                    }
             }
         )
     }
@@ -1802,7 +1820,6 @@ fun GroupScreen(
                         onValueChange = { newGroupName = it },
                         label = { Text("Nombre de la comunidad") },
                         singleLine = true,
-                        
                         enabled = !isCreatingGroup
                     )
 
@@ -2080,7 +2097,7 @@ fun GroupScreen(
             },
             text = {
                 Column(
-                    modifier = Modifier
+                                        modifier = Modifier
                         .heightIn(max = 440.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(11.dp)
@@ -2103,8 +2120,6 @@ fun GroupScreen(
                     Text(
                         "MIEMBROS",
                         color = GroupMuted,
-                        fontSize = 10.sp,
-                        
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -2382,7 +2397,7 @@ fun GroupScreen(
                                                 }
 
                                                 TextButton(
-                                                    onClick = {
+                                                                                                        onClick = {
                                                         reviewJoinRequest(
                                                             selectedGroupId,
                                                             request,
@@ -2405,7 +2420,6 @@ fun GroupScreen(
                                     }
                                 }
                         }
-                        
                     }
 
                     if (adminNotice.isNotBlank()) {
@@ -2677,12 +2691,13 @@ private fun ProjectsCommunityCard(
         Text(
             "Proyectos compartidos por esta comunidad. Se mantienen separados de tus proyectos personales.",
             color = GroupMuted,
-            fontSize = 11.sp
+            fontSize = 11.sp,
+            lineHeight = 16.sp
         )
 
         if (canCreate) {
             Button(
-                onClick = onCreate,
+                                onClick = onCreate,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GroupCharcoal,
@@ -2705,8 +2720,6 @@ private fun ProjectsCommunityCard(
             isLoading && projects.isEmpty() -> {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        
                         .fillMaxWidth()
                         .padding(vertical = 35.dp),
                     contentAlignment = Alignment.Center
@@ -2984,7 +2997,7 @@ private fun GroupCommunityRail(
 
         HorizontalDivider(
             color = GroupCharcoal,
-            modifier = Modifier.padding(horizontal = 12.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp)
         )
 
         Box(
@@ -3007,7 +3020,6 @@ private fun GroupCommunityRail(
             Text(
                 "✉",
                 color = GroupSilver,
-                
                 fontSize = 19.sp
             )
         }
@@ -3036,4 +3048,4 @@ private fun GroupCommunityRail(
             )
         }
     }
-}
+}                                    
