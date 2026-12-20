@@ -1,10 +1,14 @@
 package com.lira.ai
 
 import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -37,7 +46,8 @@ private val LiraStickerCornerRadius = 18.dp
 fun LiraPrivateStickerMessage(
     mediaUrl: String,
     isPlaying: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    commentMode: Boolean = false
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -48,6 +58,14 @@ fun LiraPrivateStickerMessage(
 
     var playbackError by remember(mediaUrl) {
         mutableStateOf<String?>(null)
+    }
+
+    var commentAnimationPlaying by remember(mediaUrl) {
+        mutableStateOf(false)
+    }
+
+    var commentAudioEnabled by remember(mediaUrl) {
+        mutableStateOf(false)
     }
 
     val stickerPlayer = remember(mediaUrl) {
@@ -90,10 +108,28 @@ fun LiraPrivateStickerMessage(
         }
     }
 
-    LaunchedEffect(stickerPlayer, isPlaying) {
-        if (isPlaying) {
-            stickerPlayer.seekTo(0)
-            stickerPlayer.volume = 1f
+    val effectiveIsPlaying = if (commentMode) {
+        commentAnimationPlaying
+    } else {
+        isPlaying
+    }
+
+    val effectiveAudioEnabled = if (commentMode) {
+        commentAudioEnabled
+    } else {
+        isPlaying
+    }
+
+    LaunchedEffect(
+        stickerPlayer,
+        effectiveIsPlaying,
+        effectiveAudioEnabled
+    ) {
+        if (effectiveIsPlaying) {
+            stickerPlayer.volume = if (
+                effectiveAudioEnabled
+            ) 1f else 0f
+
             stickerPlayer.playWhenReady = true
             stickerPlayer.play()
         } else {
@@ -126,7 +162,23 @@ fun LiraPrivateStickerMessage(
             )
         } else {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (commentMode) {
+                            Modifier.clickable {
+                                if (commentAnimationPlaying) {
+                                    commentAnimationPlaying = false
+                                    commentAudioEnabled = false
+                                } else {
+                                    commentAnimationPlaying = true
+                                    commentAudioEnabled = false
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
                 factory = { viewContext ->
                     PlayerView(viewContext).apply {
                         player = stickerPlayer
@@ -159,7 +211,121 @@ fun LiraPrivateStickerMessage(
                     )
                 }
             )
+
+            if (commentMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xA6282828))
+                        .clickable {
+                            commentAudioEnabled =
+                                !commentAudioEnabled
+
+                            if (!commentAnimationPlaying) {
+                                commentAnimationPlaying = true
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiraCommentStickerAudioIcon(
+                        enabled = commentAudioEnabled,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+            }
         }
     }
 }
 
+@Composable
+private fun LiraCommentStickerAudioIcon(
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val scale = size.width / 36f
+        val white = Color.White
+        val stroke = 2f * scale
+
+        drawCircle(
+            color = Color(0xA6282828),
+            radius = 18f * scale
+        )
+
+        val speaker = Path().apply {
+            if (enabled) {
+                moveTo(11.5f * scale, 15.5f * scale)
+                lineTo(15.5f * scale, 15.5f * scale)
+                lineTo(20.5f * scale, 11f * scale)
+                lineTo(20.5f * scale, 25f * scale)
+                lineTo(15.5f * scale, 20.5f * scale)
+                lineTo(11.5f * scale, 20.5f * scale)
+                close()
+            } else {
+                moveTo(10.5f * scale, 15.5f * scale)
+                lineTo(14.5f * scale, 15.5f * scale)
+                lineTo(19.5f * scale, 11f * scale)
+                lineTo(19.5f * scale, 25f * scale)
+                lineTo(14.5f * scale, 20.5f * scale)
+                lineTo(10.5f * scale, 20.5f * scale)
+                close()
+            }
+        }
+
+        drawPath(
+            path = speaker,
+            color = white,
+            style = Stroke(
+                width = stroke,
+                join = StrokeJoin.Round
+            )
+        )
+
+        if (enabled) {
+            drawLine(
+                color = white,
+                start = Offset(
+                    23.5f * scale,
+                    14.5f * scale
+                ),
+                end = Offset(
+                    23.5f * scale,
+                    21.5f * scale
+                ),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+        } else {
+            drawLine(
+                color = white,
+                start = Offset(
+                    22.5f * scale,
+                    15.5f * scale
+                ),
+                end = Offset(
+                    23.5f * scale,
+                    19.2f * scale
+                ),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+
+            drawLine(
+                color = white,
+                start = Offset(
+                    10f * scale,
+                    10f * scale
+                ),
+                end = Offset(
+                    26f * scale,
+                    26f * scale
+                ),
+                strokeWidth = 2.2f * scale,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
