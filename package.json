@@ -6,7 +6,8 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "node --watch index.js"
+    "dev": "node --watch index.js",
+    "test:groups": "node --test test/lira-group-assistant.test.js"
   },
   "engines": {
     "node": ">=20.9.0"
