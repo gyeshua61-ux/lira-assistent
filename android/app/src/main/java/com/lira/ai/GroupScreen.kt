@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -21,12 +22,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+
 private val GroupBlack = Color(0xFF08090B)
 private val GroupGraphite = Color(0xFF17191D)
 private val GroupCharcoal = Color(0xFF292C32)
 private val GroupWhite = Color(0xFFF0F1F3)
 private val GroupSilver = Color(0xFFAEB3BC)
 private val GroupMuted = Color(0xFF777D87)
+
 private enum class GroupRole(val label: String) {
     OWNER("Propietario"),
     ADMIN("Administrador"),
@@ -34,11 +37,13 @@ private enum class GroupRole(val label: String) {
     MEMBER("Miembro"),
     GUEST("Invitado")
 }
+
 private data class GroupMember(
     val id: String,
     val name: String,
     val role: GroupRole
 )
+
 private data class GroupMessage(
     val id: String,
     val author: String,
@@ -46,6 +51,7 @@ private data class GroupMessage(
     val time: String,
     val mine: Boolean = false
 )
+
 private data class LiraGroup(
     val id: String,
     val name: String,
@@ -54,11 +60,13 @@ private data class LiraGroup(
     val initial: String,
     val isPublic: Boolean = true
 )
+
 private data class GroupChannel(
     val id: String,
     val name: String,
     val description: String
 )
+
 @Composable
 fun GroupScreen(
     onBack: () -> Unit = {},
@@ -66,6 +74,7 @@ fun GroupScreen(
 ) {
     val groups = remember { mutableStateListOf<LiraGroup>() }
     val publicGroups = remember { mutableStateListOf<LiraGroup>() }
+
     val membersByGroup = remember {
         mutableStateMapOf<String, SnapshotStateList<GroupMember>>()
     }
@@ -919,8 +928,7 @@ fun GroupScreen(
                         )
                     }
                 }
-                                
-                                
+                
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
