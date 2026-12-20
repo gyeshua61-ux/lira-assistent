@@ -398,7 +398,7 @@ fun ProjectsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                                                text = tab.label,
+                                                                        text = tab.label,
                         color = if (selected) {
                             ProjectsWhite
                         } else {
@@ -798,8 +798,7 @@ private fun ProjectCard(
                             color = ProjectsError
                         )
                     }
-                }
-                                }
+                                    }
             } else {
                 val ownerId = project.ownerLiraId.orEmpty()
                 val ownerName = project.ownerDisplayName
