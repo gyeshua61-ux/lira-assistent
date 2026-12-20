@@ -44,7 +44,10 @@ data class LiraPostComment(
     val displayName: String,
     val photoUrl: String?,
     val text: String,
-    val createdAt: String?
+    val createdAt: String?,
+    val mediaType: String = "text",
+    val mediaUrl: String? = null,
+    val durationMs: Long? = null
 )
 
 data class LiraPostCommentsResult(
@@ -72,6 +75,8 @@ object LiraPostsApi {
 
     private const val MAX_IMAGE_SIZE = 15 * 1024 * 1024
     private const val MAX_VIDEO_SIZE = 50 * 1024 * 1024
+    private const val MAX_AUDIO_SIZE = 10 * 1024 * 1024
+    private const val MAX_AUDIO_DURATION_MS = 5 * 60 * 1000L
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -86,6 +91,12 @@ object LiraPostsApi {
         "video/mp4",
         "video/quicktime",
         "video/webm"
+    )
+
+    private val audioTypes = setOf(
+        "audio/mp4",
+        "audio/m4a",
+        "audio/webm"
     )
 
     // Consultar publicaciones de un perfil.
@@ -287,7 +298,8 @@ object LiraPostsApi {
         ownerLiraId: String,
         postId: String,
         callback: (Result<LiraPostCommentsResult>) -> Unit
-    ) {
+    )
+        {
         val path = buildPostPath(
             ownerLiraId,
             postId,
@@ -355,6 +367,72 @@ object LiraPostsApi {
             path = path,
             contentType = "application/json; charset=utf-8",
             bytes = body.toByteArray(Charsets.UTF_8),
+            parser = ::parseCommentResult,
+            callback = callback
+        )
+    }
+
+    // Publicar un comentario de audio como archivo binario autenticado.
+    fun createPostAudioComment(
+        ownerLiraId: String,
+        postId: String,
+        audioBytes: ByteArray,
+        contentType: String,
+        durationMs: Long,
+        callback: (Result<LiraPostCommentResult>) -> Unit
+    ) {
+        val path = buildPostPath(
+            ownerLiraId,
+            postId,
+            "comments"
+        )
+
+        val cleanType = contentType
+            .substringBefore(';')
+            .trim()
+            .lowercase()
+
+        if (path == null) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "La publicación indicada no es válida."
+                )
+            ))
+            return
+        }
+
+        if (cleanType !in audioTypes) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El formato de audio no es compatible."
+                )
+            ))
+            return
+        }
+
+        if (audioBytes.isEmpty() || audioBytes.size > MAX_AUDIO_SIZE) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El audio no puede superar los 10 MB."
+                )
+            ))
+            return
+        }
+
+        if (durationMs !in 1000L..MAX_AUDIO_DURATION_MS) {
+            callback(Result.failure(
+                IllegalArgumentException(
+                    "El audio debe durar entre 1 segundo y 5 minutos."
+                )
+            ))
+            return
+        }
+
+        authenticatedRequest(
+            method = "POST",
+            path = "$path/audio?durationMs=$durationMs",
+            contentType = cleanType,
+            bytes = audioBytes,
             parser = ::parseCommentResult,
             callback = callback
         )
@@ -676,11 +754,17 @@ object LiraPostsApi {
             text = data.optString("text"),
             createdAt = data.opt("createdAt")
                 ?.takeIf { it != JSONObject.NULL }
-                ?.toString()
+                ?.toString(),
+            mediaType = data.optString("mediaType")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?: "text",
+            mediaUrl = data.optString("mediaUrl")
+                .takeIf { it.isNotBlank() && it != "null" },
+            durationMs = data.optLong("durationMs", -1L)
+                .takeIf { it > 0L }
         )
     }
-
-    private fun parseSaveResult(
+        private fun parseSaveResult(
         data: JSONObject
     ): LiraPostSaveResult {
         return LiraPostSaveResult(
