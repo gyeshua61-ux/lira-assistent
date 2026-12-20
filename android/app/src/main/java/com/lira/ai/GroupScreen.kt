@@ -398,7 +398,7 @@ fun GroupScreen(
     }
 
     fun loadReceivedInvitations() {
-        if (isLoadingInvitations) return
+             if (isLoadingInvitations) return
 
         isLoadingInvitations = true
         invitationsError = ""
@@ -797,8 +797,7 @@ fun GroupScreen(
         group.name.contains(searchQuery, ignoreCase = true) ||
             group.description.contains(searchQuery, ignoreCase = true)
     }
-
-    Row(
+        Row(
         modifier = Modifier
             .fillMaxSize()
             .background(GroupBlack)
@@ -1247,6 +1246,55 @@ fun GroupScreen(
                         )
                     }
                 }
+                                                                ) {
+                                                    Text(
+                                                        "Rechazar",
+                                                        color = GroupSilver,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+
+                                                TextButton(
+                                                    onClick = {
+                                                        respondToGroupInvitation(
+                                                            invitation,
+                                                            true
+                                                        )
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        "Aceptar",
+                                                        color = GroupWhite,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (
+                        invitationsError.isNotBlank() &&
+                        receivedInvitations.isNotEmpty()
+                    ) {
+                        Text(
+                            invitationsError,
+                            color = GroupSilver,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    if (invitationNotice.isNotBlank()) {
+                        Text(
+                            invitationNotice,
+                            color = GroupSilver,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
                             } else {
                 if (groups.isNotEmpty()) {
                     Row(
@@ -1598,7 +1646,7 @@ fun GroupScreen(
                                             .fillMaxWidth(),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        CircularProgressIndicator(
+                                                                             CircularProgressIndicator(
                                             color = GroupSilver
                                         )
                                     }
@@ -1998,8 +2046,7 @@ fun GroupScreen(
                         color = GroupSilver,
                         fontSize = 13.sp
                     )
-
-                    HorizontalDivider(color = GroupCharcoal)
+                                        HorizontalDivider(color = GroupCharcoal)
 
                     Text(
                         "${selectedGroup.members} miembros",
@@ -2398,7 +2445,7 @@ fun GroupScreen(
                                     }
                                 }
                         }
-                    }
+                                            }
 
                     if (adminNotice.isNotBlank()) {
                         Text(
@@ -2798,7 +2845,7 @@ private fun ProjectsCommunityCard(
             }
         }
     }
-}
+    }
 
 @Composable
 private fun GroupMessageItem(
