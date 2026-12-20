@@ -1,4 +1,3 @@
-
 'use strict';
 
 const test = require('node:test');
@@ -59,7 +58,8 @@ require.cache[aiClientPath] = {
 
 const {
   createGroupAssistant,
-  getGroupMemoryId
+  getGroupMemoryId,
+  GROUP_ALLOWED_TOOLS
 } = require('../lira-group-assistant');
 
 // ============================================================
@@ -324,10 +324,28 @@ test('separa instrucciones, memoria e historial entre grupos', async () => {
     )
   );
 
-  assert.deepEqual(callA1.options.allowedTools, []);
-  assert.deepEqual(callB.options.allowedTools, []);
-});
+  // LIRA recibe las herramientas compartidas autorizadas.
+  assert.deepEqual(
+    callA1.options.allowedTools,
+    [...GROUP_ALLOWED_TOOLS]
+  );
 
+  assert.deepEqual(
+    callB.options.allowedTools,
+    [...GROUP_ALLOWED_TOOLS]
+  );
+
+  // No se habilitan herramientas privadas ni de GitHub.
+  assert.equal(
+    callA1.options.allowedTools.includes('getMyRepositories'),
+    false
+  );
+
+  assert.equal(
+    callA1.options.allowedTools.includes('readTextFile'),
+    false
+  );
+});
 // ============================================================
 // 5. AISLAMIENTO DE TAREAS Y PROYECTOS
 // ============================================================
