@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -75,6 +74,30 @@ fun LiraGroupAssistantSection(
         mutableStateOf("")
     }
 
+    var isCheckingStatus by remember(groupId) {
+        mutableStateOf(true)
+    }
+
+    var isInitialized by remember(groupId) {
+        mutableStateOf(false)
+    }
+
+    var isLiraEnabled by remember(groupId) {
+        mutableStateOf(false)
+    }
+
+    var canManageLira by remember(groupId) {
+        mutableStateOf(false)
+    }
+
+    var isInitializing by remember(groupId) {
+        mutableStateOf(false)
+    }
+
+    var statusMessage by remember(groupId) {
+        mutableStateOf("")
+    }
+
     val listState = rememberLazyListState()
 
     LaunchedEffect(groupId) {
@@ -91,6 +114,100 @@ fun LiraGroupAssistantSection(
                 fromLira = true
             )
         )
+    }
+
+    LaunchedEffect(groupId) {
+        isCheckingStatus = true
+        isInitialized = false
+        isLiraEnabled = false
+        canManageLira = false
+        isInitializing = false
+        statusMessage = ""
+
+        LiraGroupAssistantApi.getSettings(groupId) { result ->
+            isCheckingStatus = false
+
+            result.onSuccess { response ->
+                val settings = response.result as? JSONObject
+
+                if (settings == null) {
+                    isInitialized = false
+                    canManageLira = true
+                    statusMessage = ""
+                } else {
+                    isInitialized = true
+                    isLiraEnabled = settings.optBoolean("enabled", true)
+                    canManageLira = true
+                }
+            }.onFailure { error ->
+                val message = error.message.orEmpty()
+
+                if (message.contains("HTTP 403")) {
+                    // Los miembros pueden utilizar LIRA, pero no consultar
+                    // la configuración administrativa.
+                    isInitialized = true
+                    isLiraEnabled = true
+                    canManageLira = false
+                    statusMessage = ""
+                } else {
+                    statusMessage = message.ifBlank {
+                        "No se pudo consultar el estado de LIRA."
+                    }
+                }
+            }
+        }
+    }
+
+    fun initializeLira() {
+        if (isInitializing || !canManageLira) return
+
+        isInitializing = true
+        statusMessage = ""
+
+        LiraGroupAssistantApi.initialize(groupId) { result ->
+            isInitializing = false
+
+            result.onSuccess { response ->
+                val settings = response.result as? JSONObject
+                isInitialized = true
+                isLiraEnabled = settings?.optBoolean("enabled", true) ?: true
+                canManageLira = true
+
+                messages.add(
+                    LiraGroupChatMessage(
+                        id = System.currentTimeMillis(),
+                        content = "LIRA quedó inicializada para esta comunidad. " +
+                            "Ya puedes comenzar a trabajar conmigo.",
+                        fromLira = true
+                    )
+                )
+            }.onFailure { error ->
+                statusMessage = error.message
+                    ?: "No se pudo inicializar LIRA."
+            }
+        }
+    }
+
+    fun enableLira() {
+        if (isInitializing || !canManageLira) return
+
+        isInitializing = true
+        statusMessage = ""
+
+        LiraGroupAssistantApi.updateSettings(
+            groupId = groupId,
+            enabled = true
+        ) { result ->
+            isInitializing = false
+
+            result.onSuccess {
+                isLiraEnabled = true
+                statusMessage = ""
+            }.onFailure { error ->
+                statusMessage = error.message
+                    ?: "No se pudo activar LIRA."
+            }
+        }
     }
 
     LaunchedEffect(messages.size) {
@@ -180,7 +297,7 @@ fun LiraGroupAssistantSection(
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp, vertical = 15.dp)
         ) {
-            Row(
+                     Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -256,6 +373,148 @@ fun LiraGroupAssistantSection(
             color = LiraGroupSurfaceLight.copy(alpha = 0.65f)
         )
 
+        if (isCheckingStatus) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(
+                        color = LiraGroupAccent,
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        "Comprobando LIRA en esta comunidad...",
+                        color = LiraGroupMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
+            }
+        } else if (!isInitialized && canManageLira) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Activa LIRA para esta comunidad",
+                        color = LiraGroupText,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "La comunidad tendrá un espacio compartido con la inteligencia LIRA. " +
+                            "Su configuración podrá adaptarse a las instrucciones de sus administradores.",
+                        color = LiraGroupSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                    Button(
+                        onClick = { initializeLira() },
+                        enabled = !isInitializing,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LiraGroupAccent,
+                            contentColor = Color.White,
+                            disabledContainerColor = LiraGroupSurfaceLight,
+                            disabledContentColor = LiraGroupMuted
+                        )
+                    ) {
+                        if (isInitializing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("Inicializar LIRA")
+                        }
+                    }
+                    if (statusMessage.isNotBlank()) {
+                        Text(
+                            statusMessage,
+                            color = Color(0xFFE28A8A),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        } else if (statusMessage.isNotBlank() && !isInitialized) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    statusMessage,
+                    color = Color(0xFFE28A8A),
+                    fontSize = 12.sp
+                )
+            }
+        } else if (!isLiraEnabled && canManageLira) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "LIRA está desactivada",
+                        color = LiraGroupText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Un administrador puede volver a activarla cuando la comunidad lo necesite.",
+                        color = LiraGroupSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                    Button(
+                        onClick = { enableLira() },
+                        enabled = !isInitializing,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LiraGroupAccent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        if (isInitializing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("Activar LIRA")
+                        }
+                    }
+                    if (statusMessage.isNotBlank()) {
+                        Text(
+                            statusMessage,
+                            color = Color(0xFFE28A8A),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        } else {
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -338,8 +597,11 @@ fun LiraGroupAssistantSection(
                     }
                 }
             }
+                    }
+
         }
 
+        if (isInitialized && isLiraEnabled) {
         if (errorMessage.isNotBlank()) {
             Text(
                 errorMessage,
@@ -421,6 +683,7 @@ fun LiraGroupAssistantSection(
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
         }
     }
 }
