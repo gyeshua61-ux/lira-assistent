@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('fs').promises;
@@ -259,6 +258,44 @@ async function createMessage({
   });
 }
 
+/**
+ * Guarda un mensaje escrito por un miembro en el canal #lira.
+ * userId debe proceder de la sesión autenticada en el backend.
+ * La identidad de LIRA no puede establecerse desde esta función.
+ */
+async function createLiraMemberMessage({
+  groupId,
+  userId,
+  author,
+  message
+} = {}) {
+  const cleanGroupId = validateGroupId(groupId);
+  const cleanUserId = validateUserId(userId);
+  const cleanContent = cleanMessage(message);
+  const cleanAuthor = cleanLabel(
+    author,
+    'Miembro',
+    MAX_AUTHOR_LENGTH
+  );
+
+  return updateStore(store => {
+    const item = {
+      id: crypto.randomUUID(),
+      groupId: cleanGroupId,
+      channelId: 'lira',
+      userId: cleanUserId,
+      author: cleanAuthor,
+      liraId: '',
+      message: cleanContent,
+      createdAt: new Date().toISOString()
+    };
+
+    store.messages.push(item);
+
+    return item;
+  });
+}
+
 async function createLiraMessage({
   groupId,
   message
@@ -290,5 +327,6 @@ async function createLiraMessage({
 module.exports = {
   listMessages,
   createMessage,
+  createLiraMemberMessage,
   createLiraMessage
 };
