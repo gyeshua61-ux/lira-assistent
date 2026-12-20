@@ -13,14 +13,45 @@ const groupsStore = require('../memory/groups');
 const groupMessagesStore = require('../memory/group-messages');
 const groupProjectsStore = require('../memory/group-projects');
 
+const {
+  createGroupAssistant
+} = require('../lira-group-assistant');
+
 const router = express.Router();
 
 router.use(requireAuth);
 
+// La autorización se consulta siempre en la fuente oficial de miembros.
+// Nunca se utiliza un rol enviado por Android.
+const groupAssistant = createGroupAssistant({
+  authorize: async ({ groupId, actorId }) => {
+    const members = await groupsStore.listGroupMembers(
+      actorId,
+      groupId
+    );
+
+    const actor = members.find(member =>
+      member.userId === actorId
+    );
+
+    return {
+      isMember: Boolean(actor),
+      isAdmin: Boolean(
+        actor && ['OWNER', 'ADMIN'].includes(actor.role)
+      )
+    };
+  }
+});
+
 const FORBIDDEN_MESSAGES = [
   'No perteneces a esta comunidad.',
   'No tienes permisos para administrar esta comunidad.',
-  'No tienes acceso a esta comunidad.'
+  'No tienes acceso a esta comunidad.',
+  'Debes pertenecer al grupo.',
+  'Debes pertenecer al grupo para hablar con LIRA.',
+  'Debes pertenecer al grupo para completar sus tareas.',
+  'Esta acción solo está disponible para administradores del grupo.',
+  'No tienes permisos para administrar esta comunidad.'
 ];
 
 const NOT_FOUND_MESSAGES = [
@@ -56,7 +87,20 @@ const CLIENT_ERROR_MESSAGES = [
   'El título del proyecto no es válido.',
   'El título del proyecto es obligatorio.',
   'El título del proyecto es demasiado largo.',
-  'La descripción del proyecto es demasiado larga.'
+  'La descripción del proyecto es demasiado larga.',
+  'Los cambios de configuración no son válidos.',
+  'enabled debe ser booleano.',
+  'keepConversationContext debe ser booleano.',
+  'Las instrucciones del grupo superan el límite permitido.',
+  'El asistente todavía no está inicializado en este grupo.',
+  'El campo groupId no es válido.',
+  'El campo actorId no es válido.',
+  'El campo message no es válido.',
+  'El campo title no es válido.',
+  'El campo name no es válido.',
+  'El campo taskId no es válido.',
+  'El campo groupName no es válido.',
+  'El campo projectId no es válido.'
 ];
 
 const GROUP_CHANNELS = new Set([
@@ -67,16 +111,36 @@ const GROUP_CHANNELS = new Set([
 ]);
 
 function getErrorStatus(error) {
+  if (
+    Number.isInteger(error.statusCode) &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500
+  ) {
+    return error.statusCode;
+  }
+
   if (FORBIDDEN_MESSAGES.includes(error.message)) return 403;
   if (NOT_FOUND_MESSAGES.includes(error.message)) return 404;
   if (CLIENT_ERROR_MESSAGES.includes(error.message)) return 400;
+
+  if (
+    typeof error.message === 'string' &&
+    error.message.startsWith('El campo ')
+  ) {
+    return 400;
+  }
+
   return 500;
 }
 
 async function execute(res, operation, successStatus = 200) {
   try {
     const result = await operation();
-    return res.status(successStatus).json({ success: true, result });
+
+    return res.status(successStatus).json({
+      success: true,
+      result
+    });
   } catch (error) {
     const status = getErrorStatus(error);
 
@@ -88,7 +152,7 @@ async function execute(res, operation, successStatus = 200) {
 
       return res.status(500).json({
         success: false,
-        error: 'No se pudo completar la operación de comunidades.'
+        error: 'No se pudo completar la operación de grupos.'
       });
     }
 
@@ -129,6 +193,7 @@ function parseLimit(value) {
 
 function parseChannel(value) {
   const channel = value === undefined ? 'general' : value;
+
   return typeof channel === 'string' && GROUP_CHANNELS.has(channel)
     ? channel
     : null;
@@ -141,12 +206,14 @@ async function getGroupMemberProfile(userId) {
     const data = snapshot.exists ? snapshot.data() || {} : {};
 
     return {
-      displayName: typeof data.displayName === 'string' && data.displayName.trim()
-        ? data.displayName.trim().slice(0, 100)
-        : 'Miembro',
-      liraId: typeof data.liraId === 'string'
-        ? data.liraId.trim().slice(0, 64)
-        : ''
+      displayName:
+        typeof data.displayName === 'string' && data.displayName.trim()
+          ? data.displayName.trim().slice(0, 100)
+          : 'Miembro',
+      liraId:
+        typeof data.liraId === 'string'
+          ? data.liraId.trim().slice(0, 64)
+          : ''
     };
   } catch (error) {
     console.error('[GROUPS_PROFILE_LOOKUP_ERROR]', {
@@ -233,7 +300,10 @@ router.get('/groups/:groupId/join-requests', async (req, res) => {
     );
 
     if (!requests.length) {
-      return res.status(200).json({ success: true, result: [] });
+      return res.status(200).json({
+        success: true,
+        result: []
+      });
     }
 
     const db = getFirestore(getFirebaseApp());
@@ -247,15 +317,18 @@ router.get('/groups/:groupId/join-requests', async (req, res) => {
       const data = snapshot.exists ? snapshot.data() : {};
 
       profilesById.set(snapshot.id, {
-        displayName: typeof data.displayName === 'string'
-          ? data.displayName
-          : '',
-        liraId: typeof data.liraId === 'string'
-          ? data.liraId
-          : '',
-        photoUrl: typeof data.photoUrl === 'string'
-          ? data.photoUrl
-          : null
+        displayName:
+          typeof data.displayName === 'string'
+            ? data.displayName
+            : '',
+        liraId:
+          typeof data.liraId === 'string'
+            ? data.liraId
+            : '',
+        photoUrl:
+          typeof data.photoUrl === 'string'
+            ? data.photoUrl
+            : null
       });
     }
 
@@ -271,7 +344,10 @@ router.get('/groups/:groupId/join-requests', async (req, res) => {
       }
     }));
 
-    return res.status(200).json({ success: true, result });
+    return res.status(200).json({
+      success: true,
+      result
+    });
   } catch (error) {
     const status = getErrorStatus(error);
 
@@ -319,7 +395,7 @@ router.post(
   }
 );
 
-// Crear una invitación para un usuario. Solo OWNER y ADMIN pueden invitar.
+// Crear una invitación para un usuario.
 router.post('/groups/:groupId/invitations', (req, res) => {
   const body = getBody(req);
 
@@ -370,7 +446,7 @@ router.post(
   }
 );
 
-// Consultar miembros. Solo los miembros de la comunidad tienen acceso.
+// Consultar miembros. Solo los miembros tienen acceso.
 router.get('/groups/:groupId/members', (req, res) =>
   execute(
     res,
@@ -378,7 +454,7 @@ router.get('/groups/:groupId/members', (req, res) =>
   )
 );
 
-// Consultar mensajes persistentes de un canal de la comunidad.
+// Consultar mensajes persistentes de un canal.
 router.get('/groups/:groupId/messages', (req, res) => {
   const channelId = parseChannel(req.query.channel);
   const limit = parseLimit(req.query.limit);
@@ -398,7 +474,11 @@ router.get('/groups/:groupId/messages', (req, res) => {
   }
 
   return execute(res, async () => {
-       await groupsStore.listGroupMembers(req.user.uid, req.params.groupId);
+    await groupsStore.listGroupMembers(
+      req.user.uid,
+      req.params.groupId
+    );
+
     return groupMessagesStore.listMessages(
       req.params.groupId,
       channelId,
@@ -407,7 +487,7 @@ router.get('/groups/:groupId/messages', (req, res) => {
   });
 });
 
-// Enviar un mensaje. El autor se obtiene del perfil autenticado en el servidor.
+// Enviar un mensaje. El autor se obtiene del perfil autenticado.
 router.post('/groups/:groupId/messages', (req, res) => {
   const body = getBody(req);
 
@@ -428,7 +508,11 @@ router.post('/groups/:groupId/messages', (req, res) => {
   }
 
   return execute(res, async () => {
-    await groupsStore.listGroupMembers(req.user.uid, req.params.groupId);
+    await groupsStore.listGroupMembers(
+      req.user.uid,
+      req.params.groupId
+    );
+
     const profile = await getGroupMemberProfile(req.user.uid);
 
     return groupMessagesStore.createMessage({
@@ -445,7 +529,11 @@ router.post('/groups/:groupId/messages', (req, res) => {
 // Consultar los proyectos compartidos de una comunidad.
 router.get('/groups/:groupId/community-projects', (req, res) =>
   execute(res, async () => {
-    await groupsStore.listGroupMembers(req.user.uid, req.params.groupId);
+    await groupsStore.listGroupMembers(
+      req.user.uid,
+      req.params.groupId
+    );
+
     return groupProjectsStore.listProjects(req.params.groupId);
   })
 );
@@ -466,12 +554,20 @@ router.post('/groups/:groupId/community-projects', (req, res) => {
       req.user.uid,
       req.params.groupId
     );
+
     const currentMember = members.find(member =>
       member.userId === req.user.uid
     );
 
-    if (!currentMember || !['OWNER', 'ADMIN'].includes(currentMember.role)) {
-      throw new Error('No tienes permisos para administrar esta comunidad.');
+    if (
+      !currentMember ||
+      !['OWNER', 'ADMIN'].includes(currentMember.role)
+    ) {
+      const error = new Error(
+        'No tienes permisos para administrar esta comunidad.'
+      );
+      error.statusCode = 403;
+      throw error;
     }
 
     const profile = await getGroupMemberProfile(req.user.uid);
@@ -485,5 +581,236 @@ router.post('/groups/:groupId/community-projects', (req, res) => {
     });
   }, 201);
 });
+// ============================================================
+// LIRA GROUP ASSISTANT
+// Rutas del asistente compartido de cada comunidad.
+// ============================================================
 
-module.exports = router; 
+// Inicializar LIRA en una comunidad.
+// El nombre se obtiene desde el servidor, no desde Android.
+router.post('/groups/:groupId/lira/initialize', (req, res) =>
+  execute(res, async () => {
+    const group = await groupsStore.getGroup(
+      req.user.uid,
+      req.params.groupId
+    );
+
+    return groupAssistant.initializeGroup({
+      groupId: req.params.groupId,
+      groupName: group.name,
+      actorId: req.user.uid
+    });
+  }, 201)
+);
+
+// Consultar ajustes de LIRA.
+// El módulo exige autorización administrativa.
+router.get('/groups/:groupId/lira/settings', (req, res) =>
+  execute(res, () =>
+    groupAssistant.getGroupSettings({
+      groupId: req.params.groupId,
+      actorId: req.user.uid
+    })
+  )
+);
+
+// Actualizar ajustes de LIRA.
+// Solo se aceptan los campos permitidos por el módulo.
+router.patch('/groups/:groupId/lira/settings', (req, res) => {
+  const body = getBody(req);
+
+  if (!body) {
+    return res.status(400).json({
+      success: false,
+      error: 'Los cambios de configuración no son válidos.'
+    });
+  }
+
+  return execute(res, () =>
+    groupAssistant.updateGroupSettings({
+      groupId: req.params.groupId,
+      actorId: req.user.uid,
+      changes: body
+    })
+  );
+});
+
+// Enviar un mensaje a LIRA dentro del grupo.
+router.post('/groups/:groupId/lira/messages', (req, res) => {
+  const body = getBody(req);
+
+  if (
+    !body ||
+    typeof body.message !== 'string' ||
+    !body.message.trim() ||
+    body.message.length > 10000
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'El mensaje no es válido.'
+    });
+  }
+
+  return execute(res, () =>
+    groupAssistant.processMessage({
+      groupId: req.params.groupId,
+      actorId: req.user.uid,
+      message: body.message
+    })
+  );
+});
+
+// Consultar el espacio compartido de trabajo de LIRA.
+router.get('/groups/:groupId/lira/workspace', (req, res) =>
+  execute(res, () =>
+    groupAssistant.getGroupWorkspace({
+      groupId: req.params.groupId,
+      actorId: req.user.uid
+    })
+  )
+);
+
+// Crear una tarea compartida mediante LIRA.
+router.post('/groups/:groupId/lira/tasks', (req, res) => {
+  const body = getBody(req);
+
+  if (
+    !body ||
+    typeof body.title !== 'string' ||
+    !body.title.trim()
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'El título de la tarea es obligatorio.'
+    });
+  }
+
+  if (body.title.trim().length > 200) {
+    return res.status(400).json({
+      success: false,
+      error: 'El título de la tarea es demasiado largo.'
+    });
+  }
+
+  if (
+    body.description !== undefined &&
+    typeof body.description !== 'string'
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'La descripción de la tarea no es válida.'
+    });
+  }
+
+  if (
+    typeof body.description === 'string' &&
+    body.description.length > 5000
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'La descripción de la tarea es demasiado larga.'
+    });
+  }
+
+  if (
+    body.projectId !== undefined &&
+    body.projectId !== null &&
+    typeof body.projectId !== 'string'
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'El identificador del proyecto no es válido.'
+    });
+  }
+
+  return execute(res, () =>
+    groupAssistant.createGroupTask({
+      groupId: req.params.groupId,
+      actorId: req.user.uid,
+      title: body.title,
+      description: body.description,
+      projectId: body.projectId
+    }),
+    201
+  );
+});
+
+// Marcar una tarea compartida como completada.
+router.patch(
+  '/groups/:groupId/lira/tasks/:taskId/complete',
+  (req, res) =>
+    execute(res, () =>
+      groupAssistant.completeGroupTask({
+        groupId: req.params.groupId,
+        actorId: req.user.uid,
+        taskId: req.params.taskId
+      })
+    )
+);
+
+// Crear un proyecto compartido mediante LIRA.
+router.post('/groups/:groupId/lira/projects', (req, res) => {
+  const body = getBody(req);
+
+  if (
+    !body ||
+    typeof body.name !== 'string' ||
+    !body.name.trim()
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'El nombre del proyecto es obligatorio.'
+    });
+  }
+
+  if (body.name.trim().length > 200) {
+    return res.status(400).json({
+      success: false,
+      error: 'El nombre del proyecto es demasiado largo.'
+    });
+  }
+
+  if (
+    body.description !== undefined &&
+    typeof body.description !== 'string'
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'La descripción del proyecto no es válida.'
+    });
+  }
+
+  if (
+    typeof body.description === 'string' &&
+    body.description.length > 5000
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'La descripción del proyecto es demasiado larga.'
+    });
+  }
+
+  if (
+    body.repository !== undefined &&
+    body.repository !== null &&
+    typeof body.repository !== 'string'
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: 'El repositorio del proyecto no es válido.'
+    });
+  }
+
+  return execute(res, () =>
+    groupAssistant.createGroupProject({
+      groupId: req.params.groupId,
+      actorId: req.user.uid,
+      name: body.name,
+      description: body.description,
+      repository: body.repository
+    }),
+    201
+  );
+});
+
+module.exports = router;
