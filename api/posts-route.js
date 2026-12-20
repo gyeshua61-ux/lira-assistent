@@ -11,11 +11,18 @@ const {
   requireAuth
 } = require('./auth');
 
+const {
+  uploadMedia,
+  deleteMedia
+} = require('./cloudinary-service');
+
 const router = express.Router();
 router.use(requireAuth);
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MAX_AUDIO_DURATION_MS = 5 * 60 * 1000;
 const IMAGE_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -25,6 +32,11 @@ const VIDEO_TYPES = new Set([
   'video/mp4',
   'video/quicktime',
   'video/webm'
+]);
+const AUDIO_TYPES = new Set([
+  'audio/mp4',
+  'audio/m4a',
+  'audio/webm'
 ]);
 const PROFILE_POST_LIMIT = 30;
 
@@ -285,8 +297,7 @@ router.get('/posts/profile/:liraId/likes', async (req, res) => {
       snapshot,
       req.user.uid
     );
-
-    return res.json({
+        return res.json({
       success: true,
       result: {
         posts,
@@ -586,7 +597,7 @@ router.post(
         error: isVideo
           ? 'El video no puede superar los 50 MB.'
           : 'La imagen no puede superar los 15 MB.'
-      });
+              });
     }
 
     const caption = typeof req.query.caption === 'string'
@@ -804,6 +815,9 @@ function serializeComment(document) {
     displayName: data.displayName || '',
     photoUrl: data.photoUrl || null,
     text: data.text || '',
+    mediaType: data.mediaType || 'text',
+    mediaUrl: data.mediaUrl || null,
+    durationMs: Number(data.durationMs) || null,
     createdAt: createdAt && typeof createdAt.toDate === 'function'
       ? createdAt.toDate().toISOString()
       : createdAt || null
@@ -883,7 +897,7 @@ router.post(
       }
 
       const profileSnapshot = await db.collection('users')
-        .doc(req.user.uid)
+              .doc(req.user.uid)
         .get();
 
       if (!profileSnapshot.exists) {
@@ -955,6 +969,186 @@ router.post(
   }
 );
 
+// Crear un comentario de audio y almacenarlo en Cloudinary.
+router.post(
+  '/posts/:ownerLiraId/:postId/comments/audio',
+  express.raw({
+    type: [...AUDIO_TYPES],
+    limit: '10mb'
+  }),
+  async (req, res) => {
+    const contentType = String(
+      req.headers['content-type'] || ''
+    )
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+
+    if (!AUDIO_TYPES.has(contentType)) {
+      return res.status(415).json({
+        success: false,
+        error: 'El formato de audio no es compatible.'
+      });
+    }
+
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No se recibió un archivo de audio válido.'
+      });
+    }
+
+    if (req.body.length > MAX_AUDIO_BYTES) {
+      return res.status(413).json({
+        success: false,
+        error: 'El audio no puede superar los 10 MB.'
+      });
+    }
+
+    const durationMs = Number(req.query.durationMs);
+
+    if (
+      !Number.isSafeInteger(durationMs) ||
+      durationMs < 1000 ||
+      durationMs > MAX_AUDIO_DURATION_MS
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'El audio debe durar entre 1 segundo y 5 minutos.'
+      });
+    }
+
+    let uploaded = null;
+
+    try {
+      const db = getDatabase();
+      const access = await resolveAccessiblePost(
+        db,
+        req.params.ownerLiraId,
+        req.params.postId,
+        req.user.uid
+      );
+
+      if (access.error) {
+        return sendPostAccessError(res, access.error);
+      }
+
+      const profileSnapshot = await db.collection('users')
+        .doc(req.user.uid)
+        .get();
+
+      if (!profileSnapshot.exists) {
+        return res.status(404).json({
+          success: false,
+          error: 'No se encontró tu perfil.'
+        });
+      }
+
+      const profile = profileSnapshot.data() || {};
+      const normalizedId = normalizeLiraId(
+        profile.liraId || profile.normalizedLiraId || ''
+      );
+
+      uploaded = await uploadMedia({
+        buffer: req.body,
+        contentType,
+        uid: req.user.uid,
+        folder: 'lira/comments',
+        resourceType: 'video',
+        maxBytes: MAX_AUDIO_BYTES,
+        fileName: 'lira-post-comment-audio'
+      });
+
+      const commentRef = access.postRef
+        .collection('comments')
+        .doc();
+
+      const comment = {
+        uid: req.user.uid,
+        liraId: normalizedId ? `@${normalizedId}` : '',
+        displayName: profile.displayName || '',
+        photoUrl: profile.photoUrl || null,
+        text: '',
+        mediaType: 'audio',
+        mediaUrl: uploaded.secureUrl,
+        mediaPublicId: uploaded.publicId,
+        contentType,
+        durationMs,
+        createdAt: FieldValue.serverTimestamp()
+      };
+
+      await db.runTransaction(async transaction => {
+        const postSnapshot = await transaction.get(access.postRef);
+
+        if (!postSnapshot.exists) {
+          const error = new Error('POST_NOT_FOUND');
+          error.statusCode = 404;
+          throw error;
+        }
+
+        transaction.set(commentRef, comment);
+        transaction.update(access.postRef, {
+          commentsCount: FieldValue.increment(1)
+        });
+      });
+
+      const savedSnapshot = await commentRef.get();
+
+      return res.status(201).json({
+        success: true,
+        result: {
+          comment: serializeComment(savedSnapshot)
+        }
+      });
+    } catch (error) {
+      if (uploaded?.publicId) {
+        try {
+          await deleteMedia({
+            publicId: uploaded.publicId,
+            resourceType: uploaded.resourceType || 'video'
+          });
+        } catch (cleanupError) {
+          console.error('[POST_COMMENT_AUDIO_CLEANUP_ERROR]', {
+            message: cleanupError.message
+          });
+        }
+      }
+
+      if (error.message === 'POST_NOT_FOUND') {
+        return res.status(404).json({
+          success: false,
+          error: 'La publicación ya no existe.'
+        });
+      }
+
+      console.error('[POST_COMMENT_AUDIO_CREATE_ERROR]', {
+        code: error.code || 'POST_COMMENT_AUDIO_CREATE_ERROR',
+        message: error.message
+      });
+
+      const statusCode = [
+        400,
+        401,
+        403,
+        404,
+        413,
+        415,
+        502,
+        503
+      ].includes(error.statusCode)
+        ? error.statusCode
+        : 500;
+
+      return res.status(statusCode).json({
+        success: false,
+        error: statusCode === 500
+          ? 'No se pudo publicar el comentario de audio.'
+          : error.message || 'No se pudo publicar el comentario de audio.'
+      });
+    }
+  }
+);
+
 // Guardar una publicación.
 router.post(
   '/posts/:ownerLiraId/:postId/save',
@@ -1003,7 +1197,7 @@ router.post(
       });
     }
   }
-);
+   );
 
 // Quitar una publicación de guardados.
 router.delete(
@@ -1192,6 +1386,3 @@ router.post(
 );
 
 module.exports = router;
-
-    
-    
