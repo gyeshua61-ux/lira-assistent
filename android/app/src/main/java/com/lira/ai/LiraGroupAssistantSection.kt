@@ -76,6 +76,7 @@ fun LiraGroupAssistantSection(
     var errorMessage by remember(groupId) { mutableStateOf("") }
 
     val listState = rememberLazyListState()
+    var showWorkspace by remember(groupId) { mutableStateOf(false) }
 
     fun applySettings(settings: JSONObject) {
         isInitialized = true
@@ -196,8 +197,7 @@ fun LiraGroupAssistantSection(
                         "Este espacio es privado y requiere autorización administrativa."
                 } else {
                     hasAdminAccess = false
-
-                    statusMessage = message.ifBlank {
+                                        statusMessage = message.ifBlank {
                         "No se pudo consultar la configuración de LIRA."
                     }
                 }
@@ -305,7 +305,7 @@ fun LiraGroupAssistantSection(
             }
         }
     }
-    
+
     fun sendAdminMessage() {
         val cleanMessage = messageText.trim()
 
@@ -397,8 +397,15 @@ fun LiraGroupAssistantSection(
             .fillMaxSize()
             .background(LiraGroupBackground)
     ) {
+             if (showWorkspace && hasAdminAccess && isInitialized) {
+            LiraGroupWorkspaceSection(
+                groupId = groupId,
+                modifier = Modifier.weight(1f),
+                onBack = { showWorkspace = false }
+            )
+        } else {
         Row(
-            
+
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp, vertical = 15.dp),
@@ -436,6 +443,17 @@ fun LiraGroupAssistantSection(
                 Text(
                     groupName,
                     color = LiraGroupMuted,
+                    fontSize = 11.sp
+                )
+            }
+
+            TextButton(
+                onClick = { showWorkspace = true },
+                enabled = hasAdminAccess && isInitialized
+            ) {
+                Text(
+                    "Espacio",
+                    color = if (hasAdminAccess && isInitialized) LiraGroupAccent else LiraGroupMuted,
                     fontSize = 11.sp
                 )
             }
@@ -579,7 +597,7 @@ fun LiraGroupAssistantSection(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                                                        verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
                                 Modifier.weight(1f)
@@ -648,7 +666,7 @@ fun LiraGroupAssistantSection(
                                 )
 
                                 Text(
-                                    "Mantiene el contexto de las conversaciones pública y administrativa.",
+                                    "Si está activado, LIRA conserva por separado el historial público y el administrativo. Nunca los mezcla.",
                                     color = LiraGroupMuted,
                                     fontSize = 10.sp
                                 )
@@ -682,7 +700,7 @@ fun LiraGroupAssistantSection(
                         }
                     }
                 }
-                
+
                 item {
                     Column(
                         modifier = Modifier
@@ -779,7 +797,7 @@ fun LiraGroupAssistantSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
-                    value = messageText,
+                                     value = messageText,
                     onValueChange = {
                         messageText = it.take(10000)
                     },
@@ -799,8 +817,9 @@ fun LiraGroupAssistantSection(
                 ) {
                     Text("Enviar", color = LiraGroupAccent)
                 }
-                
+
             }
+        }
         }
     }
 
@@ -936,6 +955,4 @@ private fun AdminMessageBubble(
             )
         }
     }
-}
-
-
+}   
