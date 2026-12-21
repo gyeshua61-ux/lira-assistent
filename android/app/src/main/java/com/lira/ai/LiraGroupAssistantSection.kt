@@ -1,34 +1,17 @@
+
 package com.lira.ai
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +19,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val LiraGroupBackground = Color(0xFF08090B)
@@ -45,11 +29,12 @@ private val LiraGroupText = Color(0xFFF0F1F3)
 private val LiraGroupSecondary = Color(0xFFAEB3BC)
 private val LiraGroupMuted = Color(0xFF777D87)
 private val LiraGroupAccent = Color(0xFF5478D8)
+private val LiraGroupError = Color(0xFFE28A8A)
 
-private data class LiraGroupChatMessage(
-    val id: Long,
-    val content: String,
-    val fromLira: Boolean
+private data class LiraGroupAdminChatMessage(
+    val id: String,
+    val role: String,
+    val content: String
 )
 
 @Composable
@@ -58,100 +43,161 @@ fun LiraGroupAssistantSection(
     groupName: String,
     modifier: Modifier = Modifier
 ) {
-    val messages = remember(groupId) {
-        mutableStateListOf<LiraGroupChatMessage>()
+    val adminMessages = remember(groupId) {
+        mutableStateListOf<LiraGroupAdminChatMessage>()
     }
 
-    var messageText by remember(groupId) {
-        mutableStateOf("")
+    val authorizedAdminIds = remember(groupId) {
+        mutableStateListOf<String>()
     }
 
-    var isSending by remember(groupId) {
-        mutableStateOf(false)
+    val groupMembers = remember(groupId) {
+        mutableStateListOf<LiraRemoteMember>()
     }
 
-    var errorMessage by remember(groupId) {
-        mutableStateOf("")
-    }
+    var messageText by remember(groupId) { mutableStateOf("") }
+    var instructions by remember(groupId) { mutableStateOf("") }
+    var ownerId by remember(groupId) { mutableStateOf("") }
 
-    var isCheckingStatus by remember(groupId) {
-        mutableStateOf(true)
-    }
+    var isCheckingStatus by remember(groupId) { mutableStateOf(true) }
+    var hasAdminAccess by remember(groupId) { mutableStateOf(false) }
+    var isInitialized by remember(groupId) { mutableStateOf(false) }
+    var isLiraEnabled by remember(groupId) { mutableStateOf(false) }
+    var keepConversationContext by remember(groupId) { mutableStateOf(true) }
 
-    var isInitialized by remember(groupId) {
-        mutableStateOf(false)
-    }
+    var isInitializing by remember(groupId) { mutableStateOf(false) }
+    var isSavingSettings by remember(groupId) { mutableStateOf(false) }
+    var isSending by remember(groupId) { mutableStateOf(false) }
+    var isLoadingMembers by remember(groupId) { mutableStateOf(false) }
+    var showAddAdminDialog by remember(groupId) { mutableStateOf(false) }
 
-    var isLiraEnabled by remember(groupId) {
-        mutableStateOf(false)
-    }
-
-    var canManageLira by remember(groupId) {
-        mutableStateOf(false)
-    }
-
-    var isInitializing by remember(groupId) {
-        mutableStateOf(false)
-    }
-
-    var statusMessage by remember(groupId) {
-        mutableStateOf("")
-    }
+    var statusMessage by remember(groupId) { mutableStateOf("") }
+    var errorMessage by remember(groupId) { mutableStateOf("") }
 
     val listState = rememberLazyListState()
 
-    LaunchedEffect(groupId) {
-        messages.clear()
-        messageText = ""
-        errorMessage = ""
+    fun applySettings(settings: JSONObject) {
+        isInitialized = true
+        isLiraEnabled = settings.optBoolean("enabled", true)
+        instructions = settings.optString("instructions", "")
+        ownerId = settings.optString("ownerId", "")
 
-        messages.add(
-            LiraGroupChatMessage(
-                id = System.currentTimeMillis(),
-                content = "Soy LIRA, el asistente de esta comunidad. " +
-                    "Puedo ayudarte a organizar ideas, analizar propuestas " +
-                    "y trabajar con las tareas y proyectos compartidos.",
-                fromLira = true
-            )
-        )
+        authorizedAdminIds.clear()
+
+        val admins = settings.optJSONArray("admins") ?: JSONArray()
+
+        for (index in 0 until admins.length()) {
+            val memberId = admins.optString(index).trim()
+
+            if (
+                memberId.isNotBlank() &&
+                !authorizedAdminIds.contains(memberId)
+            ) {
+                authorizedAdminIds.add(memberId)
+            }
+        }
+
+        val preferences = settings.optJSONObject("settings")
+
+        keepConversationContext =
+            preferences?.optBoolean("keepConversationContext", true)
+                ?: true
     }
 
-    LaunchedEffect(groupId) {
+    fun loadAdminHistory() {
+        LiraGroupAdminApi.getAdminHistory(groupId) { result ->
+            result.onSuccess { response ->
+                val array = response.result as? JSONArray ?: JSONArray()
+                val loaded = mutableListOf<LiraGroupAdminChatMessage>()
+
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val role = item.optString("role")
+                    val content = item.optString("content")
+
+                    if (
+                        role in listOf("user", "assistant") &&
+                        content.isNotBlank()
+                    ) {
+                        loaded.add(
+                            LiraGroupAdminChatMessage(
+                                id = "history-$index-$role",
+                                role = role,
+                                content = content
+                            )
+                        )
+                    }
+                }
+
+                adminMessages.clear()
+                adminMessages.addAll(loaded)
+            }.onFailure { error ->
+                errorMessage = error.message
+                    ?: "No se pudo cargar el historial administrativo."
+            }
+        }
+    }
+
+    fun loadGroupMembers() {
+        if (isLoadingMembers) return
+
+        isLoadingMembers = true
+
+        LiraGroupsApi.getMembers(groupId) { result ->
+            isLoadingMembers = false
+
+            result.onSuccess { response ->
+                groupMembers.clear()
+                groupMembers.addAll(
+                    LiraGroupsModels.members(response)
+                )
+            }.onFailure { error ->
+                errorMessage = error.message
+                    ?: "No se pudieron consultar los miembros."
+            }
+        }
+    }
+
+    fun loadAdminPanel() {
         isCheckingStatus = true
-        isInitialized = false
-        isLiraEnabled = false
-        canManageLira = false
-        isInitializing = false
+        hasAdminAccess = false
         statusMessage = ""
+        errorMessage = ""
 
         LiraGroupAssistantApi.getSettings(groupId) { result ->
             isCheckingStatus = false
 
             result.onSuccess { response ->
+                hasAdminAccess = true
+
                 val settings = response.result as? JSONObject
 
                 if (settings == null) {
                     isInitialized = false
-                    canManageLira = true
-                    statusMessage = ""
-                } else {
-                    isInitialized = true
-                    isLiraEnabled = settings.optBoolean("enabled", true)
-                    canManageLira = true
+                    isLiraEnabled = false
+                    authorizedAdminIds.clear()
+                    adminMessages.clear()
+                    return@onSuccess
                 }
+
+                applySettings(settings)
+                loadAdminHistory()
+                loadGroupMembers()
             }.onFailure { error ->
                 val message = error.message.orEmpty()
 
                 if (message.contains("HTTP 403")) {
-                    // Los miembros pueden utilizar LIRA, pero no consultar
-                    // la configuración administrativa.
-                    isInitialized = true
-                    isLiraEnabled = true
-                    canManageLira = false
-                    statusMessage = ""
+                    hasAdminAccess = false
+                    isInitialized = false
+                    adminMessages.clear()
+
+                    statusMessage =
+                        "Este espacio es privado y requiere autorización administrativa."
                 } else {
+                    hasAdminAccess = false
+
                     statusMessage = message.ifBlank {
-                        "No se pudo consultar el estado de LIRA."
+                        "No se pudo consultar la configuración de LIRA."
                     }
                 }
             }
@@ -159,7 +205,7 @@ fun LiraGroupAssistantSection(
     }
 
     fun initializeLira() {
-        if (isInitializing || !canManageLira) return
+        if (isInitializing || !hasAdminAccess) return
 
         isInitializing = true
         statusMessage = ""
@@ -169,18 +215,16 @@ fun LiraGroupAssistantSection(
 
             result.onSuccess { response ->
                 val settings = response.result as? JSONObject
-                isInitialized = true
-                isLiraEnabled = settings?.optBoolean("enabled", true) ?: true
-                canManageLira = true
 
-                messages.add(
-                    LiraGroupChatMessage(
-                        id = System.currentTimeMillis(),
-                        content = "LIRA quedó inicializada para esta comunidad. " +
-                            "Ya puedes comenzar a trabajar conmigo.",
-                        fromLira = true
-                    )
-                )
+                if (settings != null) {
+                    applySettings(settings)
+                    statusMessage =
+                        "LIRA quedó inicializada en esta comunidad."
+                    loadAdminHistory()
+                    loadGroupMembers()
+                } else {
+                    loadAdminPanel()
+                }
             }.onFailure { error ->
                 statusMessage = error.message
                     ?: "No se pudo inicializar LIRA."
@@ -188,62 +232,106 @@ fun LiraGroupAssistantSection(
         }
     }
 
-    fun enableLira() {
-        if (isInitializing || !canManageLira) return
+    fun saveSettings() {
+        if (
+            !hasAdminAccess ||
+            !isInitialized ||
+            isSavingSettings
+        ) return
 
-        isInitializing = true
+        isSavingSettings = true
         statusMessage = ""
+        errorMessage = ""
 
         LiraGroupAssistantApi.updateSettings(
             groupId = groupId,
-            enabled = true
+            enabled = isLiraEnabled,
+            instructions = instructions,
+            keepConversationContext = keepConversationContext
         ) { result ->
-            isInitializing = false
+            isSavingSettings = false
 
-            result.onSuccess {
-                isLiraEnabled = true
-                statusMessage = ""
+            result.onSuccess { response ->
+                val settings = response.result as? JSONObject
+
+                if (settings != null) {
+                    applySettings(settings)
+                }
+
+                statusMessage = "Configuración de LIRA guardada."
             }.onFailure { error ->
-                statusMessage = error.message
-                    ?: "No se pudo activar LIRA."
+                errorMessage = error.message
+                    ?: "No se pudo guardar la configuración."
             }
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    fun addAuthorizedAdmin(memberId: String) {
+        if (!hasAdminAccess) return
+
+        LiraGroupAdminApi.addAdmin(
+            groupId = groupId,
+            memberId = memberId
+        ) { result ->
+            result.onSuccess {
+                statusMessage =
+                    "Miembro autorizado para administrar LIRA."
+                showAddAdminDialog = false
+                loadAdminPanel()
+            }.onFailure { error ->
+                errorMessage = error.message
+                    ?: "No se pudo autorizar al miembro."
+            }
         }
     }
 
-    fun sendMessage() {
+    fun removeAuthorizedAdmin(memberId: String) {
+        if (
+            !hasAdminAccess ||
+            memberId == ownerId
+        ) return
+
+        LiraGroupAdminApi.removeAdmin(
+            groupId = groupId,
+            memberId = memberId
+        ) { result ->
+            result.onSuccess {
+                statusMessage = "Autorización de LIRA retirada."
+                loadAdminPanel()
+            }.onFailure { error ->
+                errorMessage = error.message
+                    ?: "No se pudo retirar la autorización."
+            }
+        }
+    }
+    
+    fun sendAdminMessage() {
         val cleanMessage = messageText.trim()
 
         if (
+            !hasAdminAccess ||
+            !isInitialized ||
+            !isLiraEnabled ||
             cleanMessage.isBlank() ||
             cleanMessage.length > 10000 ||
             isSending
-        ) {
-            return
-        }
+        ) return
 
-        val currentMessage = cleanMessage
+        isSending = true
+        messageText = ""
+        errorMessage = ""
 
-        messages.add(
-            LiraGroupChatMessage(
-                id = System.currentTimeMillis(),
-                content = currentMessage,
-                fromLira = false
+        adminMessages.add(
+            LiraGroupAdminChatMessage(
+                id = "local-user-${System.nanoTime()}",
+                role = "user",
+                content = cleanMessage
             )
         )
 
-        messageText = ""
-        errorMessage = ""
-        isSending = true
-
-        LiraGroupAssistantApi.sendMessage(
+        LiraGroupAdminApi.sendAdminMessage(
             groupId = groupId,
-            message = currentMessage
+            message = cleanMessage
         ) { result ->
             isSending = false
 
@@ -253,38 +341,54 @@ fun LiraGroupAssistantSection(
                 val enabled = payload?.optBoolean("enabled", true) ?: true
 
                 val answer = when {
-                    !enabled -> {
+                    !enabled ->
                         "LIRA está desactivada en esta comunidad."
-                    }
 
                     reply.isNotBlank() -> reply
 
-                    else -> {
-                        "LIRA recibió tu mensaje, pero no devolvió una respuesta válida."
-                    }
+                    else ->
+                        "LIRA recibió la consulta, pero no devolvió una respuesta válida."
                 }
 
-                messages.add(
-                    LiraGroupChatMessage(
-                        id = System.currentTimeMillis() + 1,
-                        content = answer,
-                        fromLira = true
+                adminMessages.add(
+                    LiraGroupAdminChatMessage(
+                        id = "local-assistant-${System.nanoTime()}",
+                        role = "assistant",
+                        content = answer
                     )
                 )
+
+                if (keepConversationContext) {
+                    loadAdminHistory()
+                }
             }.onFailure { error ->
                 errorMessage = error.message
-                    ?: "No se pudo conectar con LIRA."
-
-                messages.add(
-                    LiraGroupChatMessage(
-                        id = System.currentTimeMillis() + 1,
-                        content = "No pude completar esta solicitud. " +
-                            "Revisa el aviso de conexión e inténtalo nuevamente.",
-                        fromLira = true
-                    )
-                )
+                    ?: "No se pudo enviar la consulta administrativa."
             }
         }
+    }
+
+    LaunchedEffect(groupId) {
+        adminMessages.clear()
+        authorizedAdminIds.clear()
+        groupMembers.clear()
+        messageText = ""
+        loadAdminPanel()
+    }
+
+    LaunchedEffect(adminMessages.size) {
+        if (adminMessages.isNotEmpty()) {
+            val lastIndex = listState.layoutInfo.totalItemsCount - 1
+
+            if (lastIndex >= 0) {
+                listState.animateScrollToItem(lastIndex)
+            }
+        }
+    }
+
+    val candidates = groupMembers.filter { member ->
+        member.userId !in authorizedAdminIds &&
+            member.role.uppercase() !in listOf("OWNER", "ADMIN")
     }
 
     Column(
@@ -292,398 +396,495 @@ fun LiraGroupAssistantSection(
             .fillMaxSize()
             .background(LiraGroupBackground)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 17.dp, vertical = 15.dp)
+                .padding(horizontal = 17.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-                     Row(
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(39.dp)
+                    .background(
+                        LiraGroupSurfaceLight,
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(39.dp)
-                        .background(
-                            LiraGroupSurfaceLight,
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "L",
-                        color = LiraGroupText,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 11.dp)
-                ) {
-                    Text(
-                        "LIRA",
-                        color = LiraGroupText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Text(
-                        groupName,
-                        color = LiraGroupMuted,
-                        fontSize = 11.sp
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .background(
-                            LiraGroupSurface,
-                            RoundedCornerShape(20.dp)
-                        )
-                        .padding(
-                            horizontal = 10.dp,
-                            vertical = 6.dp
-                        )
-                ) {
-                    Text(
-                        "COMUNIDAD",
-                        color = LiraGroupSecondary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.7.sp
-                    )
-                }
+                Text(
+                    "L",
+                    color = LiraGroupText,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
-            Spacer(Modifier.height(13.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 11.dp)
+            ) {
+                Text(
+                    "LIRA · ADMINISTRACIÓN",
+                    color = LiraGroupText,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
 
-            Text(
-                "Un espacio de trabajo compartido. " +
-                    "LIRA conserva su capacidad de análisis y adapta " +
-                    "sus respuestas al contexto y las instrucciones del grupo.",
-                color = LiraGroupSecondary,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
-            )
+                Text(
+                    groupName,
+                    color = LiraGroupMuted,
+                    fontSize = 11.sp
+                )
+            }
+
+            TextButton(
+                onClick = { loadAdminPanel() }
+            ) {
+                Text(
+                    "Actualizar",
+                    color = LiraGroupSecondary,
+                    fontSize = 11.sp
+                )
+            }
         }
 
         HorizontalDivider(
-            color = LiraGroupSurfaceLight.copy(alpha = 0.65f)
+            color = LiraGroupSurfaceLight
         )
 
         if (isCheckingStatus) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxSize()
+                    .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CircularProgressIndicator(
-                        color = LiraGroupAccent,
-                        strokeWidth = 2.dp
-                    )
-                    Text(
-                        "Comprobando LIRA en esta comunidad...",
-                        color = LiraGroupMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                }
-            }
-        } else if (!isInitialized && canManageLira) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(22.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        "Activa LIRA para esta comunidad",
-                        color = LiraGroupText,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "La comunidad tendrá un espacio compartido con la inteligencia LIRA. " +
-                            "Su configuración podrá adaptarse a las instrucciones de sus administradores.",
-                        color = LiraGroupSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
-                    )
-                    Button(
-                        onClick = { initializeLira() },
-                        enabled = !isInitializing,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LiraGroupAccent,
-                            contentColor = Color.White,
-                            disabledContainerColor = LiraGroupSurfaceLight,
-                            disabledContentColor = LiraGroupMuted
-                        )
-                    ) {
-                        if (isInitializing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("Inicializar LIRA")
-                        }
-                    }
-                    if (statusMessage.isNotBlank()) {
-                        Text(
-                            statusMessage,
-                            color = Color(0xFFE28A8A),
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-        } else if (statusMessage.isNotBlank() && !isInitialized) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(22.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    statusMessage,
-                    color = Color(0xFFE28A8A),
-                    fontSize = 12.sp
+                CircularProgressIndicator(
+                    color = LiraGroupAccent
                 )
             }
-        } else if (!isLiraEnabled && canManageLira) {
-            Box(
+        } else if (!hasAdminAccess) {
+            Column(
                 modifier = Modifier
+                    .fillMaxSize()
                     .weight(1f)
-                    .fillMaxWidth()
-                    .padding(22.dp),
-                contentAlignment = Alignment.Center
+                    .padding(25.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Text(
+                    "ACCESO RESTRINGIDO",
+                    color = LiraGroupText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(9.dp))
+
+                Text(
+                    statusMessage.ifBlank {
+                        "Solo los administradores autorizados pueden entrar en este panel."
+                    },
+                    color = LiraGroupSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        } else if (!isInitialized) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    "INICIALIZAR LIRA",
+                    color = LiraGroupText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(9.dp))
+
+                Text(
+                    "Activa el espacio de inteligencia de esta comunidad. " +
+                        "La memoria y las herramientas compartidas permanecerán aisladas de otras comunidades.",
+                    color = LiraGroupSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                Button(
+                    onClick = { initializeLira() },
+                    enabled = !isInitializing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LiraGroupAccent
+                    )
                 ) {
+                    if (isInitializing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(17.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Inicializar LIRA")
+                    }
+                }
+
+                if (statusMessage.isNotBlank()) {
                     Text(
-                        "LIRA está desactivada",
-                        color = LiraGroupText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "Un administrador puede volver a activarla cuando la comunidad lo necesite.",
+                        statusMessage,
                         color = LiraGroupSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
+                        fontSize = 11.sp
                     )
-                    Button(
-                        onClick = { enableLira() },
-                        enabled = !isInitializing,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LiraGroupAccent,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        if (isInitializing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("Activar LIRA")
-                        }
-                    }
-                    if (statusMessage.isNotBlank()) {
-                        Text(
-                            statusMessage,
-                            color = Color(0xFFE28A8A),
-                            fontSize = 11.sp
-                        )
-                    }
                 }
             }
         } else {
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 13.dp),
-            state = listState,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(
-                items = messages,
-                key = { it.id }
-            ) { message ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (message.fromLira) {
-                        Arrangement.Start
-                    } else {
-                        Arrangement.End
-                    }
-                ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                state = listState,
+                contentPadding = PaddingValues(
+                    horizontal = 14.dp,
+                    vertical = 13.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(13.dp)
+            ) {
+                item {
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.88f)
+                            .fillMaxWidth()
                             .background(
-                                color = if (message.fromLira) {
-                                    LiraGroupSurface
-                                } else {
-                                    LiraGroupSurfaceLight
-                                },
-                                shape = RoundedCornerShape(16.dp)
+                                LiraGroupSurface,
+                                RoundedCornerShape(15.dp)
                             )
-                            .padding(
-                                horizontal = 13.dp,
-                                vertical = 11.dp
-                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            if (message.fromLira) "LIRA" else "TÚ",
-                            color = if (message.fromLira) {
-                                LiraGroupAccent
-                            } else {
-                                LiraGroupSecondary
-                            },
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-
-                        Spacer(Modifier.height(5.dp))
-
-                        Text(
-                            message.content,
+                            "CONFIGURACIÓN DE LIRA",
                             color = LiraGroupText,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp
-                        )
-                    }
-                }
-            }
-
-            if (isSending) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(15.dp),
-                            color = LiraGroupAccent,
-                            strokeWidth = 2.dp
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
                         )
 
-                        Text(
-                            "LIRA está preparando una respuesta...",
-                            color = LiraGroupMuted,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(start = 9.dp)
-                        )
-                    }
-                }
-            }
-                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    "LIRA activa",
+                                    color = LiraGroupText,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
 
-        }
+                                Text(
+                                    "Permite o bloquea el uso de LIRA en la comunidad.",
+                                    color = LiraGroupMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
 
-        if (isInitialized && isLiraEnabled) {
-        if (errorMessage.isNotBlank()) {
-            Text(
-                errorMessage,
-                color = Color(0xFFE28A8A),
-                fontSize = 11.sp,
-                modifier = Modifier.padding(
-                    horizontal = 15.dp,
-                    vertical = 5.dp
-                )
-            )
-        }
-
-        HorizontalDivider(
-            color = LiraGroupSurfaceLight.copy(alpha = 0.65f)
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BasicTextField(
-                value = messageText,
-                onValueChange = {
-                    if (it.length <= 10000) {
-                        messageText = it
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .background(
-                        LiraGroupSurface,
-                        RoundedCornerShape(22.dp)
-                    )
-                    .padding(
-                        horizontal = 15.dp,
-                        vertical = 13.dp
-                    ),
-                enabled = !isSending,
-                textStyle = TextStyle(
-                    color = LiraGroupText,
-                    fontSize = 13.sp
-                ),
-                maxLines = 5,
-                decorationBox = { innerTextField ->
-                    Box {
-                        if (messageText.isEmpty()) {
-                            Text(
-                                "Escribe a LIRA...",
-                                color = LiraGroupMuted,
-                                fontSize = 13.sp
+                            Switch(
+                                checked = isLiraEnabled,
+                                onCheckedChange = {
+                                    isLiraEnabled = it
+                                }
                             )
                         }
 
-                        innerTextField()
+                        HorizontalDivider(
+                            color = LiraGroupSurfaceLight
+                        )
+
+                        Text(
+                            "INSTRUCCIONES DE LA COMUNIDAD",
+                            color = LiraGroupSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        OutlinedTextField(
+                            value = instructions,
+                            onValueChange = {
+                                instructions = it.take(8000)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isSavingSettings,
+                            minLines = 4,
+                            maxLines = 8,
+                            placeholder = {
+                                Text(
+                                    "Escribe las instrucciones que LIRA debe seguir en esta comunidad."
+                                )
+                            }
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    "Conservar contexto de conversación",
+                                    color = LiraGroupText,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+
+                                Text(
+                                    "Mantiene el contexto de las conversaciones pública y administrativa.",
+                                    color = LiraGroupMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+
+                            Switch(
+                                checked = keepConversationContext,
+                                onCheckedChange = {
+                                    keepConversationContext = it
+                                }
+                            )
+                        }
+
+                        Button(
+                            onClick = { saveSettings() },
+                            enabled = !isSavingSettings,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LiraGroupAccent
+                            )
+                        ) {
+                            if (isSavingSettings) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text("Guardar configuración")
+                            }
+                        }
                     }
                 }
-            )
+                
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                LiraGroupSurface,
+                                RoundedCornerShape(15.dp)
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "ADMINISTRADORES AUTORIZADOS",
+                            color = LiraGroupText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
 
-            Spacer(Modifier.size(8.dp))
+                        Text(
+                            "Solo las personas autorizadas pueden administrar la configuración de LIRA.",
+                            color = LiraGroupMuted,
+                            fontSize = 10.sp
+                        )
 
-            Button(
-                onClick = { sendMessage() },
-                enabled = messageText.isNotBlank() && !isSending,
-                shape = CircleShape,
-                contentPadding = ButtonDefaults.ContentPadding,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LiraGroupAccent,
-                    contentColor = Color.White,
-                    disabledContainerColor = LiraGroupSurfaceLight,
-                    disabledContentColor = LiraGroupMuted
-                ),
-                modifier = Modifier.size(47.dp)
+                        authorizedAdminIds.forEach { adminId ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    adminId,
+                                    modifier = Modifier.weight(1f),
+                                    color = LiraGroupText,
+                                    fontSize = 11.sp
+                                )
+
+                                TextButton(
+                                    onClick = {
+                                        selectedAdminToRemove = adminId
+                                    }
+                                ) {
+                                    Text(
+                                        "Retirar",
+                                        color = LiraGroupDanger
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                showAddAdminDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Autorizar administrador")
+                        }
+                    }
+                }
+
+                items(
+                    items = adminMessages,
+                    key = { it.id }
+                ) { chatMessage ->
+                    AdminMessageBubble(chatMessage)
+                }
+
+                if (isSending) {
+                    item {
+                        Text(
+                            "LIRA está preparando una respuesta…",
+                            color = LiraGroupMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                if (errorMessage.isNotBlank()) {
+                    item {
+                        Text(
+                            errorMessage,
+                            color = LiraGroupDanger,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(LiraGroupSurface)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "↑",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold
+                OutlinedTextField(
+                    value = messageText,
+                    onValueChange = {
+                        messageText = it.take(10000)
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = isLiraEnabled && !isSending,
+                    placeholder = {
+                        Text("Consulta a LIRA…")
+                    },
+                    maxLines = 4
                 )
+
+                IconButton(
+                    onClick = { sendAdminMessage() },
+                    enabled = messageText.isNotBlank() &&
+                        isLiraEnabled &&
+                        !isSending
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Enviar",
+                        tint = LiraGroupAccent
+                    )
+                }
             }
         }
-        }
+    }
+
+    if (showAddAdminDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showAddAdminDialog = false
+            },
+            title = {
+                Text("Autorizar administrador")
+            },
+            text = {
+                Column {
+                    if (candidates.isEmpty()) {
+                        Text(
+                            "No hay miembros disponibles para autorizar."
+                        )
+                    } else {
+                        candidates.forEach { member ->
+                            TextButton(
+                                onClick = {
+                                    addAuthorizedAdmin(member.userId)
+                                    showAddAdminDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    member.displayName.ifBlank {
+                                        member.userId
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAddAdminDialog = false
+                    }
+                ) {
+                    Text("Cerrar")
+                }
+            }
+        )
+    }
+
+    selectedAdminToRemove?.let { adminId ->
+        AlertDialog(
+            onDismissRequest = {
+                selectedAdminToRemove = null
+            },
+            title = {
+                Text("Retirar autorización")
+            },
+            text = {
+                Text(
+                    "¿Quieres retirar los permisos administrativos de este miembro?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        removeAuthorizedAdmin(adminId)
+                        selectedAdminToRemove = null
+                    }
+                ) {
+                    Text(
+                        "Retirar",
+                        color = LiraGroupDanger
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        selectedAdminToRemove = null
+                    }
+                ) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }
