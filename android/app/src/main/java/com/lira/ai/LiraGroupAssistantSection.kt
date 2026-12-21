@@ -398,13 +398,7 @@ fun LiraGroupAssistantSection(
     LaunchedEffect(adminMessages.size) {
         if (adminMessages.isNotEmpty()) {
             val lastIndex = listState.layoutInfo.totalItemsCount - 1
-
-            if (lastIndex >= 0) {
-                listState.animateScrollToItem(lastIndex)
-            }
-        }
-    }
-                if (lastIndex >= 0) {
+                        if (lastIndex >= 0) {
                 listState.animateScrollToItem(lastIndex)
             }
         }
@@ -803,7 +797,7 @@ fun LiraGroupAssistantSection(
 
                 if (errorMessage.isNotBlank()) {
                     item {
-                                                Text(
+                                                                        Text(
                             errorMessage,
                             color = LiraGroupError,
                             fontSize = 11.sp
@@ -978,4 +972,4 @@ private fun AdminMessageBubble(
             )
         }
     }
-}   
+}
