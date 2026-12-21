@@ -102,6 +102,9 @@ fun GroupScreen(
     val messagesByChannel = remember {
         mutableStateMapOf<String, SnapshotStateList<GroupMessage>>()
     }
+    val liraInformaticaMessages = remember {
+        mutableStateListOf<LiraChatMessage>()
+    }
     val loadingMessageChannelKeys = remember {
         mutableStateListOf<String>()
     }
@@ -136,7 +139,8 @@ fun GroupScreen(
             GroupChannel("general", "general", "Conversación general"),
             GroupChannel("ideas", "ideas", "Ideas y propuestas"),
             GroupChannel("announcements", "anuncios", "Avisos del grupo"),
-            GroupChannel("projects", "proyectos-comunidad", "Proyectos de los miembros")
+            GroupChannel("projects", "proyectos-comunidad", "Proyectos de los miembros"),
+            GroupChannel("lira", "lira", "Conversación pública con LIRA")
         )
     }
 
@@ -194,8 +198,7 @@ fun GroupScreen(
 
         loadingMessageChannelKeys.add(key)
         messageErrorsByChannel.remove(key)
-
-        LiraGroupsApi.getMessages(groupId, channelId) { result ->
+                LiraGroupsApi.getMessages(groupId, channelId) { result ->
             loadingMessageChannelKeys.remove(key)
 
             result.onSuccess { response ->
@@ -250,6 +253,30 @@ fun GroupScreen(
         if (sendingMessageChannelKeys.contains(key)) return
 
         sendingMessageChannelKeys.add(key)
+
+        if (channelId == "lira") {
+            LiraGroupAssistantApi.sendMessage(
+                groupId = groupId,
+                message = cleanMessage
+            ) { result ->
+                sendingMessageChannelKeys.remove(key)
+
+                result.onSuccess {
+                    messageText = ""
+                    messageErrorsByChannel.remove(key)
+                    loadedMessageChannelKeys.remove(key)
+                    loadGroupMessages(
+                        groupId,
+                        channelId,
+                        force = true
+                    )
+                }.onFailure { error ->
+                    messageErrorsByChannel[key] = error.message
+                        ?: "No se pudo enviar el mensaje a LIRA."
+                }
+            }
+            return
+        }
 
         LiraGroupsApi.sendGroupMessage(
             groupId = groupId,
@@ -370,8 +397,7 @@ fun GroupScreen(
             }
         }
     }
-
-    fun loadJoinRequests(groupId: String) {
+        fun loadJoinRequests(groupId: String) {
         if (
             groupId.isBlank() ||
             loadingJoinRequestsGroupIds.contains(groupId)
@@ -570,7 +596,7 @@ fun GroupScreen(
                 loadError = error.message
                     ?: "No se pudieron cargar tus comunidades."
                 isLoadingGroups = false
-            }
+                            }
         }
     }
 
@@ -770,8 +796,7 @@ fun GroupScreen(
         )
 
     val messageKey = "$selectedGroupId:$selectedChannel"
-
-    val messages = messagesByChannel.getOrPut(messageKey) {
+        val messages = messagesByChannel.getOrPut(messageKey) {
         mutableStateListOf()
     }
 
@@ -970,8 +995,7 @@ fun GroupScreen(
                             CircularProgressIndicator(color = GroupSilver)
                         }
                     }
-
-                    exploreError.isNotBlank() -> {
+                                        exploreError.isNotBlank() -> {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -1170,7 +1194,7 @@ fun GroupScreen(
                                         }
 
                                         Text(
-                                            "Invitación recibida",
+                                                                                        "Invitación recibida",
                                             color = GroupSilver,
                                             fontSize = 10.sp
                                         )
@@ -1370,8 +1394,7 @@ fun GroupScreen(
                             "LIRA" to "lira"
                         ).forEach { (label, id) ->
                             val active = selectedSection == id
-
-                            Box(
+                                                        Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .background(
@@ -1440,6 +1463,9 @@ fun GroupScreen(
                                         )
                                         .clickable {
                                             selectedChannel = channel.id
+                                            if (channel.id == "lira") {
+                                                selectedSection = "text"
+                                            }
                                         }
                                         .padding(
                                             horizontal = 9.dp,
@@ -1498,20 +1524,27 @@ fun GroupScreen(
                                 )
                             }
                         }
-                                                "github" -> {
+                        "github" -> {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                             ) {
                                 if (selectedGroupId.isNotBlank()) {
-                                    CommunityGitHubSection(
+                                    LiraInformaticaScreen(
+                                        messages = liraInformaticaMessages,
+                                        onBack = {
+                                            selectedSection = "text"
+                                        },
+                                        onOpenProjects = {
+                                            selectedSection = "projects"
+                                        },
                                         groupId = selectedGroupId,
                                         canManageGroup = canManageGroup
                                     )
                                 } else {
                                     Text(
-                                        "Selecciona una comunidad para utilizar GitHub.",
+                                        "Selecciona una comunidad para utilizar GitHub + LIRA.",
                                         color = GroupSilver,
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(17.dp)
@@ -1560,7 +1593,7 @@ fun GroupScreen(
                                             }?.name ?: "general"
                                         }",
                                         color = GroupWhite,
-                                        fontSize = 15.sp,
+                                                                                fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
 
@@ -1760,7 +1793,7 @@ fun GroupScreen(
                                 )
                                 .clickable {
                                     selectedGroupId = group.id
-                                    selectedChannel = "general"
+                                                                        selectedChannel = "general"
                                     selectedSection = "text"
                                     showGroupSelector = false
                                 }
@@ -1960,7 +1993,7 @@ fun GroupScreen(
                     Text(
                         "Este proyecto quedará asociado a esta comunidad y separado de tus proyectos personales.",
                         color = GroupMuted,
-                        fontSize = 11.sp
+                                                fontSize = 11.sp
                     )
 
                     if (communityProjectNotice.isNotBlank()) {
@@ -2160,7 +2193,7 @@ fun GroupScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         member.name,
-                                        color = GroupWhite,
+                                                                                color = GroupWhite,
                                         fontSize = 12.sp
                                     )
 
@@ -2360,7 +2393,7 @@ fun GroupScreen(
                                                 request.profile.liraId
                                                     .ifBlank { "@usuario" },
                                                 color = GroupMuted,
-                                                fontSize = 10.sp
+                                                                                                fontSize = 10.sp
                                             )
                                         }
 
@@ -2560,7 +2593,7 @@ private fun VoiceChannelsSection(
             "SALAS DE VOZ",
             color = GroupWhite,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
         )
 
@@ -2760,7 +2793,7 @@ private fun ProjectsCommunityCard(
                         .padding(vertical = 35.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                                      Text(
                         "Esta comunidad todavía no tiene proyectos compartidos.",
                         color = GroupMuted,
                         fontSize = 12.sp
@@ -2960,7 +2993,7 @@ private fun GroupCommunityRail(
                         .background(
                             if (active) {
                                 GroupCharcoal
-                            } else {
+                                                            } else {
                                 GroupBlack
                             },
                             RoundedCornerShape(14.dp)
@@ -3048,4 +3081,4 @@ private fun GroupCommunityRail(
             )
         }
     }
-}                                    
+}
