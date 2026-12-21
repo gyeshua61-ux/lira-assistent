@@ -378,7 +378,7 @@ fun LiraGroupAssistantSection(
                 }
             }.onFailure { error ->
                 adminMessages.removeAll { it.id == localMessageId }
-                if (messageText.isBlank()) {
+                                if (messageText.isBlank()) {
                     messageText = cleanMessage
                 }
                 errorMessage = error.message
@@ -594,6 +594,17 @@ fun LiraGroupAssistantSection(
                 ),
                 verticalArrangement = Arrangement.spacedBy(13.dp)
             ) {
+                if (statusMessage.isNotBlank()) {
+                    item {
+                        Text(
+                            statusMessage,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            color = LiraGroupSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
                 item {
                     Column(
                         modifier = Modifier
@@ -747,22 +758,24 @@ fun LiraGroupAssistantSection(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
+                                                              Text(
                                     adminId,
                                     modifier = Modifier.weight(1f),
                                     color = LiraGroupText,
                                     fontSize = 11.sp
                                 )
 
-                                TextButton(
-                                    onClick = {
-                                        selectedAdminToRemove = adminId
+                                if (adminId != ownerId) {
+                                    TextButton(
+                                        onClick = {
+                                            selectedAdminToRemove = adminId
+                                        }
+                                    ) {
+                                        Text(
+                                            "Retirar",
+                                            color = LiraGroupError
+                                        )
                                     }
-                                ) {
-                                    Text(
-                                        "Retirar",
-                                        color = LiraGroupError
-                                    )
                                 }
                             }
                         }
@@ -972,4 +985,4 @@ private fun AdminMessageBubble(
             )
         }
     }
-}
+}  
