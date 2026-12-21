@@ -798,7 +798,7 @@ function createGroupAssistant(options = {}) {
       '- Si una petición requiere permisos administrativos, indica que debe realizarla una persona autorizada.',
       adminOnly
         ? '- Esta conversación pertenece al panel administrativo. No reproduzcas su historial en el canal público #lira.'
-        : '- No reveles ni describas conversaciones privadas del panel administrativo.`
+        : '- No reveles ni describas conversaciones privadas del panel administrativo.'
     ].join('\n');
         const reply = await askAI(
       message,
