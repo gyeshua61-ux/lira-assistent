@@ -3,8 +3,6 @@ package com.lira.ai
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -26,6 +24,12 @@ data class LiraGeneratedSpeech(
     val contentType: String
 )
 
+private data class VoiceHttpResponse(
+    val json: JSONObject? = null,
+    val audio: ByteArray? = null,
+    val contentType: String = "audio/mpeg"
+)
+
 object LiraVoiceApi {
 
     private const val BASE_URL =
@@ -42,16 +46,22 @@ object LiraVoiceApi {
     fun getStatus(
         callback: (Result<LiraVoiceStatus>) -> Unit
     ) {
-        authenticatedRequest(
+        request(
             method = "GET",
             path = "/api/voice/status"
         ) { result ->
             result.fold(
                 onSuccess = { response ->
                     try {
-                        val voice = response.getJSONObject("voice")
-                        val listening = voice.optJSONObject("speechToText")
-                        val speaking = voice.optJSONObject("textToSpeech")
+                        val voice = response.json
+                            ?.getJSONObject("voice")
+                            ?: throw Exception("Estado de voz inválido.")
+
+                        val listening =
+                            voice.optJSONObject("speechToText")
+
+                        val speaking =
+                            voice.optJSONObject("textToSpeech")
 
                         callback(
                             Result.success(
@@ -65,18 +75,11 @@ object LiraVoiceApi {
                             )
                         )
                     } catch (error: Exception) {
-                        callback(
-                            Result.failure(
-                                Exception(
-                                    "No se pudo interpretar el estado de voz.",
-                                    error
-                                )
-                            )
-                        )
+                        callback(Result.failure(error))
                     }
                 },
-                onFailure = { error ->
-                    callback(Result.failure(error))
+                onFailure = {
+                    callback(Result.failure(it))
                 }
             )
         }
@@ -87,9 +90,7 @@ object LiraVoiceApi {
         durationMs: Long,
         callback: (Result<LiraTranscription>) -> Unit
     ) {
-        if (
-            durationMs !in MIN_DURATION_MS..MAX_DURATION_MS
-        ) {
+        if (durationMs !in MIN_DURATION_MS..MAX_DURATION_MS) {
             callback(
                 Result.failure(
                     IllegalArgumentException(
@@ -100,10 +101,7 @@ object LiraVoiceApi {
             return
         }
 
-        if (
-            audioBytes.isEmpty() ||
-            audioBytes.size > MAX_AUDIO_BYTES
-        ) {
+        if (audioBytes.isEmpty() || audioBytes.size > MAX_AUDIO_BYTES) {
             callback(
                 Result.failure(
                     IllegalArgumentException(
@@ -114,7 +112,7 @@ object LiraVoiceApi {
             return
         }
 
-        authenticatedRequest(
+        request(
             method = "POST",
             path = "/api/voice/transcribe",
             audioBytes = audioBytes,
@@ -122,14 +120,13 @@ object LiraVoiceApi {
         ) { result ->
             result.fold(
                 onSuccess = { response ->
-                    val text = response.optString("text").trim()
+                    val json = response.json
+                    val text = json?.optString("text")?.trim().orEmpty()
 
                     if (text.isBlank()) {
                         callback(
                             Result.failure(
-                                Exception(
-                                    "LIRA no pudo reconocer el audio."
-                                )
+                                Exception("LIRA no pudo reconocer el audio.")
                             )
                         )
                     } else {
@@ -137,17 +134,14 @@ object LiraVoiceApi {
                             Result.success(
                                 LiraTranscription(
                                     text = text,
-                                    provider = response.optString(
-                                        "provider",
-                                        "groq"
-                                    )
+                                    provider = json.optString("provider", "groq")
                                 )
                             )
                         )
                     }
                 },
-                onFailure = { error ->
-                    callback(Result.failure(error))
+                onFailure = {
+                    callback(Result.failure(it))
                 }
             )
         }
@@ -174,21 +168,19 @@ object LiraVoiceApi {
             put("text", cleanText)
         }
 
-        authenticatedRequest(
+        request(
             method = "POST",
             path = "/api/voice/speak",
             jsonBody = body
         ) { result ->
             result.fold(
                 onSuccess = { response ->
-                    val audio = response.audio
+                    val audio = response.audio ?: ByteArray(0)
 
                     if (audio.isEmpty()) {
                         callback(
                             Result.failure(
-                                Exception(
-                                    "LIRA no recibió un audio válido."
-                                )
+                                Exception("LIRA no recibió un audio válido.")
                             )
                         )
                     } else {
@@ -202,32 +194,31 @@ object LiraVoiceApi {
                         )
                     }
                 },
-                onFailure = { error ->
-                    callback(Result.failure(error))
+                onFailure = {
+                    callback(Result.failure(it))
                 }
             )
         }
     }
 
-    private fun authenticatedRequest(
+    private fun request(
         method: String,
         path: String,
         audioBytes: ByteArray? = null,
         durationMs: Long? = null,
         jsonBody: JSONObject? = null,
-        callback: (Result<Any>) -> Unit
+        callback: (Result<VoiceHttpResponse>) -> Unit
     ) {
         FirebaseTokenProvider.getToken { tokenResult ->
-            val token = tokenResult.getOrElse { error ->
-                callback(Result.failure(error))
+            val token = tokenResult.getOrElse {
+                callback(Result.failure(it))
                 return@getToken
             }
 
             executor.execute {
                 try {
-                    val connection = URL(
-                        "$BASE_URL$path"
-                    ).openConnection() as HttpURLConnection
+                    val connection = URL("$BASE_URL$path")
+                        .openConnection() as HttpURLConnection
 
                     try {
                         connection.requestMethod = method
@@ -241,32 +232,27 @@ object LiraVoiceApi {
 
                         if (audioBytes != null) {
                             connection.doOutput = true
-
                             connection.setRequestProperty(
                                 "Accept",
                                 "application/json"
                             )
-
                             connection.setRequestProperty(
                                 "Content-Type",
                                 "audio/mp4"
                             )
-
                             connection.setRequestProperty(
                                 "X-Audio-Filename",
                                 "lira-audio.m4a"
                             )
 
                             durationMs?.let {
-                                val seconds = String.format(
-                                    Locale.US,
-                                    "%.3f",
-                                    it / 1000.0
-                                )
-
                                 connection.setRequestProperty(
                                     "X-Audio-Duration",
-                                    seconds
+                                    String.format(
+                                        Locale.US,
+                                        "%.3f",
+                                        it / 1000.0
+                                    )
                                 )
                             }
 
@@ -274,30 +260,28 @@ object LiraVoiceApi {
                                 audioBytes.size
                             )
 
-                            connection.outputStream.use { output ->
-                                output.write(audioBytes)
-                                output.flush()
+                            connection.outputStream.use {
+                                it.write(audioBytes)
+                                it.flush()
                             }
                         } else if (jsonBody != null) {
                             connection.doOutput = true
-
                             connection.setRequestProperty(
                                 "Accept",
                                 "audio/mpeg"
                             )
-
                             connection.setRequestProperty(
                                 "Content-Type",
                                 "application/json; charset=utf-8"
                             )
 
-                            connection.outputStream.use { output ->
-                                output.write(
+                            connection.outputStream.use {
+                                it.write(
                                     jsonBody.toString().toByteArray(
                                         Charsets.UTF_8
                                     )
                                 )
-                                output.flush()
+                                it.flush()
                             }
                         } else {
                             connection.setRequestProperty(
@@ -315,21 +299,14 @@ object LiraVoiceApi {
                         }
 
                         if (statusCode !in 200..299) {
-                            val errorText = stream?.use {
-                                BufferedReader(
-                                    InputStreamReader(
-                                        it,
-                                        Charsets.UTF_8
-                                    )
-                                ).use { reader ->
-                                    reader.readText()
-                                }
-                            } ?: ""
+                            val errorText = stream?.bufferedReader(
+                                Charsets.UTF_8
+                            )?.use { it.readText() }.orEmpty()
 
                             val message = try {
                                 JSONObject(errorText).optString(
                                     "error",
-                                    "No se pudo completar la solicitud de voz."
+                                    "Error HTTP $statusCode al conectar con LIRA."
                                 )
                             } catch (_: Exception) {
                                 "Error HTTP $statusCode al conectar con LIRA."
@@ -338,7 +315,7 @@ object LiraVoiceApi {
                             throw Exception(message)
                         }
 
-                        if (jsonBody != null) {
+                        val result = if (jsonBody != null) {
                             val contentType =
                                 connection.contentType ?: "audio/mpeg"
 
@@ -348,9 +325,8 @@ object LiraVoiceApi {
                                 )
                             }
 
-                            val audio = stream?.use {
-                                it.readBytes()
-                            } ?: ByteArray(0)
+                            val audio = stream?.use { it.readBytes() }
+                                ?: ByteArray(0)
 
                             if (
                                 audio.isEmpty() ||
@@ -361,42 +337,31 @@ object LiraVoiceApi {
                                 )
                             }
 
-                            mainHandler.post {
-                                callback(
-                                    Result.success(
-                                        LiraGeneratedSpeech(
-                                            audio = audio,
-                                            contentType = contentType
-                                        )
-                                    )
-                                )
-                            }
+                            VoiceHttpResponse(
+                                audio = audio,
+                                contentType = contentType
+                            )
                         } else {
-                            val responseText = stream?.use {
-                                BufferedReader(
-                                    InputStreamReader(
-                                        it,
-                                        Charsets.UTF_8
-                                    )
-                                ).use { reader ->
-                                    reader.readText()
-                                }
-                            } ?: ""
+                            val responseText = stream?.bufferedReader(
+                                Charsets.UTF_8
+                            )?.use { it.readText() }.orEmpty()
 
-                            val response = JSONObject(responseText)
+                            val json = JSONObject(responseText)
 
-                            if (!response.optBoolean("success", false)) {
+                            if (!json.optBoolean("success", false)) {
                                 throw Exception(
-                                    response.optString(
+                                    json.optString(
                                         "error",
                                         "La solicitud de voz no pudo completarse."
                                     )
                                 )
                             }
 
-                            mainHandler.post {
-                                callback(Result.success(response))
-                            }
+                            VoiceHttpResponse(json = json)
+                        }
+
+                        mainHandler.post {
+                            callback(Result.success(result))
                         }
                     } finally {
                         connection.disconnect()
