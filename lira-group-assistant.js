@@ -1,9 +1,11 @@
- 'use strict';
+'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { askAI } = require('./brain/ai-client');
+const { runWithToolContext } = require('./brain/tool-manager');
+const groupMessages = require('./memory/group-messages');
 const {
   createTask,
   getTasks,
@@ -34,6 +36,9 @@ const LOCK_STALE_MS = 300000;
  *
  * Todas reciben el identificador sintético de memoria del grupo.
  * No se habilitan herramientas de GitHub ni de archivos privados.
+ *
+ * publishGroupMessage NO se agrega aquí: solo se habilita durante
+ * una conversación administrativa y mediante contexto aislado.
  */
 const GROUP_ALLOWED_TOOLS = Object.freeze([
   'saveNote',
@@ -307,7 +312,6 @@ async function writeStateFile(file, state) {
     );
   }
 }
-
 function createGroupAssistant(options = {}) {
   const authorize = options.authorize;
 
@@ -398,7 +402,7 @@ function createGroupAssistant(options = {}) {
         );
 
         await writeStateFile(file, state);
-              } else {
+      } else {
         state.name = groupName;
 
         if (!state.admins.includes(actorId)) {
@@ -610,8 +614,7 @@ function createGroupAssistant(options = {}) {
       return publicGroupState(state);
     });
   }
-
-  async function removeGroupAdmin({
+   async function removeGroupAdmin({
     groupId,
     actorId,
     adminId
@@ -798,17 +801,65 @@ function createGroupAssistant(options = {}) {
       '- Si una petición requiere permisos administrativos, indica que debe realizarla una persona autorizada.',
       adminOnly
         ? '- Esta conversación pertenece al panel administrativo. No reproduzcas su historial en el canal público #lira.'
-        : '- No reveles ni describas conversaciones privadas del panel administrativo.'
+        : '- No reveles ni describas conversaciones privadas del panel administrativo.',
+      ...(adminOnly
+        ? [
+            '- Si el administrador te pide publicar, anunciar o avisar algo en el chat general, usa publishGroupMessage con el texto solicitado.',
+            '- Solo confirma la publicación si la herramienta devuelve éxito; si falla, informa que no se publicó.'
+          ]
+        : [])
     ].join('\n');
-        const reply = await askAI(
+
+    const allowedTools = [...GROUP_ALLOWED_TOOLS];
+
+    if (adminOnly) {
+      allowedTools.push('publishGroupMessage');
+    }
+
+    const runAssistant = () => askAI(
       message,
       snapshot.history,
       groupMemoryId,
       {
-        allowedTools: [...GROUP_ALLOWED_TOOLS],
+        allowedTools,
         systemContext: groupContext
       }
     );
+
+    let reply;
+
+    if (adminOnly) {
+      reply = await runWithToolContext(
+        {
+          publishGroupMessage: async publishedMessage => {
+            await requireAdmin(groupId, actorId);
+
+            const saved = await groupMessages.createMessage({
+              groupId,
+              channelId: 'general',
+              userId: 'lira-assistant',
+              author: 'LIRA',
+              liraId: 'lira',
+              message: publishedMessage
+            });
+
+            if (!saved || !saved.id) {
+              throw new Error(
+                'No se pudo confirmar el almacenamiento del mensaje en el chat general.'
+              );
+            }
+
+            return {
+              success: true,
+              messageId: saved.id
+            };
+          }
+        },
+        runAssistant
+      );
+    } else {
+      reply = await runAssistant();
+    }
 
     return withGroupLock(groupId, async file => {
       const state = await readStateFile(file, groupId);
@@ -1130,4 +1181,3 @@ module.exports = {
   getGroupMemoryId,
   GROUP_ALLOWED_TOOLS
 };
-    
