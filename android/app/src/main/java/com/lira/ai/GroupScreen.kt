@@ -1,7 +1,9 @@
+
 package com.lira.ai
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -388,6 +390,10 @@ fun GroupScreen(
                 newCommunityProjectTitle = ""
                 newCommunityProjectDescription = ""
                 showCreateCommunityProject = false
+            }
+        }
+    }
+                    showCreateCommunityProject = false
                 communityProjectNotice = "Proyecto añadido a esta comunidad."
                 loadedCommunityProjectGroupIds.remove(groupId)
                 loadCommunityProjects(groupId, force = true)
@@ -777,7 +783,7 @@ fun GroupScreen(
         description = "Crea o selecciona una comunidad.",
         members = 0,
         initial = "L"
-    )
+            )
 
     val currentMembers: List<GroupMember> =
         membersByGroup[selectedGroupId] ?: emptyList()
@@ -1167,7 +1173,7 @@ fun GroupScreen(
                                 items(
                                     receivedInvitations,
                                     key = { it.id }
-                                ) { invitation ->
+                                                                    ) { invitation ->
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
@@ -1445,6 +1451,7 @@ fun GroupScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -1556,7 +1563,7 @@ fun GroupScreen(
                         "lira" -> {
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
+                                                                    .weight(1f)
                                     .fillMaxWidth()
                             ) {
                                 if (selectedGroupId.isNotBlank()) {
@@ -1946,7 +1953,7 @@ fun GroupScreen(
     }
         if (showCreateCommunityProject) {
         AlertDialog(
-            onDismissRequest = {
+                     onDismissRequest = {
                 if (!isCreatingCommunityProject) {
                     showCreateCommunityProject = false
                 }
@@ -2335,9 +2342,8 @@ fun GroupScreen(
                             ) {
                                 Text("Reintentar", color = GroupWhite)
                             }
-                        }
-
-                        joinRequestsByGroup[selectedGroupId]
+                            }
+                                                    joinRequestsByGroup[selectedGroupId]
                             .orEmpty()
                             .isEmpty() -> {
                             Text(
@@ -2726,7 +2732,7 @@ private fun ProjectsCommunityCard(
             color = GroupMuted,
             fontSize = 11.sp,
             lineHeight = 16.sp
-        )
+                    )
 
         if (canCreate) {
             Button(
