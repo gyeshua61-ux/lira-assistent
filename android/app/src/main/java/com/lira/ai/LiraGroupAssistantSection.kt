@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -64,6 +63,9 @@ fun LiraGroupAssistantSection(
     var isInitialized by remember(groupId) { mutableStateOf(false) }
     var isLiraEnabled by remember(groupId) { mutableStateOf(false) }
     var keepConversationContext by remember(groupId) { mutableStateOf(true) }
+    var confirmedEnabled by remember(groupId) { mutableStateOf(false) }
+    var confirmedInstructions by remember(groupId) { mutableStateOf("") }
+    var confirmedKeepConversationContext by remember(groupId) { mutableStateOf(true) }
 
     var isInitializing by remember(groupId) { mutableStateOf(false) }
     var isSavingSettings by remember(groupId) { mutableStateOf(false) }
@@ -104,6 +106,10 @@ fun LiraGroupAssistantSection(
         keepConversationContext =
             preferences?.optBoolean("keepConversationContext", true)
                 ?: true
+
+        confirmedEnabled = isLiraEnabled
+        confirmedInstructions = instructions
+        confirmedKeepConversationContext = keepConversationContext
     }
 
     fun loadAdminHistory() {
@@ -257,10 +263,17 @@ fun LiraGroupAssistantSection(
 
                 if (settings != null) {
                     applySettings(settings)
+                } else {
+                    confirmedEnabled = isLiraEnabled
+                    confirmedInstructions = instructions
+                    confirmedKeepConversationContext = keepConversationContext
                 }
 
                 statusMessage = "Configuración de LIRA guardada."
             }.onFailure { error ->
+                isLiraEnabled = confirmedEnabled
+                instructions = confirmedInstructions
+                keepConversationContext = confirmedKeepConversationContext
                 errorMessage = error.message
                     ?: "No se pudo guardar la configuración."
             }
@@ -322,9 +335,10 @@ fun LiraGroupAssistantSection(
         messageText = ""
         errorMessage = ""
 
+        val localMessageId = "local-user-${System.nanoTime()}"
         adminMessages.add(
             LiraGroupAdminChatMessage(
-                id = "local-user-${System.nanoTime()}",
+                id = localMessageId,
                 role = "user",
                 content = cleanMessage
             )
@@ -363,6 +377,10 @@ fun LiraGroupAssistantSection(
                     loadAdminHistory()
                 }
             }.onFailure { error ->
+                adminMessages.removeAll { it.id == localMessageId }
+                if (messageText.isBlank()) {
+                    messageText = cleanMessage
+                }
                 errorMessage = error.message
                     ?: "No se pudo enviar la consulta administrativa."
             }
@@ -382,6 +400,11 @@ fun LiraGroupAssistantSection(
             val lastIndex = listState.layoutInfo.totalItemsCount - 1
 
             if (lastIndex >= 0) {
+                listState.animateScrollToItem(lastIndex)
+            }
+        }
+    }
+                if (lastIndex >= 0) {
                 listState.animateScrollToItem(lastIndex)
             }
         }
@@ -780,7 +803,7 @@ fun LiraGroupAssistantSection(
 
                 if (errorMessage.isNotBlank()) {
                     item {
-                        Text(
+                                                Text(
                             errorMessage,
                             color = LiraGroupError,
                             fontSize = 11.sp
