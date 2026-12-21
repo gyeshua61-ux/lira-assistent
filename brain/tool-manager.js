@@ -1,8 +1,31 @@
 'use strict';
 
+const { AsyncLocalStorage } = require('node:async_hooks');
+
 const tools = require('../tools');
 const memory = require('../memory');
 const memoryStore = require('../memory/store');
+
+const groupToolContext = new AsyncLocalStorage();
+
+const PUBLISH_GROUP_MESSAGE_TOOL = Object.freeze({
+  type: 'function',
+  function: {
+    name: 'publishGroupMessage',
+    description: 'Publica un mensaje de LIRA en el canal general de esta comunidad. Solo está disponible durante una conversación autenticada del panel administrativo.',
+    parameters: {
+      type: 'object',
+      properties: {
+        message: {
+          type: 'string',
+          description: 'Texto exacto que LIRA debe publicar en el canal general.'
+        }
+      },
+      required: ['message'],
+      additionalProperties: false
+    }
+  }
+});
 
 const TOOL_SCHEMAS = Object.freeze([
   {
@@ -351,7 +374,30 @@ function getAvailableTools() {
 }
 
 function getToolDefinitions() {
-  return TOOL_SCHEMAS;
+  const definitions = [...TOOL_SCHEMAS];
+  const context = groupToolContext.getStore();
+
+  if (
+    context &&
+    typeof context.publishGroupMessage === 'function'
+  ) {
+    definitions.push(PUBLISH_GROUP_MESSAGE_TOOL);
+  }
+
+  return definitions;
+}
+
+function runWithToolContext(context, callback) {
+  if (
+    !context ||
+    typeof context !== 'object' ||
+    typeof context.publishGroupMessage !== 'function' ||
+    typeof callback !== 'function'
+  ) {
+    throw new Error('El contexto de herramientas del grupo no es válido.');
+  }
+
+  return groupToolContext.run(context, callback);
 }
 
 function validateText(value, field, maxLength = 500) {
@@ -403,6 +449,47 @@ function requireUserId(userId) {
 }
 
 async function executeTool(name, args = {}, userId) {
+  if (name === 'publishGroupMessage') {
+    const context = groupToolContext.getStore();
+
+    if (
+      !context ||
+      typeof context.publishGroupMessage !== 'function'
+    ) {
+      throw new Error(
+        'La publicación en el grupo no está autorizada en este contexto.'
+      );
+    }
+
+    validateArguments(args, ['message']);
+
+    const message = validateText(
+      args.message,
+      'message',
+      4000
+    );
+
+    const result = await context.publishGroupMessage(message);
+
+    if (
+      !result ||
+      result.success !== true ||
+      !result.messageId
+    ) {
+      throw new Error(
+        'El almacenamiento no confirmó la publicación del mensaje.'
+      );
+    }
+
+    return {
+      success: true,
+      published: true,
+      messageId: result.messageId,
+      channelId: 'general',
+      message: 'El mensaje fue publicado en el canal general.'
+    };
+  }
+
   if (
     typeof name !== 'string' ||
     !Object.prototype.hasOwnProperty.call(AVAILABLE_TOOLS, name)
@@ -507,8 +594,7 @@ async function executeTool(name, args = {}, userId) {
 
       return await tools.listFiles(directory, userId);
     }
-
-    case 'saveNote': {
+        case 'saveNote': {
       validateArguments(args, ['text', 'projectId']);
 
       const text = validateText(args.text, 'text', 5000);
@@ -663,8 +749,7 @@ async function executeTool(name, args = {}, userId) {
 
       return results.slice(-50);
     }
-
-    case 'updateMemory': {
+        case 'updateMemory': {
       validateArguments(args, [
         'memoryId',
         'content',
@@ -829,6 +914,6 @@ async function executeTool(name, args = {}, userId) {
 module.exports = {
   getAvailableTools,
   getToolDefinitions,
-  executeTool
-};
-      
+  executeTool,
+  runWithToolContext
+};  
