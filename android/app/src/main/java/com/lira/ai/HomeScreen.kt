@@ -338,7 +338,7 @@ fun HomeScreen(
             )
         }
     }
-    if (showCreateMenu) {
+        if (showCreateMenu) {
         CreateMenuDialog(
             onDismiss = { showCreateMenu = false },
             onSelect = { destination ->
@@ -398,36 +398,8 @@ private fun updateHomeSave(
 
     val operation:
         (((Result<LiraPostSaveResult>) -> Unit) -> Unit) =
-        if (active) {
+                if (active) {
             { callback ->
-                LiraPostsApi.savePost(
-                    post.liraId,
-                    post.id,
-                    callback
-                )
-            }
-        } else {
-            { callback ->
-                LiraPostsApi.unsavePost(
-                    post.liraId,
-                    post.id,
-                    callback
-                )
-            }
-        }
-
-    operation { result ->
-        result.onSuccess { response ->
-            if (response.saved && key !in ids) {
-                ids.add(key)
-            }
-
-            if (!response.saved) {
-                ids.remove(key)
-            }
-        }
-    }
-}
                 LiraPostsApi.savePost(
                     post.liraId,
                     post.id,
@@ -573,6 +545,13 @@ private fun HomeNavigationShortcuts(
             title = "Comunidades",
             subtitle = "Grupos LIRA",
             onClick = { onNavigate("group") }
+        )
+
+        HomeShortcut(
+            symbol = "◉",
+            title = "Hablar con LIRA",
+            subtitle = "Conversación por voz",
+            onClick = { onNavigate("voice") }
         )
     }
 }
@@ -819,15 +798,16 @@ private fun StoryItem(
                         )
                     }
                 }
-            } else {
+            }
+                        } else {
                 Box(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
                         .background(HomeSurfaceElevated),
                     contentAlignment = Alignment.Center
-                                    ) {
-                    HomeAvatar(
+                ) {
+                                      HomeAvatar(
                         photoUrl = photoUrl,
                         size = 52.dp
                     )
@@ -1219,14 +1199,14 @@ private fun PostCard(
         commentsLoading = true
         commentsError = ""
         comments.clear()
-
-        LiraPostsApi.getPostComments(
+                LiraPostsApi.getPostComments(
             ownerLiraId = post.liraId,
             postId = post.id
         ) { result ->
             result.onSuccess { data ->
-                            comments.addAll(data.comments)
-                commentsLoading = false
+                                comments.clear()
+                                                comments.addAll(data.comments)
+                                commentsLoading = false
             }.onFailure { error ->
                 commentsError = error.message
                     ?: "No se pudieron cargar los comentarios."
@@ -1419,7 +1399,7 @@ private fun PostCard(
                 .background(HomeSurface)
         )
     }
-    if (showComments) {
+        if (showComments) {
         ModalBottomSheet(
             onDismissRequest = {
                 if (!sendingComment && !sendingAudioComment) {
@@ -1515,7 +1495,7 @@ private fun PostCard(
                                     color = HomeGray,
                                     fontSize = 11.sp
                                 )
-                            }
+                                                            }
                         }
                     }
 
@@ -1613,23 +1593,19 @@ private fun PostCard(
                                     !showVoiceRecorder
                             ) {
                                 showVoiceRecorder = true
-                            },
+                                                                                            },
                         contentAlignment = Alignment.Center
                     ) {
                         HomeVectorIcon(
                             symbol = "mic",
-                            color = HomeWhite,
+                                                        color = HomeWhite,
                             size = 20.sp
                         )
                     }
 
                     Text(
                         text = if (sendingComment || sendingAudioComment) "…" else "Enviar",
-                        color = HomeBlue,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                                                                    color = if (
+                                                color = if (
                             commentText.isNotBlank() &&
                                 !sendingComment &&
                                 !sendingAudioComment
@@ -2022,14 +1998,14 @@ private fun HomeVectorIcon(
                     topLeft = androidx.compose.ui.geometry.Offset(
                         w * 0.20f,
                         h * 0.28f
-                    ),
+                                            ),
                     size = androidx.compose.ui.geometry.Size(
                         w * 0.60f,
                         h * 0.56f
                     ),
                     style = stroke
                 )
-                                                drawLine(
+                                drawLine(
                     color,
                     androidx.compose.ui.geometry.Offset(cx, h * 0.84f),
                     androidx.compose.ui.geometry.Offset(cx, h * 0.94f),
@@ -2393,3 +2369,4 @@ private fun HomeBottomItem(
         )
     }
 }
+    
