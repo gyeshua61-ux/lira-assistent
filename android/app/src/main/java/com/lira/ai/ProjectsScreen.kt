@@ -56,8 +56,7 @@ private val ProjectsSuccess = Color(0xFF83CFA4)
 
 private enum class ProjectsTab(val label: String) {
     DISCOVER("Descubrir"),
-    MINE("Mis proyectos"),
-    LIRA("GitHub + LIRA")
+    MINE("Mis proyectos")
 }
 
 @Composable
@@ -72,8 +71,6 @@ fun ProjectsScreen(
     var searchText by remember {
         mutableStateOf("")
     }
-
-    val liraMessages = remember { mutableStateListOf<LiraChatMessage>() }
 
     var projects by remember {
         mutableStateOf<List<LiraProject>>(emptyList())
@@ -118,12 +115,6 @@ fun ProjectsScreen(
     }
 
     fun loadProjects(preserveNotice: Boolean = false) {
-        // La pestaña LIRA no debe iniciar consultas de proyectos.
-        if (selectedTab == ProjectsTab.LIRA) {
-            isLoading = false
-            return
-        }
-
         val requestId = requestVersion + 1
         requestVersion = requestId
 
@@ -176,7 +167,6 @@ fun ProjectsScreen(
                 }
             }
 
-            ProjectsTab.LIRA -> return
         }
     }
 
@@ -208,7 +198,7 @@ fun ProjectsScreen(
                         "El proyecto ahora es privado."
                     }
                 },
-                onFailure = { error ->
+                                onFailure = { error ->
                     errorMessage = error.localizedMessage
                         ?: "No se pudo cambiar la visibilidad."
                 }
@@ -297,9 +287,7 @@ fun ProjectsScreen(
     }
 
     LaunchedEffect(selectedTab) {
-        if (selectedTab != ProjectsTab.LIRA) {
-            loadProjects()
-        }
+        loadProjects()
     }
 
     Column(
@@ -414,14 +402,9 @@ fun ProjectsScreen(
                 }
             }
         }
-
-        if (selectedTab == ProjectsTab.LIRA) {
-            LiraInformaticaScreen(
-                messages = liraMessages,
-                onBack = { selectedTab = ProjectsTab.DISCOVER },
-                onOpenProjects = { selectedTab = ProjectsTab.MINE }
-            )
-            return@Column
+                            )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -560,7 +543,7 @@ fun ProjectsScreen(
             }
         }
     }
-        if (showEditor && selectedTab != ProjectsTab.LIRA) {
+        if (showEditor) {
         ProjectEditorDialog(
             project = editorProject,
             isSaving = isSaving,
@@ -580,7 +563,7 @@ fun ProjectsScreen(
         )
     }
 
-    deletingProject?.takeIf { selectedTab != ProjectsTab.LIRA }?.let { project ->
+    deletingProject?.let { project ->
         AlertDialog(
             onDismissRequest = {
                 deletingProject = null
@@ -619,7 +602,7 @@ fun ProjectsScreen(
                     }
                 ) {
                     Text(
-                        "Cancelar",
+                                                "Cancelar",
                         color = ProjectsWhite
                     )
                 }
@@ -819,7 +802,7 @@ private fun ProjectCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = ownerName
+                                                        text = ownerName
                                                             .firstOrNull()
                                 ?.uppercase()
                                 ?: "L",
@@ -1019,7 +1002,7 @@ private fun ProjectEditorDialog(
                         Text("${description.length}/5000")
                     },
                     colors = projectFieldColors()
-                )
+                                    )
 
                 OutlinedTextField(
                     value = repository,
