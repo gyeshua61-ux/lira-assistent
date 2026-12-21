@@ -61,7 +61,9 @@ private val InformaticaSuccess = Color(0xFF83CFA4)
 fun LiraInformaticaScreen(
     messages: SnapshotStateList<LiraChatMessage>,
     onBack: () -> Unit,
-    onOpenProjects: () -> Unit
+    onOpenProjects: () -> Unit,
+    groupId: String = "",
+    canManageGroup: Boolean = false
 ) {
     var selectedSection by rememberSaveable {
         mutableStateOf("lira")
@@ -198,7 +200,7 @@ fun LiraInformaticaScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
-                  ) {
+        ) {
             Text(
                 text = "‹",
                 color = InformaticaWhite,
@@ -248,7 +250,8 @@ fun LiraInformaticaScreen(
         ) {
             listOf(
                 "lira" to "Conversación",
-                "github" to "Conexión GitHub"
+                "github" to "Mi GitHub",
+                "community" to "GitHub grupo"
             ).forEach { item ->
                 val selected = selectedSection == item.first
 
@@ -273,7 +276,7 @@ fun LiraInformaticaScreen(
                         } else {
                             InformaticaMuted
                         },
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = if (selected) {
                             FontWeight.SemiBold
                         } else {
@@ -286,141 +289,168 @@ fun LiraInformaticaScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (selectedSection == "github") {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                GitHubConnectionPanel()
+        when (selectedSection) {
+            "github" -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    GitHubConnectionPanel()
+                }
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp)
-            ) {
-                GitHubStatusCard(
-                    status = githubStatus,
-                    isLoading = isLoadingGitHubStatus,
-                    errorMessage = githubStatusError,
-                    onManage = {
-                        selectedSection = "github"
-                    }
-                )
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    state = messageListState,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        vertical = 14.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (messages.isEmpty()) {
-                        item {
-                            InformaticaWelcomeCard()
-                        }
-                    }
-
-                    itemsIndexed(
-                        items = messages,
-                        key = { index, message ->
-                            "$index-${message.role}"
-                        }
-                    ) { _, message ->
-                        InformaticaMessageBubble(message)
-                    }
-
-                    if (isSending) {
-                        item {
-                            InformaticaTypingIndicator()
-                        }
-                    }
-                }
-
-                if (chatError.isNotBlank()) {
-                    Text(
-                        text = chatError,
-                        color = InformaticaError,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.padding(
-                            horizontal = 4.dp,
-                            vertical = 5.dp
-                        )
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 7.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = {
-                            if (it.length <= 10000) {
-                                draft = it
-                                chatError = ""
-                            }
-                        },
+            "community" -> {
+                if (groupId.isBlank()) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .widthIn(min = 0.dp),
-                        placeholder = {
-                            Text(
-                                "Escribe a LIRA...",
-                                color = InformaticaMuted,
-                                fontSize = 13.sp
-                            )
-                        },
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(
-                            imeAction = ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSend = { sendCurrentMessage() }
-                        ),
-                        shape = RoundedCornerShape(19.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = InformaticaWhite,
-                            unfocusedTextColor = InformaticaWhite,
-                            focusedBorderColor = InformaticaAccent,
-                            unfocusedBorderColor = InformaticaBorder,
-                            cursorColor = InformaticaAccent,
-                            focusedPlaceholderColor = InformaticaMuted,
-                            unfocusedPlaceholderColor = InformaticaMuted
-                        )
-                    )
-                                        Button(
-                        onClick = { sendCurrentMessage() },
-                        enabled = draft.isNotBlank() && !isSending,
-                        modifier = Modifier.height(53.dp),
-                        shape = RoundedCornerShape(17.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = InformaticaWhite,
-                            contentColor = InformaticaBlack,
-                            disabledContainerColor = InformaticaSurfaceLight,
-                            disabledContentColor = InformaticaMuted
-                        )
+                            .fillMaxSize()
+                            .padding(22.dp),
+                        contentAlignment = Alignment.Center
                     ) {
+                        Text(
+                            text = "Selecciona una comunidad para acceder a su GitHub.",
+                            color = InformaticaMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                } else {
+                    CommunityGitHubSection(
+                        groupId = groupId,
+                        canManageGroup = canManageGroup
+                    )
+                }
+            }
+
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp)
+                ) {
+                    GitHubStatusCard(
+                        status = githubStatus,
+                        isLoading = isLoadingGitHubStatus,
+                        errorMessage = githubStatusError,
+                        onManage = {
+                            selectedSection = "github"
+                        }
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        state = messageListState,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            vertical = 14.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (messages.isEmpty()) {
+                            item {
+                                InformaticaWelcomeCard()
+                            }
+                        }
+
+                        itemsIndexed(
+                            items = messages,
+                            key = { index, message ->
+                                "$index-${message.role}"
+                            }
+                        ) { _, message ->
+                            InformaticaMessageBubble(message)
+                        }
+
                         if (isSending) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(17.dp),
-                                color = InformaticaBlack,
-                                strokeWidth = 2.dp
+                            item {
+                                InformaticaTypingIndicator()
+                            }
+                        }
+                    }
+
+                    if (chatError.isNotBlank()) {
+                        Text(
+                            text = chatError,
+                            color = InformaticaError,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(
+                                horizontal = 4.dp,
+                                vertical = 5.dp
                             )
-                        } else {
-                            Text(
-                                text = "Enviar",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 7.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = {
+                                if (it.length <= 10000) {
+                                    draft = it
+                                    chatError = ""
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .widthIn(min = 0.dp),
+                            placeholder = {
+                                Text(
+                                    "Escribe a LIRA...",
+                                    color = InformaticaMuted,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(
+                                imeAction = ImeAction.Send
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSend = { sendCurrentMessage() }
+                            ),
+                            shape = RoundedCornerShape(19.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = InformaticaWhite,
+                                unfocusedTextColor = InformaticaWhite,
+                                focusedBorderColor = InformaticaAccent,
+                                unfocusedBorderColor = InformaticaBorder,
+                                cursorColor = InformaticaAccent,
+                                focusedPlaceholderColor = InformaticaMuted,
+                                unfocusedPlaceholderColor = InformaticaMuted
                             )
+                        )
+
+                        Button(
+                            onClick = { sendCurrentMessage() },
+                            enabled = draft.isNotBlank() && !isSending,
+                            modifier = Modifier.height(53.dp),
+                            shape = RoundedCornerShape(17.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = InformaticaWhite,
+                                contentColor = InformaticaBlack,
+                                disabledContainerColor = InformaticaSurfaceLight,
+                                disabledContentColor = InformaticaMuted
+                            )
+                        ) {
+                            if (isSending) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(17.dp),
+                                    color = InformaticaBlack,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text(
+                                    text = "Enviar",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -428,7 +458,6 @@ fun LiraInformaticaScreen(
         }
     }
 }
-
 @Composable
 private fun GitHubStatusCard(
     status: LiraGitHubStatus?,
@@ -476,7 +505,9 @@ private fun GitHubStatusCard(
                         status?.connected == true -> status.account?.let {
                             "Cuenta autorizada: @$it"
                         } ?: "La cuenta está autorizada para LIRA."
+
                         errorMessage.isNotBlank() -> errorMessage
+
                         else -> "Conecta tu cuenta para que LIRA trabaje con tus repositorios autorizados."
                     },
                     color = InformaticaMuted,
@@ -607,4 +638,3 @@ private fun InformaticaTypingIndicator() {
         }
     }
 }
-          
