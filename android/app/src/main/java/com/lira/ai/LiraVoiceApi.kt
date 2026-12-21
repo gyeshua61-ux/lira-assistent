@@ -134,7 +134,7 @@ object LiraVoiceApi {
                             Result.success(
                                 LiraTranscription(
                                     text = text,
-                                    provider = json.optString("provider", "groq")
+                                    provider = json?.optString("provider", "groq") ?: "groq"
                                 )
                             )
                         )
