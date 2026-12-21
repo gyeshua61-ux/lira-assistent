@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
-    "test:groups": "node --test test/lira-group-assistant.test.js test/groups-route.test.js test/group-memory-isolation.test.js"
+    "test:groups": "node --test test/lira-group-assistant.test.js test/groups-route.test.js test/group-memory-isolation.test.js test/group-lira-publish.test.js"
   },
   "engines": {
     "node": ">=20.9.0"
