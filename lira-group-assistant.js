@@ -1,4 +1,4 @@
-'use strict';
+ 'use strict';
 
 const fs = require('fs');
 const path = require('path');
@@ -200,7 +200,7 @@ async function acquireLock(lockPath) {
       );
 
       return;
-          } catch (error) {
+    } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }
 
@@ -398,7 +398,7 @@ function createGroupAssistant(options = {}) {
         );
 
         await writeStateFile(file, state);
-      } else {
+              } else {
         state.name = groupName;
 
         if (!state.admins.includes(actorId)) {
@@ -406,7 +406,7 @@ function createGroupAssistant(options = {}) {
         }
 
         await writeStateFile(file, state);
-              }
+      }
 
       return publicGroupState(state);
     });
@@ -599,7 +599,7 @@ function createGroupAssistant(options = {}) {
         throw new Error(
           'El asistente todavía no está inicializado en este grupo.'
         );
-              }
+      }
 
       if (!state.admins.includes(newAdminId)) {
         state.admins.push(newAdminId);
@@ -660,7 +660,8 @@ function createGroupAssistant(options = {}) {
       return publicGroupState(state);
     });
   }
-    async function getGroupAdminHistory({
+
+  async function getGroupAdminHistory({
     groupId,
     actorId
   }) {
@@ -797,7 +798,7 @@ function createGroupAssistant(options = {}) {
       '- Si una petición requiere permisos administrativos, indica que debe realizarla una persona autorizada.',
       adminOnly
         ? '- Esta conversación pertenece al panel administrativo. No reproduzcas su historial en el canal público #lira.'
-        : '- No reveles ni describas conversaciones privadas del panel administrativo.'
+        : '- No reveles ni describas conversaciones privadas del panel administrativo.`
     ].join('\n');
         const reply = await askAI(
       message,
@@ -1074,7 +1075,8 @@ function createGroupAssistant(options = {}) {
         'El asistente no está activo en este grupo.'
       );
     }
-        const groupMemoryId = getGroupMemoryId(groupId);
+
+    const groupMemoryId = getGroupMemoryId(groupId);
     const groupMemory = readMemory(groupMemoryId);
 
     const tasks = Array.isArray(groupMemory.tasks)
@@ -1128,3 +1130,4 @@ module.exports = {
   getGroupMemoryId,
   GROUP_ALLOWED_TOOLS
 };
+    
