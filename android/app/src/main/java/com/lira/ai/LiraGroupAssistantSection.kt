@@ -70,6 +70,7 @@ fun LiraGroupAssistantSection(
     var isSending by remember(groupId) { mutableStateOf(false) }
     var isLoadingMembers by remember(groupId) { mutableStateOf(false) }
     var showAddAdminDialog by remember(groupId) { mutableStateOf(false) }
+    var selectedAdminToRemove by remember(groupId) { mutableStateOf<String?>(null) }
 
     var statusMessage by remember(groupId) { mutableStateOf("") }
     var errorMessage by remember(groupId) { mutableStateOf("") }
@@ -397,6 +398,7 @@ fun LiraGroupAssistantSection(
             .background(LiraGroupBackground)
     ) {
         Row(
+            
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp, vertical = 15.dp),
@@ -724,7 +726,7 @@ fun LiraGroupAssistantSection(
                                 ) {
                                     Text(
                                         "Retirar",
-                                        color = LiraGroupDanger
+                                        color = LiraGroupError
                                     )
                                 }
                             }
@@ -762,7 +764,7 @@ fun LiraGroupAssistantSection(
                     item {
                         Text(
                             errorMessage,
-                            color = LiraGroupDanger,
+                            color = LiraGroupError,
                             fontSize = 11.sp
                         )
                     }
@@ -789,18 +791,15 @@ fun LiraGroupAssistantSection(
                     maxLines = 4
                 )
 
-                IconButton(
+                TextButton(
                     onClick = { sendAdminMessage() },
                     enabled = messageText.isNotBlank() &&
                         isLiraEnabled &&
                         !isSending
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Enviar",
-                        tint = LiraGroupAccent
-                    )
+                    Text("Enviar", color = LiraGroupAccent)
                 }
+                
             }
         }
     }
@@ -828,11 +827,7 @@ fun LiraGroupAssistantSection(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    member.displayName.ifBlank {
-                                        member.userId
-                                    }
-                                )
+                                Text(member.userId)
                             }
                         }
                     }
@@ -872,7 +867,7 @@ fun LiraGroupAssistantSection(
                 ) {
                     Text(
                         "Retirar",
-                        color = LiraGroupDanger
+                        color = LiraGroupError
                     )
                 }
             },
@@ -888,3 +883,59 @@ fun LiraGroupAssistantSection(
         )
     }
 }
+
+
+@Composable
+private fun AdminMessageBubble(
+    message: LiraGroupAdminChatMessage
+) {
+    val isUserMessage = message.role == "user"
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUserMessage) {
+            Arrangement.End
+        } else {
+            Arrangement.Start
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .background(
+                    color = if (isUserMessage) {
+                        LiraGroupSurfaceLight
+                    } else {
+                        LiraGroupSurface
+                    },
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(
+                    horizontal = 13.dp,
+                    vertical = 10.dp
+                )
+        ) {
+            Text(
+                text = if (isUserMessage) "Tú" else "LIRA",
+                color = if (isUserMessage) {
+                    LiraGroupSecondary
+                } else {
+                    LiraGroupAccent
+                },
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(Modifier.height(5.dp))
+
+            Text(
+                text = message.content,
+                color = LiraGroupText,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        }
+    }
+}
+
+
