@@ -166,7 +166,6 @@ fun ProjectsScreen(
                     )
                 }
             }
-
         }
     }
 
@@ -198,7 +197,7 @@ fun ProjectsScreen(
                         "El proyecto ahora es privado."
                     }
                 },
-                                onFailure = { error ->
+                onFailure = { error ->
                     errorMessage = error.localizedMessage
                         ?: "No se pudo cambiar la visibilidad."
                 }
@@ -218,7 +217,7 @@ fun ProjectsScreen(
         noticeMessage = ""
 
         val currentProject = editorProject
-        val cleanRepository = repository.trim()
+                val cleanRepository = repository.trim()
 
         if (currentProject == null) {
             LiraProjectsApi.createProject(
@@ -386,7 +385,7 @@ fun ProjectsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                                                                        text = tab.label,
+                        text = tab.label,
                         color = if (selected) {
                             ProjectsWhite
                         } else {
@@ -399,10 +398,6 @@ fun ProjectsScreen(
                             FontWeight.Normal
                         }
                     )
-                }
-            }
-        }
-                            )
                 }
             }
         }
@@ -445,8 +440,7 @@ fun ProjectsScreen(
                     unfocusedPlaceholderColor = ProjectsMuted
                 )
             )
-
-            Spacer(modifier = Modifier.size(8.dp))
+                        Spacer(modifier = Modifier.size(8.dp))
 
             Button(
                 onClick = { loadProjects() },
@@ -543,13 +537,14 @@ fun ProjectsScreen(
             }
         }
     }
-        if (showEditor) {
+
+    if (showEditor) {
         ProjectEditorDialog(
             project = editorProject,
             isSaving = isSaving,
             onDismiss = {
                 if (!isSaving) {
-                                        showEditor = false
+                    showEditor = false
                     editorProject = null
                 }
             },
@@ -602,7 +597,7 @@ fun ProjectsScreen(
                     }
                 ) {
                     Text(
-                                                "Cancelar",
+                        "Cancelar",
                         color = ProjectsWhite
                     )
                 }
@@ -649,7 +644,6 @@ private fun ProjectsLoadErrorState(
         }
     }
 }
-
 @Composable
 private fun ProjectCard(
     project: LiraProject,
@@ -781,13 +775,12 @@ private fun ProjectCard(
                             color = ProjectsError
                         )
                     }
-                                    }
+                }
             } else {
                 val ownerId = project.ownerLiraId.orEmpty()
                 val ownerName = project.ownerDisplayName
                     ?.takeIf { it.isNotBlank() }
-                    ?: ownerId
-                    .ifBlank { "Cuenta LIRA" }
+                    ?: ownerId.ifBlank { "Cuenta LIRA" }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically
@@ -802,8 +795,8 @@ private fun ProjectCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                                                        text = ownerName
-                                                            .firstOrNull()
+                            text = ownerName
+                                .firstOrNull()
                                 ?.uppercase()
                                 ?: "L",
                             color = ProjectsAccent,
@@ -849,6 +842,7 @@ private fun ProjectCard(
         }
     }
 }
+
 @Composable
 private fun EmptyProjectsState(
     isDiscover: Boolean,
@@ -880,8 +874,7 @@ private fun EmptyProjectsState(
                 fontWeight = FontWeight.Light
             )
         }
-
-        Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
         Text(
             text = when {
@@ -1002,7 +995,7 @@ private fun ProjectEditorDialog(
                         Text("${description.length}/5000")
                     },
                     colors = projectFieldColors()
-                                    )
+                )
 
                 OutlinedTextField(
                     value = repository,
@@ -1039,7 +1032,7 @@ private fun ProjectEditorDialog(
                 }
             }
         },
-        confirmButton = {
+                confirmButton = {
             TextButton(
                 enabled = validName &&
                     description.length <= 5000 &&
