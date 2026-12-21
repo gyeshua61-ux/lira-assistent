@@ -398,7 +398,7 @@ fun GroupScreen(
             }
         }
     }
-        fun loadJoinRequests(groupId: String) {
+            fun loadJoinRequests(groupId: String) {
         if (
             groupId.isBlank() ||
             loadingJoinRequestsGroupIds.contains(groupId)
@@ -798,7 +798,7 @@ fun GroupScreen(
     val messageKey = "$selectedGroupId:$selectedChannel"
         val messages = messagesByChannel.getOrPut(messageKey) {
         mutableStateListOf()
-    }
+            }
 
     val isLoadingMessages =
         loadingMessageChannelKeys.contains(messageKey)
@@ -1198,8 +1198,7 @@ fun GroupScreen(
                                             color = GroupSilver,
                                             fontSize = 10.sp
                                         )
-
-                                        Row(
+                                                                                Row(
                                             Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.End,
                                             verticalAlignment = Alignment.CenterVertically
@@ -1390,8 +1389,8 @@ fun GroupScreen(
                             "General" to "text",
                             "Voz" to "voice",
                             "Proyectos" to "projects",
-                            "GitHub" to "github",
-                            "LIRA" to "lira"
+                            "GitHub + LIRA" to "github",
+                            "LIRA Grupos" to "lira"
                         ).forEach { (label, id) ->
                             val active = selectedSection == id
                                                         Box(
@@ -1597,8 +1596,7 @@ fun GroupScreen(
                                                                                 fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
-
-                                    Text(
+                                                                        Text(
                                         channels.firstOrNull {
                                             it.id == selectedChannel
                                         }?.description
@@ -1998,7 +1996,7 @@ fun GroupScreen(
                     )
 
                     if (communityProjectNotice.isNotBlank()) {
-                        Text(
+                                                Text(
                             communityProjectNotice,
                             color = GroupSilver,
                             fontSize = 11.sp
@@ -2397,8 +2395,7 @@ fun GroupScreen(
                                                                                                 fontSize = 10.sp
                                             )
                                         }
-
-                                        if (
+                                                                                if (
                                             processingJoinRequestIds.contains(
                                                 request.id
                                             )
@@ -2798,7 +2795,7 @@ private fun ProjectsCommunityCard(
                         color = GroupMuted,
                         fontSize = 12.sp
                     )
-                }
+                                    }
             }
 
             else -> {
@@ -3081,4 +3078,11 @@ private fun GroupCommunityRail(
             )
         }
     }
-}                            
+}                                              
+                                      
+                                      
+                                      
+                                    
+                                        
+        
+    
