@@ -26,6 +26,13 @@ const storiesRoute = require('./api/stories-route');
 const notificationsRoute = require('./api/notifications-route');
 const projectsRoute = require('./api/projects-route');
 
+// Sistema vocal compartido de LIRA.
+const { readVoiceConfig } = require('./voice/config');
+const { createVoiceService } = require('./voice/voice-service');
+const groqWhisper = require('./voice/providers/groq-whisper-stt');
+const elevenLabs = require('./voice/providers/elevenlabs-tts');
+const { createVoiceRouter } = require('./api/voice-route');
+
 const {
   createLearningSystem
 } = require('./brain/learning-system');
@@ -35,6 +42,22 @@ const { readConfig } = require('./api/config');
 
 const app = express();
 const config = readConfig();
+
+// Inicializar la configuración vocal.
+const voiceConfig = readVoiceConfig();
+
+// Crear un único servicio de voz para LIRA.
+const voiceService = createVoiceService({
+  config: voiceConfig,
+  speechToTextProvider: groqWhisper,
+  textToSpeechProvider: elevenLabs
+});
+
+// Crear el router vocal.
+const voiceRoute = createVoiceRouter({
+  voiceService,
+  maxAudioBytes: voiceConfig.speechToText.maxAudioBytes
+});
 
 // Inicializar el sistema de aprendizaje de LIRA.
 const learningSystem = createLearningSystem();
@@ -106,6 +129,13 @@ app.get('/health', (req, res) => {
 
 // API del asistente LIRA.
 app.use('/api', chatRoute);
+
+// API vocal compartida de LIRA.
+// Las rutas resultantes son:
+// /api/voice/status
+// /api/voice/transcribe
+// /api/voice/speak
+app.use('/api/voice', voiceRoute);
 
 // Conexión individual de GitHub.
 // Debe estar antes de las rutas que exigen autenticación.
