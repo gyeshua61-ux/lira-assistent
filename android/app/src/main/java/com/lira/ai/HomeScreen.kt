@@ -338,7 +338,7 @@ fun HomeScreen(
             )
         }
     }
-        if (showCreateMenu) {
+    if (showCreateMenu) {
         CreateMenuDialog(
             onDismiss = { showCreateMenu = false },
             onSelect = { destination ->
@@ -398,8 +398,36 @@ private fun updateHomeSave(
 
     val operation:
         (((Result<LiraPostSaveResult>) -> Unit) -> Unit) =
-            if (active) {
+        if (active) {
             { callback ->
+                LiraPostsApi.savePost(
+                    post.liraId,
+                    post.id,
+                    callback
+                )
+            }
+        } else {
+            { callback ->
+                LiraPostsApi.unsavePost(
+                    post.liraId,
+                    post.id,
+                    callback
+                )
+            }
+        }
+
+    operation { result ->
+        result.onSuccess { response ->
+            if (response.saved && key !in ids) {
+                ids.add(key)
+            }
+
+            if (!response.saved) {
+                ids.remove(key)
+            }
+        }
+    }
+}
                 LiraPostsApi.savePost(
                     post.liraId,
                     post.id,
@@ -798,8 +826,8 @@ private fun StoryItem(
                         .clip(CircleShape)
                         .background(HomeSurfaceElevated),
                     contentAlignment = Alignment.Center
-                ) {
-                                      HomeAvatar(
+                                    ) {
+                    HomeAvatar(
                         photoUrl = photoUrl,
                         size = 52.dp
                     )
@@ -1197,9 +1225,8 @@ private fun PostCard(
             postId = post.id
         ) { result ->
             result.onSuccess { data ->
-                                comments.clear()
-                                                comments.addAll(data.comments)
-                                commentsLoading = false
+                            comments.addAll(data.comments)
+                commentsLoading = false
             }.onFailure { error ->
                 commentsError = error.message
                     ?: "No se pudieron cargar los comentarios."
@@ -1392,7 +1419,7 @@ private fun PostCard(
                 .background(HomeSurface)
         )
     }
-        if (showComments) {
+    if (showComments) {
         ModalBottomSheet(
             onDismissRequest = {
                 if (!sendingComment && !sendingAudioComment) {
@@ -1488,7 +1515,7 @@ private fun PostCard(
                                     color = HomeGray,
                                     fontSize = 11.sp
                                 )
-                                                            }
+                            }
                         }
                     }
 
@@ -1586,7 +1613,7 @@ private fun PostCard(
                                     !showVoiceRecorder
                             ) {
                                 showVoiceRecorder = true
-                                                                                            },
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         HomeVectorIcon(
@@ -1598,7 +1625,11 @@ private fun PostCard(
 
                     Text(
                         text = if (sendingComment || sendingAudioComment) "…" else "Enviar",
-                                                color = if (
+                        color = HomeBlue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                                                                    color = if (
                             commentText.isNotBlank() &&
                                 !sendingComment &&
                                 !sendingAudioComment
@@ -1998,7 +2029,7 @@ private fun HomeVectorIcon(
                     ),
                     style = stroke
                 )
-                                drawLine(
+                                                drawLine(
                     color,
                     androidx.compose.ui.geometry.Offset(cx, h * 0.84f),
                     androidx.compose.ui.geometry.Offset(cx, h * 0.94f),
@@ -2362,5 +2393,3 @@ private fun HomeBottomItem(
         )
     }
 }
-                                
-    
