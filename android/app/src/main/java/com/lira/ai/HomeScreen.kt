@@ -798,42 +798,14 @@ private fun StoryItem(
                         )
                     }
                 }
-            } else {
+                            } else {
                 Box(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
                         .background(HomeSurfaceElevated),
                     contentAlignment = Alignment.Center
-                ) {
-                    HomeAvatar(
-                        photoUrl = photoUrl,
-                        size = 52.dp
-                    )
-                }
-            }
-
-            if (isOwn) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(21.dp)
-                        .clip(CircleShape)
-                        .background(HomeBlue)
-                        .border(
-                            width = 2.dp,
-                            color = HomeBlack,
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                                } else {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(HomeSurfaceElevated),
-                    contentAlignment = Alignment.Center
-                ) {
+                                    ) {
                     HomeAvatar(
                         photoUrl = photoUrl,
                         size = 52.dp
@@ -1635,6 +1607,7 @@ private fun PostCard(
                             !sendingAudioComment,
                         onClick = {
                             sendingComment = true
+                            commentsError = ""
 
                             LiraPostsApi.createPostComment(
                                 ownerLiraId = post.liraId,
@@ -2024,8 +1997,8 @@ private fun HomeVectorIcon(
                     sweepAngle = 180f,
                     useCenter = false,
                     topLeft = androidx.compose.ui.geometry.Offset(
-                        w * 0.20f,
-                                                h * 0.28f
+                                            w * 0.20f,
+                        h * 0.28f
                     ),
                     size = androidx.compose.ui.geometry.Size(
                         w * 0.60f,
@@ -2033,7 +2006,7 @@ private fun HomeVectorIcon(
                     ),
                     style = stroke
                 )
-                drawLine(
+                                                drawLine(
                     color,
                     androidx.compose.ui.geometry.Offset(cx, h * 0.84f),
                     androidx.compose.ui.geometry.Offset(cx, h * 0.94f),
@@ -2396,4 +2369,4 @@ private fun HomeBottomItem(
             size = 22.sp
         )
     }
-}
+}    
