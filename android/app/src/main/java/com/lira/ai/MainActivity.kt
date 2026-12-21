@@ -304,8 +304,13 @@ fun LIRAApp() {
                             "notifications" -> currentScreen = "notifications"
                             "profile" -> currentScreen = "profile"
                             "group" -> currentScreen = "group"
+                            "voice" -> currentScreen = "voice"
                         }
                     }
+                )
+
+                "voice" -> LiraVoiceConversationScreen(
+                    onBack = { currentScreen = "home" }
                 )
 
                 "messages" -> PrivateChatsScreen(
@@ -393,7 +398,7 @@ fun LIRAApp() {
                 "storyCreate" -> LiraStoryCreateScreen(
                     onBack = { currentScreen = "home" },
                     onStoryPublished = { _ -> currentScreen = "home" }
-                )
+                                    )
 
                 "videoCreate" -> LiraPostMediaEditor(
                     onBack = { currentScreen = "home" },
@@ -793,7 +798,7 @@ fun CompleteProfileScreen(
                                     errorMessage =
                                         error.localizedMessage
                                             ?: "No se pudo guardar tu perfil."
-                                }
+                                                                    }
                             )
                         }
                     }
@@ -1193,13 +1198,13 @@ fun PasswordRecoveryScreen(
                 emailSent = false
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Correo electrónico") },
+                        label = { Text("Correo electrónico") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             colors = authFieldColors(),
             enabled = !isLoading && !emailSent
         )
-        
+
         Spacer(modifier = Modifier.height(18.dp))
 
         if (message.isNotBlank()) {
@@ -1593,7 +1598,7 @@ fun LiraNotificationsScreen(
                     }.onFailure { error ->
                         errorMessage = error.localizedMessage
                             ?: "No se pudieron marcar como leídas."
-                    }
+                                            }
                 }
             }
         ) {
@@ -1621,7 +1626,7 @@ fun LiraNotificationsScreen(
             "follow" to "Seguidores",
             "follow_request" to "Solicitudes",
             "like" to "Me gusta",
-            "comment" to "Comentarios",
+            "comment" to "Me gusta",
             "reply" to "Respuestas",
             "mention" to "Menciones"
         )
@@ -1856,4 +1861,4 @@ fun LiraNotificationsScreen(
         Spacer(modifier = Modifier.height(30.dp))
     }
 }
-                
+                                    
