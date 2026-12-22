@@ -1,3 +1,4 @@
+
 'use strict';
 
 const test = require('node:test');
@@ -391,8 +392,15 @@ test('Custom LLM rechaza un token temporal manipulado', async () => {
     const sessionBody = await sessionResponse.json();
     const originalToken = sessionBody.voiceSessionToken;
 
+    const tokenParts = originalToken.split('.');
+
+    const originalSignature = tokenParts[2];
+
+    const changedSignature =
+      `${originalSignature[0] === 'A' ? 'B' : 'A'}${originalSignature.slice(1)}`;
+
     const manipulatedToken =
-      `${originalToken.slice(0, -1)}x`;
+      `${tokenParts[0]}.${tokenParts[1]}.${changedSignature}`;
 
     const response = await fetch(
       `${baseUrl}/v1/chat/completions`,
