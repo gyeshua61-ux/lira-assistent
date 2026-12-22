@@ -1494,16 +1494,49 @@ fun GroupScreen(
                         modifier = Modifier.padding(top = 9.dp)
                     )
 
-                    when (selectedSection) {
-                        
-                                    onCreate = {
-                                        communityProjectNotice = ""
-                                        showCreateCommunityProject = true
-                                    }
-                                )
-                            }
-                        }
-                        "github" -> {
+                    
+when (selectedSection) {
+    "voice" -> {
+        if (showLiraVoiceConversation) {
+            LiraVoiceConversationScreen(
+                onBack = {
+                    showLiraVoiceConversation = false
+                },
+                area = "groups",
+                groupId = selectedGroupId,
+                groupName = selectedGroup.name
+            )
+        } else {
+            VoiceChannelsSection(
+                modifier = Modifier.weight(1f),
+                onTalkToLira = {
+                    showLiraVoiceConversation = true
+                }
+            )
+        }
+    }
+
+    "projects" -> {
+        ProjectsCommunityCard(
+            groupName = selectedGroup.name,
+            projects = communityProjects,
+            isLoading = isLoadingCommunityProjects,
+            error = communityProjectError,
+            notice = communityProjectNotice,
+            canCreate = canManageGroup,
+            onRefresh = {
+                loadCommunityProjects(
+                    selectedGroupId,
+                    force = true
+                )
+            },
+            onCreate = {
+                communityProjectNotice = ""
+                showCreateCommunityProject = true
+            }
+        )
+    }
+
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
