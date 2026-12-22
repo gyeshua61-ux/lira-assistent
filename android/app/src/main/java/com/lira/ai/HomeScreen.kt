@@ -248,6 +248,11 @@ fun HomeScreen(
                         onSelect = { selectedFeed = it }
                     )
                 }
+                                item {
+                    HomeNavigationShortcuts(
+                        onNavigate = onNavigate
+                    )
+                                }
 
                 if (loading && posts.isEmpty()) {
                     item {
