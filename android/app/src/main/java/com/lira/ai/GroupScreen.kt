@@ -148,6 +148,9 @@ fun GroupScreen(
     var selectedGroupId by remember { mutableStateOf("") }
     var selectedChannel by remember { mutableStateOf("general") }
     var selectedSection by remember { mutableStateOf("text") }
+    var showLiraVoiceConversation by remember {
+    mutableStateOf(false)
+    }
     var messageText by remember { mutableStateOf("") }
 
     var showGroupSelector by remember { mutableStateOf(false) }
