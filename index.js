@@ -26,6 +26,13 @@ const storiesRoute = require('./api/stories-route');
 const notificationsRoute = require('./api/notifications-route');
 const projectsRoute = require('./api/projects-route');
 
+// Cerebro principal de LIRA Informática.
+const { processMessage } = require('./brain/chat');
+
+// Cerebro de LIRA Grupos.
+const { createGroupAssistant } = require('./lira-group-assistant');
+const groupsStore = require('./memory/groups');
+
 // Sistema vocal compartido de LIRA.
 const { readVoiceConfig } = require('./voice/config');
 const { createVoiceService } = require('./voice/voice-service');
@@ -46,17 +53,80 @@ const config = readConfig();
 // Inicializar la configuración vocal.
 const voiceConfig = readVoiceConfig();
 
-// Crear un único servicio de voz para LIRA.
+/*
+ * Crear el asistente de grupos para las conversaciones de voz.
+ *
+ * Los permisos se consultan en el almacenamiento oficial
+ * de miembros. Nunca se acepta un rol enviado por Android.
+ */
+const voiceGroupAssistant = createGroupAssistant({
+  authorize: async ({ groupId, actorId }) => {
+    const members = await groupsStore.listGroupMembers(
+      actorId,
+      groupId
+    );
+
+    const actor = members.find(member =>
+      member.userId === actorId
+    );
+
+    return {
+      isMember: Boolean(actor),
+      isAdmin: Boolean(
+        actor && ['OWNER', 'ADMIN'].includes(actor.role)
+      )
+    };
+  }
+});
+
+/*
+ * Crear un único servicio vocal conectado a las dos áreas
+ * de LIRA.
+ */
 const voiceService = createVoiceService({
   config: voiceConfig,
   speechToTextProvider: groqWhisper,
-  textToSpeechProvider: elevenLabs
+  textToSpeechProvider: elevenLabs,
+
+  // LIRA Informática utiliza el cerebro principal existente.
+  processInformaticaMessage: (
+    message,
+    history,
+    user
+  ) => {
+    return processMessage(
+      message,
+      history,
+      user
+    );
+  },
+
+  // LIRA Grupos utiliza su memoria y autorización por grupo.
+  processGroupMessage: ({
+    groupId,
+    actorId,
+    message
+  }) => {
+    return voiceGroupAssistant.processMessage({
+      groupId,
+      actorId,
+      message
+    });
+  }
 });
 
 // Crear el router vocal.
 const voiceRoute = createVoiceRouter({
   voiceService,
-  maxAudioBytes: voiceConfig.speechToText.maxAudioBytes
+  maxAudioBytes: voiceConfig.speechToText.maxAudioBytes,
+
+  // Secreto exclusivo para autenticar las peticiones de ElevenLabs.
+  customLlmApiToken:
+    process.env.LIRA_ELEVENLABS_CUSTOM_LLM_TOKEN || null,
+
+  // Clave privada para firmar las sesiones temporales de voz.
+  voiceSessionSecret:
+    process.env.LIRA_VOICE_SESSION_SECRET || null
 });
 
 // Inicializar el sistema de aprendizaje de LIRA.
@@ -131,10 +201,6 @@ app.get('/health', (req, res) => {
 app.use('/api', chatRoute);
 
 // API vocal compartida de LIRA.
-// Las rutas resultantes son:
-// /api/voice/status
-// /api/voice/transcribe
-// /api/voice/speak
 app.use('/api/voice', voiceRoute);
 
 // Conexión individual de GitHub.
