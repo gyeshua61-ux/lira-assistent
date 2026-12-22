@@ -1,10 +1,16 @@
 
 'use strict';
 
+const MAX_MESSAGE_LENGTH = 10000;
+const MAX_HISTORY_MESSAGES = 30;
+const MAX_HISTORY_CONTENT_LENGTH = 10000;
+
 function createVoiceService({
   config,
   speechToTextProvider,
-  textToSpeechProvider
+  textToSpeechProvider,
+  processInformaticaMessage,
+  processGroupMessage
 } = {}) {
   if (!config || typeof config !== 'object') {
     throw new Error('La configuración vocal de LIRA es obligatoria.');
@@ -20,6 +26,63 @@ function createVoiceService({
     if (!provider || typeof provider[method] !== 'function') {
       throw createServiceError(message);
     }
+  }
+
+  function validateMessage(message) {
+    if (typeof message !== 'string') {
+      throw createServiceError('El mensaje debe ser texto.', 400);
+    }
+
+    const cleanMessage = message.trim();
+
+    if (!cleanMessage) {
+      throw createServiceError('El mensaje está vacío.', 400);
+    }
+
+    if (cleanMessage.length > MAX_MESSAGE_LENGTH) {
+      throw createServiceError('El mensaje es demasiado largo.', 400);
+    }
+
+    return cleanMessage;
+  }
+
+  function validateHistory(messages) {
+    if (!Array.isArray(messages)) {
+      throw createServiceError('El historial no es válido.', 400);
+    }
+
+    const conversation = messages.filter(item =>
+      item &&
+      typeof item === 'object' &&
+      ['user', 'assistant'].includes(item.role) &&
+      typeof item.content === 'string'
+    );
+
+    if (conversation.length > MAX_HISTORY_MESSAGES + 1) {
+      throw createServiceError(
+        'El historial contiene demasiados mensajes.',
+        400
+      );
+    }
+
+    return conversation.map(item => {
+      const content = item.content.trim();
+
+      if (
+        !content ||
+        content.length > MAX_HISTORY_CONTENT_LENGTH
+      ) {
+        throw createServiceError(
+          'Un mensaje del historial no es válido.',
+          400
+        );
+      }
+
+      return {
+        role: item.role,
+        content
+      };
+    });
   }
 
   async function transcribe({
@@ -171,6 +234,129 @@ function createVoiceService({
     };
   }
 
+  async function completeCustomLlm({
+    messages,
+    user,
+    area = 'informatica',
+    groupId = null,
+    adminOnly = false
+  } = {}) {
+    if (
+      !user ||
+      typeof user.uid !== 'string' ||
+      !user.uid.trim()
+    ) {
+      throw createServiceError(
+        'Se necesita un usuario autenticado para consultar LIRA.',
+        401
+      );
+    }
+
+    const conversation = validateHistory(messages);
+
+    const lastUserIndex = conversation
+      .map(item => item.role)
+      .lastIndexOf('user');
+
+    if (lastUserIndex < 0) {
+      throw createServiceError(
+        'No se encontró un mensaje del usuario.',
+        400
+      );
+    }
+
+    const message = validateMessage(
+      conversation[lastUserIndex].content
+    );
+
+    let reply;
+
+    if (area === 'informatica') {
+      if (typeof processInformaticaMessage !== 'function') {
+        throw createServiceError(
+          'La conexión con el cerebro de LIRA todavía no está inicializada.'
+        );
+      }
+
+      const history = conversation
+        .slice(0, lastUserIndex)
+        .slice(-MAX_HISTORY_MESSAGES);
+
+      const result = await processInformaticaMessage(
+        message,
+        history,
+        user
+      );
+
+      reply = typeof result === 'string'
+        ? result
+        : result?.reply;
+
+    } else if (area === 'groups') {
+      if (
+        typeof groupId !== 'string' ||
+        !groupId.trim()
+      ) {
+        throw createServiceError(
+          'No se identificó el grupo de esta conversación.',
+          400
+        );
+      }
+
+      if (typeof processGroupMessage !== 'function') {
+        throw createServiceError(
+          'La conexión con LIRA Grupos todavía no está inicializada.'
+        );
+      }
+
+      const result = await processGroupMessage({
+        groupId,
+        actorId: user.uid,
+        message,
+        adminOnly: adminOnly === true
+      });
+
+      if (!result || result.enabled !== true) {
+        reply = result?.reply ||
+          'LIRA no está disponible en este grupo.';
+      } else {
+        reply = result.reply;
+      }
+
+    } else {
+      throw createServiceError(
+        'El área solicitada no es válida.',
+        400
+      );
+    }
+
+    if (typeof reply !== 'string' || !reply.trim()) {
+      throw createServiceError(
+        'El cerebro de LIRA no devolvió una respuesta válida.',
+        502
+      );
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+
+    return {
+      id: `chatcmpl-lira-${now}`,
+      object: 'chat.completion',
+      created: now,
+      model: 'lira',
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: reply.trim()
+          },
+          finish_reason: 'stop'
+        }
+      ]
+    };
+  }
+
   function getStatus() {
     return {
       enabled: config.enabled === true,
@@ -188,6 +374,7 @@ function createVoiceService({
   return Object.freeze({
     transcribe,
     speak,
+    completeCustomLlm,
     getStatus
   });
 }
