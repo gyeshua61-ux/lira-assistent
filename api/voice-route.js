@@ -2,18 +2,24 @@
 
 const express = require('express');
 const crypto = require('node:crypto');
-const { requireAuth, getFirebaseAuth } = require('./auth');
+const { requireAuth } = require('./auth');
+
+const VOICE_SESSION_AUDIENCE = 'lira-elevenlabs-voice';
+const VOICE_SESSION_TTL_SECONDS = 300;
+const MAX_VOICE_SESSION_TTL_SECONDS = 600;
 
 function createVoiceRouter({
   voiceService,
   maxAudioBytes = 20 * 1024 * 1024,
-  customLlmApiToken = null
+  customLlmApiToken = null,
+  voiceSessionSecret = null
 } = {}) {
   if (
     !voiceService ||
     typeof voiceService.transcribe !== 'function' ||
     typeof voiceService.speak !== 'function' ||
-    typeof voiceService.getStatus !== 'function'
+    typeof voiceService.getStatus !== 'function' ||
+    typeof voiceService.completeCustomLlm !== 'function'
   ) {
     throw new Error(
       'El servicio de voz de LIRA no está configurado correctamente.'
@@ -28,6 +34,84 @@ function createVoiceRouter({
       voice: voiceService.getStatus()
     });
   });
+
+  /*
+   * Emite un token temporal de voz.
+   * Firebase autentica al usuario únicamente en esta ruta.
+   */
+  router.post(
+    '/session',
+    requireAuth,
+    express.json({ limit: '32kb' }),
+    (req, res) => {
+      if (!isValidSecret(voiceSessionSecret)) {
+        return res.status(503).json({
+          success: false,
+          error: 'La sesión de voz todavía no está configurada.'
+        });
+      }
+
+      if (!req.user || typeof req.user.uid !== 'string') {
+        return res.status(401).json({
+          success: false,
+          error: 'No se pudo identificar al usuario.'
+        });
+      }
+
+      const body = req.body || {};
+      const area = body.area || 'informatica';
+      const requestedGroupId = body.groupId;
+
+      if (!['informatica', 'groups'].includes(area)) {
+        return res.status(400).json({
+          success: false,
+          error: 'El área solicitada no es válida.'
+        });
+      }
+
+      let groupId = null;
+
+      if (area === 'groups') {
+        if (
+          typeof requestedGroupId !== 'string' ||
+          !requestedGroupId.trim() ||
+          requestedGroupId.length > 200
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: 'El identificador del grupo no es válido.'
+          });
+        }
+
+        groupId = requestedGroupId.trim();
+      }
+
+      const now = Math.floor(Date.now() / 1000);
+      const expiresAt = now + VOICE_SESSION_TTL_SECONDS;
+
+      const claims = {
+        sub: req.user.uid,
+        aud: VOICE_SESSION_AUDIENCE,
+        area,
+        groupId,
+        iat: now,
+        exp: expiresAt,
+        jti: crypto.randomUUID()
+      };
+
+      const voiceSessionToken = signVoiceSession(
+        claims,
+        voiceSessionSecret
+      );
+
+      return res.status(200).json({
+        success: true,
+        voiceSessionToken,
+        expiresAt,
+        expiresIn: VOICE_SESSION_TTL_SECONDS
+      });
+    }
+  );
 
   router.post(
     '/transcribe',
@@ -107,7 +191,12 @@ function createVoiceRouter({
 
   /*
    * Puente OpenAI-compatible para ElevenLabs Custom LLM.
-   * La identidad se verifica con Firebase, no con system__user_id.
+   *
+   * ElevenLabs recibe el token temporal de voz, nunca el token
+   * principal de Firebase.
+   *
+   * La identidad, el área y el grupo salen exclusivamente
+   * de los claims firmados por el backend.
    */
   router.post(
     '/v1/chat/completions',
@@ -125,10 +214,12 @@ function createVoiceRouter({
           });
         }
 
-        if (!verifyApiToken(
-          req.headers.authorization,
-          customLlmApiToken
-        )) {
+        if (
+          !verifyApiToken(
+            req.headers.authorization,
+            customLlmApiToken
+          )
+        ) {
           return res.status(401).json({
             error: {
               message: 'Autenticación del servicio no válida.'
@@ -136,76 +227,56 @@ function createVoiceRouter({
           });
         }
 
+        if (!isValidSecret(voiceSessionSecret)) {
+          return res.status(503).json({
+            error: {
+              message: 'La sesión de voz no está configurada.'
+            }
+          });
+        }
+
         const body = req.body || {};
-        const extra = body.elevenlabs_extra_body || {};
 
-        const firebaseToken =
-          body.lira_firebase_token ||
-          extra.lira_firebase_token;
+        const extra =
+          body.elevenlabs_extra_body ||
+          body.extra_body ||
+          {};
+
+        const voiceSessionToken =
+          body.lira_voice_session_token ||
+          extra.lira_voice_session_token;
 
         if (
-          typeof firebaseToken !== 'string' ||
-          !firebaseToken.trim()
+          typeof voiceSessionToken !== 'string' ||
+          !voiceSessionToken.trim()
         ) {
           return res.status(401).json({
             error: {
-              message: 'La sesión de LIRA no está autenticada.'
+              message: 'La sesión de voz no está autenticada.'
             }
           });
         }
 
-        let decodedToken;
+        const claims = verifyVoiceSession(
+          voiceSessionToken,
+          voiceSessionSecret
+        );
 
-        try {
-          decodedToken = await getFirebaseAuth().verifyIdToken(
-            firebaseToken,
-            true
-          );
-        } catch {
+        if (!claims) {
           return res.status(401).json({
             error: {
-              message: 'La sesión de Firebase no es válida o expiró.'
-            }
-          });
-        }
-
-        if (!decodedToken.uid) {
-          return res.status(401).json({
-            error: {
-              message: 'No se pudo identificar al usuario.'
-            }
-          });
-        }
-
-        const area =
-          body.lira_area ||
-          extra.lira_area ||
-          'informatica';
-
-        const groupId =
-          body.lira_group_id ||
-          extra.lira_group_id ||
-          null;
-
-        if (!['informatica', 'groups'].includes(area)) {
-          return res.status(400).json({
-            error: {
-              message: 'El área solicitada no es válida.'
+              message: 'La sesión de voz no es válida o ha expirado.'
             }
           });
         }
 
         if (
-          area === 'groups' &&
-          (
-            typeof groupId !== 'string' ||
-            !groupId.trim() ||
-            groupId.length > 200
-          )
+          !Array.isArray(body.messages) ||
+          body.messages.length === 0
         ) {
           return res.status(400).json({
             error: {
-              message: 'El identificador del grupo no es válido.'
+              message: 'La conversación no contiene mensajes válidos.'
             }
           });
         }
@@ -213,12 +284,10 @@ function createVoiceRouter({
         const completion = await voiceService.completeCustomLlm({
           messages: body.messages,
           user: {
-            uid: decodedToken.uid,
-            email: decodedToken.email || null,
-            emailVerified: decodedToken.email_verified === true
+            uid: claims.sub
           },
-          area,
-          groupId
+          area: claims.area,
+          groupId: claims.groupId
         });
 
         const reply =
@@ -228,6 +297,7 @@ function createVoiceRouter({
           const error = new Error(
             'LIRA no generó una respuesta válida.'
           );
+
           error.statusCode = 502;
           throw error;
         }
@@ -326,6 +396,138 @@ function createVoiceRouter({
   });
 
   return router;
+}
+
+function isValidSecret(secret) {
+  return (
+    typeof secret === 'string' &&
+    Buffer.byteLength(secret, 'utf8') >= 32
+  );
+}
+
+function signVoiceSession(claims, secret) {
+  const header = {
+    alg: 'HS256',
+    typ: 'JWT'
+  };
+
+  const encodedHeader = Buffer
+    .from(JSON.stringify(header))
+    .toString('base64url');
+
+  const encodedPayload = Buffer
+    .from(JSON.stringify(claims))
+    .toString('base64url');
+
+  const unsignedToken =
+    `${encodedHeader}.${encodedPayload}`;
+
+  const signature = crypto
+    .createHmac('sha256', secret)
+    .update(unsignedToken)
+    .digest('base64url');
+
+  return `${unsignedToken}.${signature}`;
+}
+
+function verifyVoiceSession(token, secret) {
+  try {
+    if (
+      typeof token !== 'string' ||
+      token.length > 8192
+    ) {
+      return null;
+    }
+
+    const parts = token.split('.');
+
+    if (parts.length !== 3) {
+      return null;
+    }
+
+    const [encodedHeader, encodedPayload, receivedSignature] =
+      parts;
+
+    if (
+      !encodedHeader ||
+      !encodedPayload ||
+      !receivedSignature
+    ) {
+      return null;
+    }
+
+    const unsignedToken =
+      `${encodedHeader}.${encodedPayload}`;
+
+    const expectedSignature = crypto
+      .createHmac('sha256', secret)
+      .update(unsignedToken)
+      .digest();
+
+    const actualSignature = Buffer.from(
+      receivedSignature,
+      'base64url'
+    );
+
+    if (
+      actualSignature.length !== expectedSignature.length ||
+      !crypto.timingSafeEqual(
+        actualSignature,
+        expectedSignature
+      )
+    ) {
+      return null;
+    }
+
+    const header = JSON.parse(
+      Buffer.from(encodedHeader, 'base64url').toString('utf8')
+    );
+
+    const claims = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8')
+    );
+
+    if (
+      header.alg !== 'HS256' ||
+      header.typ !== 'JWT' ||
+      claims.aud !== VOICE_SESSION_AUDIENCE ||
+      typeof claims.sub !== 'string' ||
+      !claims.sub.trim() ||
+      !['informatica', 'groups'].includes(claims.area) ||
+      !Number.isInteger(claims.iat) ||
+      !Number.isInteger(claims.exp) ||
+      typeof claims.jti !== 'string'
+    ) {
+      return null;
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+
+    if (
+      claims.iat > now + 30 ||
+      claims.exp <= now ||
+      claims.exp <= claims.iat ||
+      claims.exp - claims.iat > MAX_VOICE_SESSION_TTL_SECONDS
+    ) {
+      return null;
+    }
+
+    if (claims.area === 'groups') {
+      if (
+        typeof claims.groupId !== 'string' ||
+        !claims.groupId.trim() ||
+        claims.groupId.length > 200
+      ) {
+        return null;
+      }
+    } else if (claims.groupId !== null) {
+      return null;
+    }
+
+    return claims;
+  } catch {
+    return null;
+  }
 }
 
 function verifyApiToken(authorization, expectedToken) {
