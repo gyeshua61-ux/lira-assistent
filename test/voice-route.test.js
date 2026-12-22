@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { once } = require('node:events');
-const path = require('node:path');
 
 /*
  * Autenticación simulada exclusivamente para estas pruebas.
@@ -46,6 +45,9 @@ const SESSION_SECRET =
 const API_TOKEN =
   'test-elevenlabs-custom-llm-token';
 
+const CONVERSATION_TOKEN =
+  'test-elevenlabs-conversation-token';
+
 function createVoiceService(overrides = {}) {
   return {
     transcribe: async () => ({
@@ -78,8 +80,14 @@ function createVoiceService(overrides = {}) {
 function createRouter(options = {}) {
   return createVoiceRouter({
     voiceService: createVoiceService(),
+
+    createConversationToken: async () => ({
+      token: CONVERSATION_TOKEN
+    }),
+
     customLlmApiToken: API_TOKEN,
     voiceSessionSecret: SESSION_SECRET,
+
     ...options
   });
 }
@@ -94,7 +102,8 @@ async function withServer(router, callback) {
   await once(server, 'listening');
 
   const address = server.address();
-  const baseUrl = `http://127.0.0.1:${address.port}/voice`;
+  const baseUrl =
+    `http://127.0.0.1:${address.port}/voice`;
 
   try {
     await callback(baseUrl);
@@ -112,7 +121,11 @@ async function withServer(router, callback) {
   }
 }
 
-async function createSession(baseUrl, body, uid = 'user-real-123') {
+async function createSession(
+  baseUrl,
+  body,
+  uid = 'user-real-123'
+) {
   return fetch(`${baseUrl}/session`, {
     method: 'POST',
     headers: {
@@ -149,31 +162,55 @@ test('session rechaza usuarios no autenticados', async () => {
   });
 });
 
-test('session emite un token temporal firmado para Informática', async () => {
-  await withServer(createRouter(), async baseUrl => {
-    const response = await createSession(baseUrl, {
-      area: 'informatica'
-    });
+test('session devuelve los dos tokens para Informática', async () => {
+  let providerCalls = 0;
 
-    assert.equal(response.status, 200);
+  await withServer(
+    createRouter({
+      createConversationToken: async () => {
+        providerCalls++;
 
-    const body = await response.json();
+        return {
+          token: CONVERSATION_TOKEN
+        };
+      }
+    }),
+    async baseUrl => {
+      const response = await createSession(baseUrl, {
+        area: 'informatica'
+      });
 
-    assert.equal(body.success, true);
-    assert.equal(typeof body.voiceSessionToken, 'string');
-    assert.equal(body.expiresIn, 300);
-    assert.equal(typeof body.expiresAt, 'number');
+      assert.equal(response.status, 200);
 
-    const claims = decodeTokenPayload(
-      body.voiceSessionToken
-    );
+      const body = await response.json();
 
-    assert.equal(claims.sub, 'user-real-123');
-    assert.equal(claims.aud, 'lira-elevenlabs-voice');
-    assert.equal(claims.area, 'informatica');
-    assert.equal(claims.groupId, null);
-    assert.equal(claims.exp - claims.iat, 300);
-  });
+      assert.equal(body.success, true);
+      assert.equal(
+        body.conversationToken,
+        CONVERSATION_TOKEN
+      );
+      assert.equal(
+        typeof body.voiceSessionToken,
+        'string'
+      );
+      assert.equal(body.expiresIn, 300);
+      assert.equal(typeof body.expiresAt, 'number');
+      assert.equal(providerCalls, 1);
+
+      const claims = decodeTokenPayload(
+        body.voiceSessionToken
+      );
+
+      assert.equal(claims.sub, 'user-real-123');
+      assert.equal(
+        claims.aud,
+        'lira-elevenlabs-voice'
+      );
+      assert.equal(claims.area, 'informatica');
+      assert.equal(claims.groupId, null);
+      assert.equal(claims.exp - claims.iat, 300);
+    }
+  );
 });
 
 test('session exige groupId cuando el área es Grupos', async () => {
@@ -208,7 +245,47 @@ test('session firma el identificador del grupo solicitado', async () => {
     assert.equal(claims.sub, 'user-real-123');
     assert.equal(claims.area, 'groups');
     assert.equal(claims.groupId, 'grupo-prueba-45');
+    assert.equal(
+      body.conversationToken,
+      CONVERSATION_TOKEN
+    );
   });
+});
+
+test('session rechaza la falta del proveedor de conversación', async () => {
+  await withServer(
+    createRouter({
+      createConversationToken: null
+    }),
+    async baseUrl => {
+      const response = await createSession(baseUrl, {
+        area: 'informatica'
+      });
+
+      assert.equal(response.status, 503);
+
+      const body = await response.json();
+
+      assert.equal(body.success, false);
+    }
+  );
+});
+
+test('session rechaza una respuesta vacía de ElevenLabs', async () => {
+  await withServer(
+    createRouter({
+      createConversationToken: async () => ({
+        token: ''
+      })
+    }),
+    async baseUrl => {
+      const response = await createSession(baseUrl, {
+        area: 'informatica'
+      });
+
+      assert.equal(response.status, 502);
+    }
+  );
 });
 
 test('Custom LLM utiliza identidad, área y grupo del token firmado', async () => {
@@ -254,17 +331,14 @@ test('Custom LLM utiliza identidad, área y grupo del token firmado', async () =
             Authorization: `Bearer ${API_TOKEN}`
           },
           body: JSON.stringify({
-            messages: [
-              {
-                role: 'user',
-                content: 'Hola LIRA'
-              }
-            ],
+            messages: [{
+              role: 'user',
+              content: 'Hola LIRA'
+            }],
 
             lira_voice_session_token:
               sessionBody.voiceSessionToken,
 
-            // Estos valores falsos deben ignorarse.
             uid: 'usuario-falso',
             area: 'informatica',
             groupId: 'grupo-falso'
@@ -276,11 +350,7 @@ test('Custom LLM utiliza identidad, área y grupo del token firmado', async () =
 
       const result = await response.text();
 
-      assert.match(
-        result,
-        /data: \[DONE\]/
-      );
-
+      assert.match(result, /data: \[DONE\]/);
       assert.match(
         result,
         /Respuesta de LIRA Grupos/
@@ -319,7 +389,6 @@ test('Custom LLM rechaza un token temporal manipulado', async () => {
     );
 
     const sessionBody = await sessionResponse.json();
-
     const originalToken = sessionBody.voiceSessionToken;
 
     const manipulatedToken =
@@ -334,12 +403,10 @@ test('Custom LLM rechaza un token temporal manipulado', async () => {
           Authorization: `Bearer ${API_TOKEN}`
         },
         body: JSON.stringify({
-          messages: [
-            {
-              role: 'user',
-              content: 'Hola'
-            }
-          ],
+          messages: [{
+            role: 'user',
+            content: 'Hola'
+          }],
           lira_voice_session_token: manipulatedToken
         })
       }
@@ -360,12 +427,10 @@ test('Custom LLM rechaza un token de servicio incorrecto', async () => {
           Authorization: 'Bearer token-incorrecto'
         },
         body: JSON.stringify({
-          messages: [
-            {
-              role: 'user',
-              content: 'Hola'
-            }
-          ]
+          messages: [{
+            role: 'user',
+            content: 'Hola'
+          }]
         })
       }
     );
@@ -385,12 +450,10 @@ test('Custom LLM rechaza una petición sin sesión temporal', async () => {
           Authorization: `Bearer ${API_TOKEN}`
         },
         body: JSON.stringify({
-          messages: [
-            {
-              role: 'user',
-              content: 'Hola'
-            }
-          ]
+          messages: [{
+            role: 'user',
+            content: 'Hola'
+          }]
         })
       }
     );
