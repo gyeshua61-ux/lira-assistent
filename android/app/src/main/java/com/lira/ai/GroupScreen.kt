@@ -2696,11 +2696,7 @@ private fun VoiceChannelsSection(
 }
 
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(17.dp)
-    ) {
+    
         Text(
             "SALAS DE VOZ",
             color = GroupWhite,
