@@ -2696,7 +2696,8 @@ private fun VoiceChannelsSection(
 }
 
 
-    
+    @Composable
+private fun ProjectsCommunityCard(
     groupName: String,
     projects: List<LiraRemoteCommunityProject>,
     isLoading: Boolean,
