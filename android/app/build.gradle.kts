@@ -51,11 +51,12 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
+    // ElevenLabs: conversación de voz en tiempo real.
+    implementation("io.elevenlabs:elevenlabs-android:0.15.0")
+
     // Media3: reproducción de vídeo y audio.
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
-
-    // Media3: edición, recorte y exportación del sticker.
     implementation("androidx.media3:media3-transformer:$media3Version")
 
     // LiveKit: llamadas de voz y vídeo.
