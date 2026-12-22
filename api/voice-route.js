@@ -10,6 +10,7 @@ const MAX_VOICE_SESSION_TTL_SECONDS = 600;
 
 function createVoiceRouter({
   voiceService,
+  createConversationToken = null,
   maxAudioBytes = 20 * 1024 * 1024,
   customLlmApiToken = null,
   voiceSessionSecret = null
@@ -36,80 +37,109 @@ function createVoiceRouter({
   });
 
   /*
-   * Emite un token temporal de voz.
-   * Firebase autentica al usuario únicamente en esta ruta.
+   * Crea una sesión real de ElevenLabs Conversational AI.
+   * Firebase autentica al usuario.
+   * El backend conserva además un token interno firmado
+   * para identificar el área y el grupo durante la conversación.
    */
   router.post(
     '/session',
     requireAuth,
     express.json({ limit: '32kb' }),
-    (req, res) => {
-      if (!isValidSecret(voiceSessionSecret)) {
-        return res.status(503).json({
-          success: false,
-          error: 'La sesión de voz todavía no está configurada.'
-        });
-      }
-
-      if (!req.user || typeof req.user.uid !== 'string') {
-        return res.status(401).json({
-          success: false,
-          error: 'No se pudo identificar al usuario.'
-        });
-      }
-
-      const body = req.body || {};
-      const area = body.area || 'informatica';
-      const requestedGroupId = body.groupId;
-
-      if (!['informatica', 'groups'].includes(area)) {
-        return res.status(400).json({
-          success: false,
-          error: 'El área solicitada no es válida.'
-        });
-      }
-
-      let groupId = null;
-
-      if (area === 'groups') {
-        if (
-          typeof requestedGroupId !== 'string' ||
-          !requestedGroupId.trim() ||
-          requestedGroupId.length > 200
-        ) {
-          return res.status(400).json({
+    async (req, res, next) => {
+      try {
+        if (!isValidSecret(voiceSessionSecret)) {
+          return res.status(503).json({
             success: false,
-            error: 'El identificador del grupo no es válido.'
+            error: 'La sesión de voz todavía no está configurada.'
           });
         }
 
-        groupId = requestedGroupId.trim();
+        if (typeof createConversationToken !== 'function') {
+          return res.status(503).json({
+            success: false,
+            error: 'El proveedor de conversación de ElevenLabs no está configurado.'
+          });
+        }
+
+        if (!req.user || typeof req.user.uid !== 'string') {
+          return res.status(401).json({
+            success: false,
+            error: 'No se pudo identificar al usuario.'
+          });
+        }
+
+        const body = req.body || {};
+        const area = body.area || 'informatica';
+        const requestedGroupId = body.groupId;
+
+        if (!['informatica', 'groups'].includes(area)) {
+          return res.status(400).json({
+            success: false,
+            error: 'El área solicitada no es válida.'
+          });
+        }
+
+        let groupId = null;
+
+        if (area === 'groups') {
+          if (
+            typeof requestedGroupId !== 'string' ||
+            !requestedGroupId.trim() ||
+            requestedGroupId.length > 200
+          ) {
+            return res.status(400).json({
+              success: false,
+              error: 'El identificador del grupo no es válido.'
+            });
+          }
+
+          groupId = requestedGroupId.trim();
+        }
+
+        const now = Math.floor(Date.now() / 1000);
+        const expiresAt = now + VOICE_SESSION_TTL_SECONDS;
+
+        const claims = {
+          sub: req.user.uid,
+          aud: VOICE_SESSION_AUDIENCE,
+          area,
+          groupId,
+          iat: now,
+          exp: expiresAt,
+          jti: crypto.randomUUID()
+        };
+
+        const voiceSessionToken = signVoiceSession(
+          claims,
+          voiceSessionSecret
+        );
+
+        const conversation = await createConversationToken();
+
+        if (
+          !conversation ||
+          typeof conversation.token !== 'string' ||
+          !conversation.token.trim()
+        ) {
+          const error = new Error(
+            'ElevenLabs no devolvió un token de conversación válido.'
+          );
+
+          error.statusCode = 502;
+          throw error;
+        }
+
+        return res.status(200).json({
+          success: true,
+          conversationToken: conversation.token.trim(),
+          voiceSessionToken,
+          expiresAt,
+          expiresIn: VOICE_SESSION_TTL_SECONDS
+        });
+      } catch (error) {
+        return next(error);
       }
-
-      const now = Math.floor(Date.now() / 1000);
-      const expiresAt = now + VOICE_SESSION_TTL_SECONDS;
-
-      const claims = {
-        sub: req.user.uid,
-        aud: VOICE_SESSION_AUDIENCE,
-        area,
-        groupId,
-        iat: now,
-        exp: expiresAt,
-        jti: crypto.randomUUID()
-      };
-
-      const voiceSessionToken = signVoiceSession(
-        claims,
-        voiceSessionSecret
-      );
-
-      return res.status(200).json({
-        success: true,
-        voiceSessionToken,
-        expiresAt,
-        expiresIn: VOICE_SESSION_TTL_SECONDS
-      });
     }
   );
 
@@ -386,7 +416,7 @@ function createVoiceRouter({
       statusCode === 413
         ? 'El archivo enviado supera el tamaño permitido.'
         : statusCode >= 500
-          ? 'No se pudo completar la solicitud de voz de LIRA.'
+          ? error.message || 'No se pudo completar la solicitud de voz de LIRA.'
           : error.message || 'La solicitud no es válida.';
 
     return res.status(statusCode).json({
