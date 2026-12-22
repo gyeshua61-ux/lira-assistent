@@ -5,6 +5,7 @@ import io.elevenlabs.ConversationClient
 import io.elevenlabs.ConversationConfig
 import io.elevenlabs.ConversationSession
 import io.elevenlabs.models.ConversationStatus
+import io.elevenlabs.models.DisconnectionDetails
 
 /**
  * Administra la conversación de voz en tiempo real de LIRA.
@@ -64,6 +65,24 @@ class LiraElevenLabsConversation(context: Context) {
                     connected = false
                 }
                 onStatusChange?.invoke(status)
+            },
+            onDisconnect = { details ->
+                connected = false
+                when (details) {
+                    is DisconnectionDetails.Error -> {
+                        val exception = details.exception
+                        val reason = exception.localizedMessage
+                            ?.takeIf { it.isNotBlank() }
+                            ?: exception.javaClass.simpleName
+                        onError?.invoke(-1, "Fallo de conexión WebRTC/LiveKit: $reason")
+                    }
+                    DisconnectionDetails.Agent -> {
+                        onError?.invoke(-1, "ElevenLabs o el agente cerró la sesión.")
+                    }
+                    DisconnectionDetails.User -> {
+                        // Desconexión iniciada por la aplicación o por el usuario.
+                    }
+                }
             },
             onUserTranscriptEvent = { text, _ ->
                 onUserTranscript?.invoke(text)
