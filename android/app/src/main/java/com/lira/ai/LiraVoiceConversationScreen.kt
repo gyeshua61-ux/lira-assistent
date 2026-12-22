@@ -36,7 +36,10 @@ private data class VoiceLine(
 
 @Composable
 fun LiraVoiceConversationScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    area: String = "informatica",
+    groupId: String? = null,
+    groupName: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -78,7 +81,8 @@ fun LiraVoiceConversationScreen(
         statusText = "Conectando con LIRA..."
 
         LiraVoiceApi.createSession(
-            area = "informatica"
+            area = area,
+            groupId = if (area == "groups") groupId else null
         ) { result ->
             result.fold(
                 onSuccess = { voiceSession ->
@@ -182,7 +186,8 @@ fun LiraVoiceConversationScreen(
             }
         }
     }
-        Surface(
+
+    Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
     ) {
@@ -216,7 +221,11 @@ fun LiraVoiceConversationScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "Conversación en tiempo real",
+                        if (area == "groups") {
+                            "Voz de la comunidad · ${groupName ?: "Grupo"}"
+                        } else {
+                            "Conversación en tiempo real"
+                        },
                         color = VoiceMuted,
                         fontSize = 11.sp
                     )
@@ -316,8 +325,7 @@ fun LiraVoiceConversationScreen(
                 }
 
                 Spacer(Modifier.height(20.dp))
-
-                if (conversation.isEmpty()) {
+                                if (conversation.isEmpty()) {
                     Text(
                         "Puedes hablar conmigo o escribirme.",
                         color = VoiceMuted,
