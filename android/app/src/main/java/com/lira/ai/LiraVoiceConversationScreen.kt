@@ -1,55 +1,35 @@
 package com.lira.ai
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-private val VoiceScreenBlack = Color(0xFF090A0D)
-private val VoiceScreenGraphite = Color(0xFF17191D)
-private val VoiceScreenCharcoal = Color(0xFF292C32)
-private val VoiceScreenWhite = Color(0xFFF0F1F3)
-private val VoiceScreenSilver = Color(0xFFAEB3BC)
-private val VoiceScreenMuted = Color(0xFF777D87)
-private val VoiceScreenError = Color(0xFFE4777D)
+private val VoiceBlack = Color(0xFF090A0D)
+private val VoiceGraphite = Color(0xFF17191D)
+private val VoiceCharcoal = Color(0xFF292C32)
+private val VoiceWhite = Color(0xFFF0F1F3)
+private val VoiceSilver = Color(0xFFAEB3BC)
+private val VoiceMuted = Color(0xFF777D87)
+private val VoiceError = Color(0xFFE4777D)
 
-private data class LiraVoiceConversationLine(
+private data class VoiceLine(
     val role: String,
     val content: String
 )
@@ -59,190 +39,152 @@ fun LiraVoiceConversationScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val voiceManager = remember {
+        LiraElevenLabsConversation(context)
+    }
 
     val conversation = remember {
-        mutableStateListOf<LiraVoiceConversationLine>()
-    }
-
-    val history = remember {
-        mutableStateListOf<LiraChatMessage>()
-    }
-
-    var messageText by remember {
-        mutableStateOf("")
+        mutableStateListOf<VoiceLine>()
     }
 
     var statusText by remember {
         mutableStateOf("Estoy aquí")
     }
-
     var errorMessage by remember {
         mutableStateOf("")
     }
-
-    var isProcessing by remember {
+    var messageText by remember {
+        mutableStateOf("")
+    }
+    var isConnecting by remember {
         mutableStateOf(false)
     }
-
+    var isConnected by remember {
+        mutableStateOf(false)
+    }
+    var isMuted by remember {
+        mutableStateOf(false)
+    }
     var isSpeaking by remember {
         mutableStateOf(false)
     }
 
-    var listeningEnabled by remember {
-        mutableStateOf(false)
-    }
+    fun startConversation() {
+        if (isConnecting || isConnected) return
 
-    var speakingEnabled by remember {
-        mutableStateOf(false)
-    }
+        errorMessage = ""
+        isConnecting = true
+        statusText = "Conectando con LIRA..."
 
-    var voiceStatusLoaded by remember {
-        mutableStateOf(false)
-    }
-
-    LaunchedEffect(Unit) {
-        LiraVoiceApi.getStatus { result ->
+        LiraVoiceApi.createSession(
+            area = "informatica"
+        ) { result ->
             result.fold(
-                onSuccess = { status ->
-                    listeningEnabled = status.listeningEnabled
-                    speakingEnabled = status.speakingEnabled
-                    voiceStatusLoaded = true
+                onSuccess = { voiceSession ->
+                    scope.launch {
+                        try {
+                            voiceManager.start(
+                                voiceSession = voiceSession,
+                                onStatusChange = { status ->
+                                    scope.launch(Dispatchers.Main) {
+                                        statusText = status.toString()
+                                    }
+                                },
+                                onUserTranscript = { transcript ->
+                                    scope.launch(Dispatchers.Main) {
+                                        val clean = transcript.trim()
+                                        if (clean.isNotEmpty()) {
+                                            conversation.add(
+                                                VoiceLine("user", clean)
+                                            )
+                                        }
+                                    }
+                                },
+                                onAgentResponse = { response ->
+                                    scope.launch(Dispatchers.Main) {
+                                        val clean = response.trim()
+                                        if (clean.isNotEmpty()) {
+                                            conversation.add(
+                                                VoiceLine("assistant", clean)
+                                            )
+                                            statusText = "Estoy aquí"
+                                            isSpeaking = true
+                                        }
+                                    }
+                                },
+                                onError = { _, message ->
+                                    scope.launch(Dispatchers.Main) {
+                                        errorMessage = message
+                                            ?: "Se produjo un error en la conversación."
+                                        isConnecting = false
+                                        isConnected = false
+                                        statusText = "Estoy aquí"
+                                    }
+                                }
+                            )
 
-                    statusText = when {
-                        status.listeningEnabled &&
-                            status.speakingEnabled -> "Estoy aquí"
-
-                        status.listeningEnabled ->
-                            "Puedo escucharte; falta configurar mi voz."
-
-                        status.speakingEnabled ->
-                            "Puedo hablar; falta configurar la escucha."
-
-                        else -> "La voz todavía no está configurada."
+                            isConnecting = false
+                            isConnected = true
+                            statusText = "Te estoy escuchando"
+                        } catch (error: Exception) {
+                            isConnecting = false
+                            isConnected = false
+                            statusText = "No pude iniciar la conversación"
+                            errorMessage = error.localizedMessage
+                                ?: "Error al iniciar la sesión de voz."
+                        }
                     }
                 },
                 onFailure = { error ->
-                    voiceStatusLoaded = true
-                    statusText = "No pude conectar con el servicio vocal."
+                    isConnecting = false
+                    statusText = "Estoy aquí"
                     errorMessage = error.localizedMessage
-                        ?: "No se pudo consultar el estado de voz."
+                        ?: "No se pudo crear la sesión de voz."
                 }
             )
         }
+    }
+
+    fun stopConversation() {
+        scope.launch {
+            runCatching {
+                voiceManager.endSession()
+            }
+            isConnected = false
+            isConnecting = false
+            isMuted = false
+            isSpeaking = false
+            statusText = "Conversación finalizada"
+        }
+    }
+
+    val microphonePermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startConversation()
+        } else {
+            errorMessage = "Debes permitir el acceso al micrófono."
+        }
+    }
+
+    fun requestMicrophoneAndStart() {
+        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            LiraVoicePlayback.stop()
-        }
-    }
-
-    fun sendToLira(rawMessage: String) {
-        val cleanMessage = rawMessage.trim()
-
-        if (cleanMessage.isBlank() || isProcessing) return
-
-        errorMessage = ""
-        messageText = ""
-        isProcessing = true
-        isSpeaking = false
-        statusText = "Estoy pensando..."
-
-        LiraVoicePlayback.stop()
-
-        conversation.add(
-            LiraVoiceConversationLine(
-                role = "user",
-                content = cleanMessage
-            )
-        )
-
-        val previousHistory = history.toList()
-
-        LiraApiClient.sendMessage(
-            message = cleanMessage,
-            history = previousHistory
-        ) { result ->
-            result.fold(
-                onSuccess = { reply ->
-                    conversation.add(
-                        LiraVoiceConversationLine(
-                            role = "assistant",
-                            content = reply
-                        )
-                    )
-
-                    history.add(
-                        LiraChatMessage(
-                            role = "user",
-                            content = cleanMessage
-                        )
-                    )
-
-                    history.add(
-                        LiraChatMessage(
-                            role = "assistant",
-                            content = reply
-                        )
-                    )
-
-                    if (history.size > 30) {
-                        history.removeAt(0)
-                    }
-
-                    if (speakingEnabled) {
-                        statusText = "Estoy preparando mi voz..."
-
-                        LiraVoiceApi.speak(reply) { speechResult ->
-                            speechResult.fold(
-                                onSuccess = { speech ->
-                                    LiraVoicePlayback.play(
-                                        context = context,
-                                        speech = speech,
-                                        onStarted = {
-                                            isSpeaking = true
-                                            isProcessing = false
-                                            statusText = "Estoy hablando..."
-                                        },
-                                        onCompleted = {
-                                            isSpeaking = false
-                                            statusText = "Estoy aquí"
-                                        },
-                                        onError = { message ->
-                                            isSpeaking = false
-                                            isProcessing = false
-                                            statusText = "Estoy aquí"
-                                            errorMessage = message
-                                        }
-                                    )
-                                },
-                                onFailure = { error ->
-                                    isProcessing = false
-                                    isSpeaking = false
-                                    statusText = "Estoy aquí"
-                                    errorMessage = error.localizedMessage
-                                        ?: "No pude generar mi voz."
-                                }
-                            )
-                        }
-                    } else {
-                        isProcessing = false
-                        statusText = "Estoy aquí"
-                    }
-                },
-                onFailure = { error ->
-                    isProcessing = false
-                    statusText = "Estoy aquí"
-                    errorMessage = error.localizedMessage
-                        ?: "No pude responder en este momento."
+            scope.launch {
+                runCatching {
+                    voiceManager.endSession()
                 }
-            )
+            }
         }
     }
-
-    Surface(
+        Surface(
         modifier = Modifier.fillMaxSize(),
-        color = VoiceScreenBlack
+        color = VoiceBlack
     ) {
         Column(
             modifier = Modifier
@@ -253,13 +195,13 @@ fun LiraVoiceConversationScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 12.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onBack) {
                     Text(
                         "‹",
-                        color = VoiceScreenWhite,
+                        color = VoiceWhite,
                         fontSize = 32.sp
                     )
                 }
@@ -269,14 +211,13 @@ fun LiraVoiceConversationScreen(
                 Column {
                     Text(
                         "LIRA",
-                        color = VoiceScreenWhite,
+                        color = VoiceWhite,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
-
                     Text(
-                        "Conversación por voz",
-                        color = VoiceScreenMuted,
+                        "Conversación en tiempo real",
+                        color = VoiceMuted,
                         fontSize = 11.sp
                     )
                 }
@@ -289,13 +230,13 @@ fun LiraVoiceConversationScreen(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(25.dp))
 
                 Box(
                     modifier = Modifier
                         .size(116.dp)
                         .background(
-                            VoiceScreenGraphite,
+                            VoiceGraphite,
                             CircleShape
                         ),
                     contentAlignment = Alignment.Center
@@ -304,14 +245,14 @@ fun LiraVoiceConversationScreen(
                         modifier = Modifier
                             .size(88.dp)
                             .background(
-                                VoiceScreenCharcoal,
+                                VoiceCharcoal,
                                 CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             "L",
-                            color = VoiceScreenWhite,
+                            color = VoiceWhite,
                             fontSize = 48.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -322,20 +263,20 @@ fun LiraVoiceConversationScreen(
 
                 Text(
                     "LIRA",
-                    color = VoiceScreenWhite,
+                    color = VoiceWhite,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold
                 )
 
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(6.dp))
 
                 Text(
                     statusText,
-                    color = VoiceScreenSilver,
+                    color = VoiceSilver,
                     fontSize = 13.sp
                 )
 
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(24.dp))
 
                 Row(
                     modifier = Modifier
@@ -350,23 +291,23 @@ fun LiraVoiceConversationScreen(
                         18, 29, 13
                     )
 
-                    bars.forEachIndexed { index, barHeight ->
+                    bars.forEachIndexed { index, height ->
                         Box(
                             modifier = Modifier
                                 .padding(horizontal = 3.dp)
                                 .width(4.dp)
                                 .height(
                                     if (isSpeaking) {
-                                        (barHeight + (index % 3) * 5).dp
+                                        (height + (index % 3) * 5).dp
                                     } else {
-                                        (barHeight / 2).dp
+                                        (height / 2).dp
                                     }
                                 )
                                 .background(
                                     if (isSpeaking) {
-                                        VoiceScreenWhite
+                                        VoiceWhite
                                     } else {
-                                        VoiceScreenMuted
+                                        VoiceMuted
                                     },
                                     RoundedCornerShape(5.dp)
                                 )
@@ -374,20 +315,18 @@ fun LiraVoiceConversationScreen(
                     }
                 }
 
-                Spacer(Modifier.height(15.dp))
+                Spacer(Modifier.height(20.dp))
 
                 if (conversation.isEmpty()) {
                     Text(
                         "Puedes hablar conmigo o escribirme.",
-                        color = VoiceScreenMuted,
+                        color = VoiceMuted,
                         fontSize = 12.sp
                     )
-
-                    Spacer(Modifier.height(8.dp))
-
+                    Spacer(Modifier.height(7.dp))
                     Text(
-                        "Te escucharé y responderé con mi propia voz.",
-                        color = VoiceScreenMuted,
+                        "Te escucharé y responderé en tiempo real.",
+                        color = VoiceMuted,
                         fontSize = 11.sp
                     )
                 }
@@ -397,7 +336,9 @@ fun LiraVoiceConversationScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 5.dp),
-                        horizontalArrangement = if (line.role == "user") {
+                        horizontalArrangement = if (
+                            line.role == "user"
+                        ) {
                             Arrangement.End
                         } else {
                             Arrangement.Start
@@ -408,9 +349,9 @@ fun LiraVoiceConversationScreen(
                                 .fillMaxWidth(0.88f)
                                 .background(
                                     if (line.role == "user") {
-                                        VoiceScreenCharcoal
+                                        VoiceCharcoal
                                     } else {
-                                        VoiceScreenGraphite
+                                        VoiceGraphite
                                     },
                                     RoundedCornerShape(17.dp)
                                 )
@@ -418,7 +359,7 @@ fun LiraVoiceConversationScreen(
                         ) {
                             Text(
                                 if (line.role == "user") "Tú" else "LIRA",
-                                color = VoiceScreenSilver,
+                                color = VoiceSilver,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -427,7 +368,7 @@ fun LiraVoiceConversationScreen(
 
                             Text(
                                 line.content,
-                                color = VoiceScreenWhite,
+                                color = VoiceWhite,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp
                             )
@@ -435,65 +376,90 @@ fun LiraVoiceConversationScreen(
                     }
                 }
 
-                if (isProcessing) {
+                if (isConnecting) {
                     Spacer(Modifier.height(12.dp))
-
                     CircularProgressIndicator(
-                        modifier = Modifier.size(23.dp),
-                        color = VoiceScreenSilver,
+                        modifier = Modifier.size(24.dp),
+                        color = VoiceSilver,
                         strokeWidth = 2.dp
                     )
                 }
 
                 if (errorMessage.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
-
                     Text(
                         errorMessage,
-                        color = VoiceScreenError,
+                        color = VoiceError,
                         fontSize = 12.sp
                     )
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(20.dp))
             }
 
-            if (!voiceStatusLoaded) {
-                Text(
-                    "Conectando con los servicios de voz...",
-                    color = VoiceScreenMuted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
-
-            if (listeningEnabled) {
-                LiraVoiceCapture(
-                    modifier = Modifier.fillMaxWidth(),
-                    onTranscription = { transcription ->
-                        sendToLira(transcription)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        if (isConnected) {
+                            stopConversation()
+                        } else {
+                            requestMicrophoneAndStart()
+                        }
                     },
-                    onError = { message ->
-                        errorMessage = message
-                        statusText = "Estoy aquí"
-                    }
-                )
-            } else {
-                Text(
-                    "La escucha por micrófono estará disponible cuando se configure Groq Whisper.",
-                    color = VoiceScreenMuted,
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            VoiceScreenGraphite,
-                            RoundedCornerShape(18.dp)
-                        )
-                        .padding(15.dp)
-                )
-            }
+                    modifier = Modifier.weight(1f),
+                    enabled = !isConnecting,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isConnected) {
+                            Color(0xFF71383D)
+                        } else {
+                            VoiceCharcoal
+                        },
+                        contentColor = VoiceWhite
+                    ),
+                    shape = RoundedCornerShape(15.dp)
+                ) {
+                    Text(
+                        if (isConnected) "Finalizar" else "Hablar con LIRA",
+                        fontSize = 12.sp
+                    )
+                }
 
-            Spacer(Modifier.height(10.dp))
+                if (isConnected) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val nextMuted = !isMuted
+                                val changed =
+                                    voiceManager.setMicrophoneMuted(nextMuted)
+
+                                if (changed) {
+                                    isMuted = nextMuted
+                                    statusText = if (nextMuted) {
+                                        "Micrófono silenciado"
+                                    } else {
+                                        "Te estoy escuchando"
+                                    }
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VoiceGraphite,
+                            contentColor = VoiceWhite
+                        ),
+                        shape = RoundedCornerShape(15.dp)
+                    ) {
+                        Text(
+                            if (isMuted) "Activar" else "Silenciar",
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier
@@ -510,17 +476,18 @@ fun LiraVoiceConversationScreen(
                     placeholder = {
                         Text(
                             "Escribe a LIRA...",
-                            color = VoiceScreenMuted
+                            color = VoiceMuted
                         )
                     },
+                    enabled = isConnected,
                     maxLines = 3,
                     shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = VoiceScreenWhite,
-                        unfocusedTextColor = VoiceScreenWhite,
-                        focusedBorderColor = VoiceScreenSilver,
-                        unfocusedBorderColor = VoiceScreenCharcoal,
-                        cursorColor = VoiceScreenWhite
+                        focusedTextColor = VoiceWhite,
+                        unfocusedTextColor = VoiceWhite,
+                        focusedBorderColor = VoiceSilver,
+                        unfocusedBorderColor = VoiceCharcoal,
+                        cursorColor = VoiceWhite
                     )
                 )
 
@@ -528,12 +495,19 @@ fun LiraVoiceConversationScreen(
 
                 Button(
                     onClick = {
-                        sendToLira(messageText)
+                        val clean = messageText.trim()
+
+                        if (
+                            clean.isNotEmpty() &&
+                            voiceManager.sendUserMessage(clean)
+                        ) {
+                            messageText = ""
+                        }
                     },
-                    enabled = messageText.isNotBlank() && !isProcessing,
+                    enabled = isConnected && messageText.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = VoiceScreenCharcoal,
-                        contentColor = VoiceScreenWhite
+                        containerColor = VoiceCharcoal,
+                        contentColor = VoiceWhite
                     ),
                     shape = RoundedCornerShape(15.dp)
                 ) {
