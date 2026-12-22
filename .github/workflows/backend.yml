@@ -55,10 +55,14 @@ jobs:
           node --check api/group-github-route.js
           node --check api/groups-route.js
           node --check brain/ai-client.js
+          node --check brain/chat.js
           node --check integrations/github-connections.js
           node --check integrations/group-github.js
           node --check lira-group-assistant.js
           node --check memory/groups.js
+
+      - name: Ejecutar pruebas de chat de LIRA
+        run: node --test test/chat.test.js
 
       - name: Ejecutar pruebas de integración de LIRA Grupos
         run: npm run test:groups
