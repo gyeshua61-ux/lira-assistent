@@ -36,12 +36,6 @@ function createVoiceRouter({
     });
   });
 
-  /*
-   * Crea una sesión real de ElevenLabs Conversational AI.
-   * Firebase autentica al usuario.
-   * El backend conserva además un token interno firmado
-   * para identificar el área y el grupo durante la conversación.
-   */
   router.post(
     '/session',
     requireAuth,
@@ -219,15 +213,6 @@ function createVoiceRouter({
     }
   );
 
-  /*
-   * Puente OpenAI-compatible para ElevenLabs Custom LLM.
-   *
-   * ElevenLabs recibe el token temporal de voz, nunca el token
-   * principal de Firebase.
-   *
-   * La identidad, el área y el grupo salen exclusivamente
-   * de los claims firmados por el backend.
-   */
   router.post(
     '/v1/chat/completions',
     express.json({ limit: '1mb' }),
@@ -560,21 +545,29 @@ function verifyVoiceSession(token, secret) {
   }
 }
 
+/*
+ * Acepta los dos formatos:
+ * Authorization: Bearer TOKEN
+ * Authorization: TOKEN
+ */
 function verifyApiToken(authorization, expectedToken) {
-  if (typeof authorization !== 'string') {
+  if (
+    typeof authorization !== 'string' ||
+    typeof expectedToken !== 'string'
+  ) {
     return false;
   }
 
   const match = authorization.match(/^Bearer\s+(.+)$/i);
+  const receivedToken = match ? match[1] : authorization;
 
-  if (!match) {
-    return false;
-  }
+  const received = Buffer.from(receivedToken.trim(), 'utf8');
+  const expected = Buffer.from(expectedToken.trim(), 'utf8');
 
-  const received = Buffer.from(match[1], 'utf8');
-  const expected = Buffer.from(expectedToken, 'utf8');
-
-  if (received.length !== expected.length) {
+  if (
+    received.length === 0 ||
+    received.length !== expected.length
+  ) {
     return false;
   }
 
