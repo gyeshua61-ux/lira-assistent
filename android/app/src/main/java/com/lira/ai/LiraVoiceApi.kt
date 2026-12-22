@@ -24,6 +24,13 @@ data class LiraGeneratedSpeech(
     val contentType: String
 )
 
+data class LiraVoiceSession(
+    val conversationToken: String,
+    val voiceSessionToken: String,
+    val expiresAt: Long,
+    val expiresIn: Int
+)
+
 private data class VoiceHttpResponse(
     val json: JSONObject? = null,
     val audio: ByteArray? = null,
@@ -71,6 +78,101 @@ object LiraVoiceApi {
                                         listening?.optBoolean("enabled") == true,
                                     speakingEnabled =
                                         speaking?.optBoolean("enabled") == true
+                                )
+                            )
+                        )
+                    } catch (error: Exception) {
+                        callback(Result.failure(error))
+                    }
+                },
+                onFailure = {
+                    callback(Result.failure(it))
+                }
+            )
+        }
+    }
+
+    fun createSession(
+        area: String = "informatica",
+        groupId: String? = null,
+        callback: (Result<LiraVoiceSession>) -> Unit
+    ) {
+        if (area !in listOf("informatica", "groups")) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El área de LIRA no es válida."
+                    )
+                )
+            )
+            return
+        }
+
+        if (
+            area == "groups" &&
+            (groupId.isNullOrBlank() || groupId.length > 200)
+        ) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "Debes indicar un grupo válido para iniciar esta sesión."
+                    )
+                )
+            )
+            return
+        }
+
+        val body = JSONObject().apply {
+            put("area", area)
+
+            if (area == "groups") {
+                put("groupId", groupId!!.trim())
+            }
+        }
+
+        request(
+            method = "POST",
+            path = "/api/voice/session",
+            jsonBody = body
+        ) { result ->
+            result.fold(
+                onSuccess = { response ->
+                    try {
+                        val json = response.json
+                            ?: throw Exception(
+                                "El servidor no devolvió los datos de la sesión."
+                            )
+
+                        val conversationToken =
+                            json.optString("conversationToken").trim()
+
+                        val voiceSessionToken =
+                            json.optString("voiceSessionToken").trim()
+
+                        val expiresAt =
+                            json.optLong("expiresAt", 0L)
+
+                        val expiresIn =
+                            json.optInt("expiresIn", 0)
+
+                        if (
+                            conversationToken.isBlank() ||
+                            voiceSessionToken.isBlank() ||
+                            expiresAt <= 0L ||
+                            expiresIn <= 0
+                        ) {
+                            throw Exception(
+                                "El servidor devolvió una sesión incompleta."
+                            )
+                        }
+
+                        callback(
+                            Result.success(
+                                LiraVoiceSession(
+                                    conversationToken = conversationToken,
+                                    voiceSessionToken = voiceSessionToken,
+                                    expiresAt = expiresAt,
+                                    expiresIn = expiresIn
                                 )
                             )
                         )
@@ -134,7 +236,10 @@ object LiraVoiceApi {
                             Result.success(
                                 LiraTranscription(
                                     text = text,
-                                    provider = json?.optString("provider", "groq") ?: "groq"
+                                    provider = json?.optString(
+                                        "provider",
+                                        "groq"
+                                    ) ?: "groq"
                                 )
                             )
                         )
@@ -171,7 +276,8 @@ object LiraVoiceApi {
         request(
             method = "POST",
             path = "/api/voice/speak",
-            jsonBody = body
+            jsonBody = body,
+            expectAudioResponse = true
         ) { result ->
             result.fold(
                 onSuccess = { response ->
@@ -207,6 +313,7 @@ object LiraVoiceApi {
         audioBytes: ByteArray? = null,
         durationMs: Long? = null,
         jsonBody: JSONObject? = null,
+        expectAudioResponse: Boolean = false,
         callback: (Result<VoiceHttpResponse>) -> Unit
     ) {
         FirebaseTokenProvider.getToken { tokenResult ->
@@ -232,14 +339,17 @@ object LiraVoiceApi {
 
                         if (audioBytes != null) {
                             connection.doOutput = true
+
                             connection.setRequestProperty(
                                 "Accept",
                                 "application/json"
                             )
+
                             connection.setRequestProperty(
                                 "Content-Type",
                                 "audio/mp4"
                             )
+
                             connection.setRequestProperty(
                                 "X-Audio-Filename",
                                 "lira-audio.m4a"
@@ -266,10 +376,16 @@ object LiraVoiceApi {
                             }
                         } else if (jsonBody != null) {
                             connection.doOutput = true
+
                             connection.setRequestProperty(
                                 "Accept",
-                                "audio/mpeg"
+                                if (expectAudioResponse) {
+                                    "audio/mpeg"
+                                } else {
+                                    "application/json"
+                                }
                             )
+
                             connection.setRequestProperty(
                                 "Content-Type",
                                 "application/json; charset=utf-8"
@@ -315,7 +431,7 @@ object LiraVoiceApi {
                             throw Exception(message)
                         }
 
-                        val result = if (jsonBody != null) {
+                        val result = if (expectAudioResponse) {
                             val contentType =
                                 connection.contentType ?: "audio/mpeg"
 
