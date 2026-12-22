@@ -12,18 +12,20 @@ import io.elevenlabs.models.ConversationStatus
  * La identidad y el área de LIRA se validan en el backend.
  * Ninguna API key de ElevenLabs se almacena en Android.
  */
-class LiraElevenLabsConversation(
-    context: Context
-) {
+class LiraElevenLabsConversation(context: Context) {
 
     private val appContext = context.applicationContext
 
     @Volatile
     private var activeSession: ConversationSession? = null
 
+    @Volatile
+    private var connected: Boolean = false
+
     /**
-     * Inicia una conversación de voz usando los tokens
-     * efímeros emitidos por el backend de LIRA.
+     * Inicia una conversación usando los tokens efímeros del backend.
+     * El retorno de esta función significa que el SDK creó la sesión,
+     * no que la conexión de red ya esté establecida.
      */
     suspend fun start(
         voiceSession: LiraVoiceSession,
@@ -32,125 +34,117 @@ class LiraElevenLabsConversation(
         onAgentResponse: ((String) -> Unit)? = null,
         onError: ((Int, String?) -> Unit)? = null
     ): ConversationSession {
-
         require(voiceSession.conversationToken.isNotBlank()) {
             "El token de conversación de ElevenLabs está vacío."
         }
-
         require(voiceSession.voiceSessionToken.isNotBlank()) {
             "El token interno de sesión de LIRA está vacío."
         }
 
-        activeSession?.let { previousSession ->
-            runCatching {
-                previousSession.endSession()
-            }
-        }
-
+        val previous = activeSession
         activeSession = null
+        connected = false
+
+        if (previous != null) {
+            runCatching { previous.endSession() }
+        }
 
         val config = ConversationConfig(
             conversationToken = voiceSession.conversationToken,
-
             customLlmExtraBody = mapOf(
-                "lira_voice_session_token" to
-                    voiceSession.voiceSessionToken
+                "lira_voice_session_token" to voiceSession.voiceSessionToken
             ),
-
             textOnly = false,
-
             onStatusChange = { status ->
+                connected = status == ConversationStatus.CONNECTED
+                if (
+                    status == ConversationStatus.DISCONNECTED ||
+                    status == ConversationStatus.ERROR
+                ) {
+                    connected = false
+                }
                 onStatusChange?.invoke(status)
             },
-
             onUserTranscriptEvent = { text, _ ->
                 onUserTranscript?.invoke(text)
             },
-
             onAgentResponseEvent = { text, _ ->
                 onAgentResponse?.invoke(text)
             },
-
             onError = { code, message ->
+                connected = false
                 onError?.invoke(code, message)
             }
         )
 
-        val session = ConversationClient.startSession(
-            config,
-            appContext
-        )
-
+        val session = ConversationClient.startSession(config, appContext)
         activeSession = session
-
         return session
     }
 
     /**
-     * Envía un mensaje de texto durante la conversación.
+     * Envía texto únicamente mientras el SDK informa conexión activa.
      */
     fun sendUserMessage(message: String): Boolean {
         val cleanMessage = message.trim()
-
-        if (cleanMessage.isEmpty()) {
-            return false
-        }
+        if (cleanMessage.isEmpty() || !connected) return false
 
         val session = activeSession ?: return false
-
-        session.sendUserMessage(cleanMessage)
-
-        return true
+        return try {
+            session.sendUserMessage(cleanMessage)
+            true
+        } catch (_: Exception) {
+            connected = false
+            false
+        }
     }
 
     /**
-     * Activa o desactiva el micrófono.
+     * Cambia el estado del micrófono solo con una sesión conectada.
      */
-    suspend fun setMicrophoneMuted(
-        muted: Boolean
-    ): Boolean {
+    suspend fun setMicrophoneMuted(muted: Boolean): Boolean {
+        if (!connected) return false
         val session = activeSession ?: return false
 
-        session.setMicMuted(muted)
-
-        return true
+        return try {
+            session.setMicMuted(muted)
+            true
+        } catch (_: Exception) {
+            connected = false
+            false
+        }
     }
 
     /**
      * Cambia el volumen de reproducción de LIRA.
      */
     fun setVolume(volume: Float): Boolean {
+        if (!connected) return false
         val session = activeSession ?: return false
 
-        session.setVolume(
-            volume.coerceIn(0f, 1f)
-        )
-
-        return true
+        return try {
+            session.setVolume(volume.coerceIn(0f, 1f))
+            true
+        } catch (_: Exception) {
+            connected = false
+            false
+        }
     }
 
-    /**
-     * Devuelve la sesión activa, si existe.
-     */
-    fun getActiveSession(): ConversationSession? {
-        return activeSession
-    }
+    fun getActiveSession(): ConversationSession? = activeSession
 
     /**
-     * Finaliza la conversación y libera la sesión.
+     * Finaliza la conversación y libera la sesión administrada.
      */
     suspend fun endSession() {
-        val session = activeSession ?: return
-
+        val session = activeSession
         activeSession = null
+        connected = false
 
-        session.endSession()
+        if (session != null) {
+            session.endSession()
+        }
     }
 
-    /**
-     * Indica si existe una sesión administrada por esta clase.
-     */
-    fun hasActiveSession(): Boolean {
-        return activeSession != null
-    }
+    fun hasActiveSession(): Boolean = connected && activeSession != null
 }
