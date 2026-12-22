@@ -1,3 +1,4 @@
+
 'use strict';
 
 require('dotenv').config();
@@ -38,6 +39,11 @@ const { readVoiceConfig } = require('./voice/config');
 const { createVoiceService } = require('./voice/voice-service');
 const groqWhisper = require('./voice/providers/groq-whisper-stt');
 const elevenLabs = require('./voice/providers/elevenlabs-tts');
+
+const {
+  createConversationToken: createElevenLabsConversationToken
+} = require('./voice/providers/elevenlabs-conversation');
+
 const { createVoiceRouter } = require('./api/voice-route');
 
 const {
@@ -119,6 +125,15 @@ const voiceService = createVoiceService({
 const voiceRoute = createVoiceRouter({
   voiceService,
   maxAudioBytes: voiceConfig.speechToText.maxAudioBytes,
+
+  // Generar el token real de ElevenLabs en el servidor.
+  // La clave API nunca se envía a Android.
+  createConversationToken: () => {
+    return createElevenLabsConversationToken({
+      apiKey: process.env.ELEVENLABS_API_KEY,
+      agentId: process.env.ELEVENLABS_AGENT_ID
+    });
+  },
 
   // Secreto exclusivo para autenticar las peticiones de ElevenLabs.
   customLlmApiToken:
