@@ -1495,31 +1495,7 @@ fun GroupScreen(
                     )
 
                     when (selectedSection) {
-                        "voice" -> {
-                            VoiceChannelsSection(
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        "projects" -> {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            ) {
-                                ProjectsCommunityCard(
-                                    groupName = selectedGroup.name,
-                                    projects = communityProjects,
-                                    isLoading = isLoadingCommunityProjects,
-                                    error = communityProjectError,
-                                    notice = communityProjectNotice,
-                                    canCreate = canManageGroup,
-                                    onRefresh = {
-                                        loadCommunityProjects(
-                                            selectedGroupId,
-                                            force = true
-                                        )
-                                    },
+                        
                                     onCreate = {
                                         communityProjectNotice = ""
                                         showCreateCommunityProject = true
@@ -2583,8 +2559,143 @@ private fun PublicGroupCard(
 
 @Composable
 private fun VoiceChannelsSection(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onTalkToLira: () -> Unit = {}
 ) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(17.dp)
+    ) {
+        Text(
+            "SALAS DE VOZ",
+            color = GroupWhite,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+
+        Spacer(Modifier.height(7.dp))
+
+        Text(
+            "Espacios para conversar en directo.",
+            color = GroupMuted,
+            fontSize = 12.sp
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    GroupGraphite,
+                    RoundedCornerShape(15.dp)
+                )
+                .clickable { onTalkToLira() }
+                .padding(15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .background(
+                        GroupCharcoal,
+                        RoundedCornerShape(12.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("L", color = GroupWhite, fontSize = 21.sp)
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Hablar con LIRA",
+                    color = GroupWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Conversación de voz con la inteligencia del grupo",
+                    color = GroupMuted,
+                    fontSize = 11.sp
+                )
+            }
+
+            Text("›", color = GroupSilver, fontSize = 23.sp)
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        listOf(
+            "Sala general" to "Conversaciones de la comunidad",
+            "Reunión de proyectos" to "Organización y colaboración",
+            "Zona de trabajo" to "Trabajo en equipo"
+        ).forEach { (name, description) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 11.dp)
+                    .background(
+                        GroupGraphite,
+                        RoundedCornerShape(15.dp)
+                    )
+                    .padding(15.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(
+                            GroupCharcoal,
+                            RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "♫",
+                        color = GroupWhite,
+                        fontSize = 20.sp
+                    )
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        name,
+                        color = GroupWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        description,
+                        color = GroupMuted,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Text(
+                    "›",
+                    color = GroupSilver,
+                    fontSize = 23.sp
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Text(
+            "Las salas grupales reales se integrarán después.",
+            color = GroupMuted,
+            fontSize = 11.sp
+        )
+    }
+}
+
+
     Column(
         modifier = modifier
             .fillMaxWidth()
