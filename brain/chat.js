@@ -52,11 +52,17 @@ function validateHistory(history) {
   });
 }
 
-async function processMessage(message, history = [], user) {
+async function processMessage(
+  message,
+  history = [],
+  user,
+  options = {}
+) {
   console.info('[CHAT_PROCESS_ENTERED]', {
     messageLength:
       typeof message === 'string' ? message.length : null,
-    hasUser: Boolean(user && user.uid)
+    hasUser: Boolean(user && user.uid),
+    hasOptions: Boolean(options && Object.keys(options).length)
   });
 
   const cleanMessage = validateMessage(message);
@@ -79,7 +85,8 @@ async function processMessage(message, history = [], user) {
   const reply = await askAI(
     cleanMessage,
     cleanHistory,
-    user.uid
+    user.uid,
+    options
   );
 
   return {
