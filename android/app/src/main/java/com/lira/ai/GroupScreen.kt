@@ -1536,8 +1536,9 @@ when (selectedSection) {
             }
         )
     }
-
-                            Box(
+ "github" -> {                      
+    Box(
+                                
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
