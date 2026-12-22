@@ -9,6 +9,7 @@ on:
       - "brain/**"
       - "integrations/**"
       - "memory/**"
+      - "voice/**"
       - "test/**"
       - "lira-group-assistant.js"
       - "index.js"
@@ -22,6 +23,7 @@ on:
       - "brain/**"
       - "integrations/**"
       - "memory/**"
+      - "voice/**"
       - "test/**"
       - "lira-group-assistant.js"
       - "index.js"
@@ -60,9 +62,14 @@ jobs:
           node --check integrations/group-github.js
           node --check lira-group-assistant.js
           node --check memory/groups.js
+          node --check api/voice-route.js
+          node --check voice/providers/elevenlabs-conversation.js
 
       - name: Ejecutar pruebas de chat de LIRA
         run: node --test test/chat.test.js
 
       - name: Ejecutar pruebas de integración de LIRA Grupos
         run: npm run test:groups
+
+      - name: Ejecutar pruebas del sistema vocal de LIRA
+        run: npm run test:voice
