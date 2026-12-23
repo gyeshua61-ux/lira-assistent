@@ -51,8 +51,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
-    // Sherpa-ONNX: reconocimiento y procesamiento local de voz.
+    // Reconocimiento local de voz.
     implementation("com.github.k2-fsa:sherpa-onnx:v2.0.4")
+
+    // Extracción segura de archivos TAR.BZ2 del modelo local.
+    implementation("org.apache.commons:commons-compress:1.27.1")
 
     // Se conserva durante la migración.
     implementation("io.elevenlabs:elevenlabs-android:0.15.0")
