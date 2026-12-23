@@ -121,6 +121,7 @@ fun LiraVoiceConversationScreen(
                 playback.interruptForUserSpeech()
 
                 isSpeaking = false
+                isProcessing = false
                 statusText = "Te estoy escuchando..."
             },
             onTranscript = { transcript ->
@@ -367,8 +368,7 @@ fun LiraVoiceConversationScreen(
             sendLiveTurn(transcript)
         }
     }
-
-    DisposableEffect(Unit) {
+        DisposableEffect(Unit) {
         onDispose {
             activePlaybackId.set(-1L)
             activeRequest.getAndSet(null)?.cancel()
