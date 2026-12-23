@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.content.Context
@@ -73,12 +74,6 @@ class LiraLiveAudioFocus(
 
     /**
      * Solicita el enfoque de audio para la conversación.
-     *
-     * Devuelve true cuando el sistema concede el enfoque
-     * inmediatamente.
-     *
-     * Si el sistema retrasa la concesión, el resultado
-     * se notificará posteriormente mediante onFocusGained.
      */
     fun requestFocus(): Boolean {
 
@@ -111,11 +106,13 @@ class LiraLiveAudioFocus(
 
     /**
      * Solicita el enfoque mediante la API moderna de Android.
+     *
+     * USAGE_MEDIA coincide con LiraLiveAudioOutput.
      */
     private fun requestModernFocus(): Int {
 
         val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
@@ -174,9 +171,6 @@ class LiraLiveAudioFocus(
 
     /**
      * Gestiona una pérdida temporal de enfoque.
-     *
-     * LIRA debe detener temporalmente su reproducción
-     * y conservar la posibilidad de continuar después.
      */
     private fun handleTransientFocusLoss() {
 
@@ -198,9 +192,6 @@ class LiraLiveAudioFocus(
 
     /**
      * Gestiona una pérdida permanente de enfoque.
-     *
-     * La sesión deberá solicitar nuevamente el enfoque
-     * cuando necesite reproducir audio.
      */
     private fun handlePermanentFocusLoss() {
 
@@ -224,9 +215,6 @@ class LiraLiveAudioFocus(
 
     /**
      * Gestiona la atenuación solicitada por Android.
-     *
-     * No modifica directamente el volumen del AudioTrack.
-     * Informa al controlador para que aplique la atenuación.
      */
     private fun handleFocusDucked() {
 
@@ -246,9 +234,6 @@ class LiraLiveAudioFocus(
 
     /**
      * Libera el enfoque de audio.
-     *
-     * Puede utilizarse cuando el usuario termina
-     * la conversación LIVE.
      */
     fun abandonFocus() {
 
@@ -302,8 +287,7 @@ class LiraLiveAudioFocus(
     }
 
     /**
-     * Indica si existe una solicitud de enfoque activa
-     * o pendiente de resolución.
+     * Indica si existe una solicitud activa o pendiente.
      */
     fun isFocusRequested(): Boolean {
         return !closed && focusRequested
