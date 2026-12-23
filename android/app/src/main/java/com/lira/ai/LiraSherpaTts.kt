@@ -7,14 +7,13 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
-import com.k2fsa.sherpa.onnx.GenerationConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
-import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -25,35 +24,52 @@ class LiraSherpaTts(context: Context) {
 
     companion object {
         private const val MODEL_URL =
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-es_MX-claude-high.tar.bz2"
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
 
-        private const val MODEL_NAME =
-            "es_MX-claude-high.onnx"
+        private const val MODEL_DIRECTORY_NAME =
+            "sherpa-onnx-supertonic-3-tts-int8"
 
-        private const val TOKENS_NAME = "tokens.txt"
-        private const val DATA_DIRECTORY = "espeak-ng-data"
+        private const val DURATION_PREDICTOR =
+            "duration_predictor.int8.onnx"
+
+        private const val TEXT_ENCODER =
+            "text_encoder.int8.onnx"
+
+        private const val VECTOR_ESTIMATOR =
+            "vector_estimator.int8.onnx"
+
+        private const val VOCODER =
+            "vocoder.int8.onnx"
+
+        private const val TTS_JSON = "tts.json"
+        private const val UNICODE_INDEXER = "unicode_indexer.bin"
+        private const val VOICE_STYLE = "voice.bin"
 
         private const val MAX_ARCHIVE_BYTES =
-            150L * 1024L * 1024L
+            512L * 1024L * 1024L
 
         private const val MAX_EXTRACTED_BYTES =
-            200L * 1024L * 1024L
+            768L * 1024L * 1024L
 
-        private const val MIN_MODEL_BYTES =
-            1024L * 1024L
+        private const val MIN_MODEL_FILE_BYTES = 1024L
+
+        private const val NUM_THREADS = 2
+        private const val NUM_STEPS = 8
+        private const val SPEAKER_ID = 0
+        private const val SPEECH_SPEED = 1.0f
     }
 
     private val appContext = context.applicationContext
 
-    private val mainHandler = Handler(
-        Looper.getMainLooper()
-    )
+    private val mainHandler =
+        Handler(Looper.getMainLooper())
 
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor =
+        Executors.newSingleThreadExecutor()
 
     private val modelDirectory = File(
         appContext.filesDir,
-        "lira/voice/tts/es-mx-claude-high"
+        "lira/voice/tts/$MODEL_DIRECTORY_NAME"
     )
 
     @Volatile
@@ -105,49 +121,154 @@ class LiraSherpaTts(context: Context) {
             return
         }
 
-        executor.execute {
-            stopRequested = false
+        try {
+            executor.execute {
+                stopRequested = false
 
-            try {
-                val engine = getOrCreateEngine()
+                try {
+                    val engine = getOrCreateEngine()
 
-                if (stopRequested) return@execute
+                    if (stopRequested || released) {
+                        return@execute
+                    }
 
-                val generated = engine.generateWithConfig(
-                    text = cleanText,
-                    config = GenerationConfig(
-                        sid = 0,
-                        speed = 1.0f,
-                        silenceScale = 0.2f
-                    )
-                )
-
-                if (generated.samples.isEmpty()) {
-                    throw IllegalStateException(
-                        "El motor no generó audio."
-                    )
-                }
-
-                if (stopRequested) return@execute
-
-                playAudio(
-                    samples = generated.samples,
-                    sampleRate = generated.sampleRate,
-                    onStarted = onStarted,
-                    onCompleted = onCompleted
-                )
-
-            } catch (error: Exception) {
-                if (!stopRequested) {
-                    mainHandler.post {
-                        onError(
-                            error.localizedMessage
-                                ?: "No se pudo generar la voz de LIRA."
+                    val generated = engine.generateWithConfig(
+                        text = cleanText,
+                        config = GenerationConfig(
+                            sid = SPEAKER_ID,
+                            speed = SPEECH_SPEED,
+                            numSteps = NUM_STEPS,
+                            extra = mapOf("lang" to "es")
                         )
+                    )
+
+                    if (generated.samples.isEmpty()) {
+                        throw IllegalStateException(
+                            "Supertonic no generó audio."
+                        )
+                    }
+
+                    if (generated.sampleRate <= 0) {
+                        throw IllegalStateException(
+                            "La frecuencia de audio no es válida."
+                        )
+                    }
+
+                    if (stopRequested || released) {
+                        return@execute
+                    }
+
+                    playAudio(
+                        samples = generated.samples,
+                        sampleRate = generated.sampleRate,
+                        onStarted = onStarted,
+                        onCompleted = onCompleted
+                    )
+
+                } catch (error: Exception) {
+                    if (!stopRequested && !released) {
+                        mainHandler.post {
+                            onError(
+                                error.localizedMessage
+                                    ?: "No se pudo generar la voz de LIRA."
+                            )
+                        }
                     }
                 }
             }
+        } catch (_: Exception) {
+            mainHandler.post {
+                onError("No se pudo iniciar el motor de voz.")
+            }
         }
+    }
+
+    private data class ModelFiles(
+        val durationPredictor: File,
+        val textEncoder: File,
+        val vectorEstimator: File,
+        val vocoder: File,
+        val ttsJson: File,
+        val unicodeIndexer: File,
+        val voiceStyle: File
+    )
+
+    private fun findModelFiles(
+        root: File
+    ): ModelFiles? {
+        if (!root.isDirectory) return null
+
+        val durationPredictor =
+            findFile(root, DURATION_PREDICTOR) ?: return null
+
+        val textEncoder =
+            findFile(root, TEXT_ENCODER) ?: return null
+
+        val vectorEstimator =
+            findFile(root, VECTOR_ESTIMATOR) ?: return null
+
+        val vocoder =
+            findFile(root, VOCODER) ?: return null
+
+        val ttsJson =
+            findFile(root, TTS_JSON) ?: return null
+
+        val unicodeIndexer =
+            findFile(root, UNICODE_INDEXER) ?: return null
+
+        val voiceStyle =
+            findFile(root, VOICE_STYLE) ?: return null
+
+        val requiredFiles = listOf(
+            durationPredictor,
+            textEncoder,
+            vectorEstimator,
+            vocoder,
+            ttsJson,
+            unicodeIndexer,
+            voiceStyle
+        )
+
+        if (requiredFiles.any {
+                !it.isFile ||
+                    it.length() < MIN_MODEL_FILE_BYTES
+            }
+        ) {
+            return null
+        }
+
+        return ModelFiles(
+            durationPredictor = durationPredictor,
+            textEncoder = textEncoder,
+            vectorEstimator = vectorEstimator,
+            vocoder = vocoder,
+            ttsJson = ttsJson,
+            unicodeIndexer = unicodeIndexer,
+            voiceStyle = voiceStyle
+        )
+    }
+
+    private fun findFile(
+        root: File,
+        name: String
+    ): File? {
+        val entries = root.listFiles() ?: return null
+
+        for (entry in entries) {
+            if (entry.isFile && entry.name == name) {
+                return entry
+            }
+
+            if (entry.isDirectory) {
+                val result = findFile(entry, name)
+
+                if (result != null) {
+                    return result
+                }
+            }
+        }
+
+        return null
     }
 
     private fun getOrCreateEngine(): OfflineTts {
@@ -159,20 +280,36 @@ class LiraSherpaTts(context: Context) {
 
         val files = findModelFiles(modelDirectory)
             ?: throw IllegalStateException(
-                "El modelo TTS no está instalado correctamente."
+                "El modelo Supertonic 3 no está instalado correctamente."
             )
 
+        val supertonicConfig =
+            OfflineTtsSupertonicModelConfig(
+                durationPredictor =
+                    files.durationPredictor.absolutePath,
+                textEncoder =
+                    files.textEncoder.absolutePath,
+                vectorEstimator =
+                    files.vectorEstimator.absolutePath,
+                vocoder =
+                    files.vocoder.absolutePath,
+                ttsJson =
+                    files.ttsJson.absolutePath,
+                unicodeIndexer =
+                    files.unicodeIndexer.absolutePath,
+                voiceStyle =
+                    files.voiceStyle.absolutePath
+            )
+
+        val modelConfig = OfflineTtsModelConfig(
+            supertonic = supertonicConfig,
+            numThreads = NUM_THREADS,
+            debug = false,
+            provider = "cpu"
+        )
+
         val config = OfflineTtsConfig(
-            model = OfflineTtsModelConfig(
-                vits = OfflineTtsVitsModelConfig(
-                    model = files.model.absolutePath,
-                    tokens = files.tokens.absolutePath,
-                    dataDir = files.dataDirectory.absolutePath
-                ),
-                numThreads = 2,
-                debug = false,
-                provider = "cpu"
-            ),
+            model = modelConfig,
             maxNumSentences = 1
         )
 
@@ -182,363 +319,236 @@ class LiraSherpaTts(context: Context) {
 
         return engine
     }
+        private fun installModel(): Boolean {
+        if (isModelInstalled()) return true
 
-    private data class ModelFiles(
-        val model: File,
-        val tokens: File,
-        val dataDirectory: File
-    )
-
-    private fun findModelFiles(
-        root: File
-    ): ModelFiles? {
-
-        if (!root.isDirectory) return null
-
-        val model = findFile(root, MODEL_NAME)
-            ?: return null
-
-        val tokens = findFile(root, TOKENS_NAME)
-            ?: return null
-
-        val data = findDirectory(root, DATA_DIRECTORY)
-            ?: return null
-
-        if (model.length() < MIN_MODEL_BYTES) {
-            return null
-        }
-
-        if (tokens.length() == 0L) {
-            return null
-        }
-
-        return ModelFiles(
-            model = model,
-            tokens = tokens,
-            dataDirectory = data
-        )
-    }
-
-    private fun findFile(
-        root: File,
-        name: String
-    ): File? {
-
-        val entries = root.listFiles() ?: return null
-
-        for (entry in entries) {
-            if (entry.isFile && entry.name == name) {
-                return entry
-            }
-
-            if (entry.isDirectory) {
-                val result = findFile(entry, name)
-
-                if (result != null) return result
-            }
-        }
-
-        return null
-    }
-
-    private fun findDirectory(
-        root: File,
-        name: String
-    ): File? {
-
-        val entries = root.listFiles() ?: return null
-
-        for (entry in entries) {
-            if (entry.isDirectory && entry.name == name) {
-                return entry
-            }
-
-            if (entry.isDirectory) {
-                val result = findDirectory(entry, name)
-
-                if (result != null) return result
-            }
-        }
-
-        return null
-    }
-
-    private fun installModel() {
-        val parent = modelDirectory.parentFile
-            ?: throw IllegalStateException(
-                "No se pudo determinar la carpeta del modelo."
-            )
-
-        if (!parent.exists() && !parent.mkdirs()) {
-            throw IllegalStateException(
-                "No se pudo crear la carpeta TTS."
-            )
-        }
-
+        val archive = File(appContext.cacheDir, "$MODEL_NAME.tar.bz2")
         val temporaryDirectory = File(
-            parent,
-            "es-mx-claude-high-installing"
+            appContext.filesDir,
+            "lira/voice/tts/$MODEL_NAME.tmp"
         )
-
         val backupDirectory = File(
-            parent,
-            "es-mx-claude-high-backup"
+            appContext.filesDir,
+            "lira/voice/tts/$MODEL_NAME.backup"
         )
-
-        val archive = File(
-            appContext.cacheDir,
-            "lira-spanish-tts.tar.bz2"
-        )
-
-        temporaryDirectory.deleteRecursively()
-        archive.delete()
-
-        if (backupDirectory.exists() &&
-            !backupDirectory.deleteRecursively()
-        ) {
-            throw IllegalStateException(
-                "No se pudo limpiar la copia anterior."
-            )
-        }
-
-        if (!temporaryDirectory.mkdirs()) {
-            throw IllegalStateException(
-                "No se pudo preparar la instalación TTS."
-            )
-        }
-
-        var previousMoved = false
-        var newInstalled = false
 
         try {
-            downloadModel(archive)
-
-            extractArchive(
-                archive,
-                temporaryDirectory
-            )
-
-            if (findModelFiles(temporaryDirectory) == null) {
-                throw IllegalStateException(
-                    "El paquete TTS no contiene todos los archivos necesarios."
-                )
+            if (!archive.exists() || archive.length() < MIN_MODEL_BYTES) {
+                downloadModel(archive)
             }
 
-            if (modelDirectory.exists()) {
-                if (!modelDirectory.renameTo(backupDirectory)) {
-                    throw IllegalStateException(
-                        "No se pudo proteger el modelo anterior."
-                    )
-                }
+            if (temporaryDirectory.exists()) {
+                temporaryDirectory.deleteRecursively()
+            }
 
-                previousMoved = true
+            if (!temporaryDirectory.mkdirs() && !temporaryDirectory.isDirectory) {
+                throw IOException("No se pudo crear el directorio temporal del modelo.")
+            }
+
+            extractArchive(archive, temporaryDirectory)
+
+            val requiredFiles = listOf(
+                "duration_predictor.int8.onnx",
+                "text_encoder.int8.onnx",
+                "vector_estimator.int8.onnx",
+                "vocoder.int8.onnx",
+                "tts.json",
+                "unicode_indexer.bin",
+                "voice.bin"
+            )
+
+            for (fileName in requiredFiles) {
+                val file = findModelFile(temporaryDirectory, fileName)
+                    ?: throw IOException("Falta el archivo del modelo: $fileName")
+
+                if (!file.isFile || file.length() == 0L) {
+                    throw IOException("El archivo del modelo está vacío: $fileName")
+                }
+            }
+
+            if (backupDirectory.exists()) {
+                backupDirectory.deleteRecursively()
+            }
+
+            if (modelDirectory.exists() && !modelDirectory.renameTo(backupDirectory)) {
+                throw IOException("No se pudo respaldar el modelo anterior.")
             }
 
             if (!temporaryDirectory.renameTo(modelDirectory)) {
-                throw IllegalStateException(
-                    "No se pudo finalizar la instalación TTS."
-                )
-            }
-
-            newInstalled = true
-
-            if (findModelFiles(modelDirectory) == null) {
-                throw IllegalStateException(
-                    "La instalación TTS no superó la validación."
-                )
+                if (backupDirectory.exists()) {
+                    backupDirectory.renameTo(modelDirectory)
+                }
+                throw IOException("No se pudo instalar el modelo.")
             }
 
             backupDirectory.deleteRecursively()
+            archive.delete()
 
+            return isModelInstalled()
         } catch (error: Exception) {
+            temporaryDirectory.deleteRecursively()
 
-            if (newInstalled) {
-                modelDirectory.deleteRecursively()
-            }
-
-            if (previousMoved && backupDirectory.exists()) {
+            if (!modelDirectory.exists() && backupDirectory.exists()) {
                 backupDirectory.renameTo(modelDirectory)
             }
 
             throw error
-
-        } finally {
-            archive.delete()
-            temporaryDirectory.deleteRecursively()
         }
     }
 
+    private fun isModelInstalled(): Boolean {
+        val requiredFiles = listOf(
+            "duration_predictor.int8.onnx",
+            "text_encoder.int8.onnx",
+            "vector_estimator.int8.onnx",
+            "vocoder.int8.onnx",
+            "tts.json",
+            "unicode_indexer.bin",
+            "voice.bin"
+        )
+
+        return modelDirectory.isDirectory &&
+            requiredFiles.all { fileName ->
+                val file = findModelFile(modelDirectory, fileName)
+                file != null && file.isFile && file.length() > 0L
+            }
+    }
+
+    private fun findModelFile(directory: File, fileName: String): File? {
+        val files = directory.listFiles() ?: return null
+
+        for (file in files) {
+            if (file.isFile && file.name == fileName) {
+                return file
+            }
+
+            if (file.isDirectory) {
+                val result = findModelFile(file, fileName)
+                if (result != null) return result
+            }
+        }
+
+        return null
+    }
+
     private fun downloadModel(destination: File) {
-        val connection = URL(MODEL_URL)
-            .openConnection() as HttpURLConnection
+        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30_000
+            readTimeout = 60_000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+        }
 
         try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 30000
-            connection.readTimeout = 120000
-            connection.instanceFollowRedirects = true
-
-            connection.setRequestProperty(
-                "User-Agent",
-                "LIRA-Android"
-            )
-
             connection.connect()
 
-            val status = connection.responseCode
-
-            if (status !in 200..299) {
-                throw IllegalStateException(
-                    "Error descargando el modelo TTS. HTTP $status."
+            if (connection.responseCode !in 200..299) {
+                throw IOException(
+                    "Error descargando el modelo: HTTP ${connection.responseCode}"
                 )
             }
 
-            if (connection.contentLengthLong > MAX_ARCHIVE_BYTES) {
-                throw IllegalStateException(
-                    "El paquete TTS supera el tamaño permitido."
-                )
+            val contentLength = connection.contentLengthLong
+            if (contentLength > MAX_ARCHIVE_BYTES) {
+                throw IOException("El paquete del modelo supera el límite permitido.")
             }
+
+            destination.parentFile?.mkdirs()
+
+            var totalBytes = 0L
 
             connection.inputStream.use { input ->
                 FileOutputStream(destination).use { output ->
-
                     val buffer = ByteArray(64 * 1024)
-                    var total = 0L
 
                     while (true) {
                         val count = input.read(buffer)
-
                         if (count == -1) break
 
-                        total += count
+                        totalBytes += count
 
-                        if (total > MAX_ARCHIVE_BYTES) {
-                            throw IllegalStateException(
-                                "La descarga TTS superó el límite permitido."
-                            )
+                        if (totalBytes > MAX_ARCHIVE_BYTES) {
+                            throw IOException("Descarga demasiado grande.")
                         }
 
                         output.write(buffer, 0, count)
                     }
 
-                    output.flush()
+                    output.fd.sync()
                 }
             }
 
-            if (!destination.isFile ||
-                destination.length() == 0L
-            ) {
-                throw IllegalStateException(
-                    "El paquete TTS descargado está vacío."
-                )
+            if (totalBytes < MIN_MODEL_BYTES) {
+                throw IOException("La descarga del modelo está incompleta.")
             }
-
+        } catch (error: Exception) {
+            destination.delete()
+            throw error
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun extractArchive(
-        archive: File,
-        outputDirectory: File
-    ) {
-        var totalExtracted = 0L
+    private fun extractArchive(archive: File, destination: File) {
+        var extractedBytes = 0L
+        val canonicalDestination = destination.canonicalFile
 
-        val canonicalRoot =
-            outputDirectory.canonicalPath +
-                File.separator
+        BZip2CompressorInputStream(
+            archive.inputStream().buffered(),
+            true
+        ).use { compressedInput ->
 
-        archive.inputStream().buffered().use { input ->
+            TarArchiveInputStream(compressedInput).use { tarInput ->
+                while (true) {
+                    val entry = tarInput.nextEntry ?: break
 
-            BZip2CompressorInputStream(
-                input,
-                true
-            ).use { bzipInput ->
+                    if (entry.isSymbolicLink || entry.isLink) {
+                        throw IOException("El paquete contiene enlaces no permitidos.")
+                    }
 
-                TarArchiveInputStream(
-                    bzipInput
-                ).use { tarInput ->
+                    val outputFile = File(destination, entry.name).canonicalFile
 
-                    while (true) {
-                        val entry = tarInput.nextEntry
-                            ?: break
-
-                        val name = entry.name
-                            .replace('\\', '/')
-
-                        if (
-                            name.startsWith("/") ||
-                            name.split("/").any {
-                                it == ".."
-                            } ||
-                            entry.isSymbolicLink ||
-                            entry.isLink
-                        ) {
-                            throw IllegalStateException(
-                                "El paquete TTS contiene una ruta no permitida."
-                            )
-                        }
-
-                        val target = File(
-                            outputDirectory,
-                            name
+                    if (
+                        outputFile.path != canonicalDestination.path &&
+                        !outputFile.path.startsWith(
+                            canonicalDestination.path + File.separator
                         )
+                    ) {
+                        throw IOException("Ruta no permitida dentro del paquete.")
+                    }
 
-                        if (!target.canonicalPath.startsWith(canonicalRoot)) {
-                            throw IllegalStateException(
-                                "Se detectó una ruta fuera del directorio TTS."
-                            )
+                    if (entry.isDirectory) {
+                        if (!outputFile.mkdirs() && !outputFile.isDirectory) {
+                            throw IOException("No se pudo crear un directorio del modelo.")
+                        }
+                        continue
+                    }
+
+                    if (!entry.isFile) continue
+
+                    if (entry.size > MAX_EXTRACTED_BYTES) {
+                        throw IOException("Un archivo del modelo supera el límite permitido.")
+                    }
+
+                    extractedBytes += entry.size
+
+                    if (extractedBytes > MAX_EXTRACTED_BYTES) {
+                        throw IOException("El modelo extraído supera el tamaño permitido.")
+                    }
+
+                    outputFile.parentFile?.mkdirs()
+
+                    FileOutputStream(outputFile).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+
+                        while (true) {
+                            val count = tarInput.read(buffer)
+                            if (count == -1) break
+
+                            output.write(buffer, 0, count)
                         }
 
-                        if (entry.isDirectory) {
-                            if (!target.exists() && !target.mkdirs()) {
-                                throw IllegalStateException(
-                                    "No se pudo crear una carpeta del modelo."
-                                )
-                            }
-
-                            continue
-                        }
-
-                        if (!entry.isFile) continue
-
-                        val targetParent = target.parentFile
-
-                        if (
-                            targetParent != null &&
-                            !targetParent.exists() &&
-                            !targetParent.mkdirs()
-                        ) {
-                            throw IllegalStateException(
-                                "No se pudo crear una carpeta del modelo."
-                            )
-                        }
-
-                        FileOutputStream(target).use { output ->
-
-                            val buffer = ByteArray(64 * 1024)
-
-                            while (true) {
-                                val count = tarInput.read(buffer)
-
-                                if (count == -1) break
-
-                                totalExtracted += count
-
-                                if (
-                                    totalExtracted >
-                                    MAX_EXTRACTED_BYTES
-                                ) {
-                                    throw IllegalStateException(
-                                        "El modelo TTS extraído supera el límite permitido."
-                                    )
-                                }
-
-                                output.write(buffer, 0, count)
-                            }
-
-                            output.flush()
-                        }
+                        output.fd.sync()
                     }
                 }
             }
@@ -548,137 +558,121 @@ class LiraSherpaTts(context: Context) {
     private fun playAudio(
         samples: FloatArray,
         sampleRate: Int,
-        onStarted: () -> Unit,
-        onCompleted: () -> Unit
+        onStarted: (() -> Unit)?,
+        onCompleted: (() -> Unit)?,
+        onError: ((String) -> Unit)?
     ) {
-        require(sampleRate > 0) {
-            "La frecuencia de audio no es válida."
+        if (samples.isEmpty() || sampleRate <= 0) {
+            onError?.invoke("La voz generada no contiene audio válido.")
+            return
         }
 
-        val minimumBuffer = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-
-        if (minimumBuffer <= 0) {
-            throw IllegalStateException(
-                "Android no admite la configuración de audio solicitada."
-            )
-        }
-
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(
-                        AudioAttributes.USAGE_MEDIA
-                    )
-                    .setContentType(
-                        AudioAttributes.CONTENT_TYPE_SPEECH
-                    )
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(
-                        AudioFormat.CHANNEL_OUT_MONO
-                    )
-                    .setEncoding(
-                        AudioFormat.ENCODING_PCM_16BIT
-                    )
-                    .build()
-            )
-            .setBufferSizeInBytes(
-                maxOf(
-                    minimumBuffer,
-                    sampleRate / 5 * 2
-                )
-            )
-            .setTransferMode(
-                AudioTrack.MODE_STREAM
-            )
-            .build()
-
-        activeTrack = track
+        var track: AudioTrack? = null
 
         try {
-            track.play()
+            val minimumBuffer = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_FLOAT
+            )
 
-            mainHandler.post {
-                onStarted()
+            if (minimumBuffer <= 0) {
+                throw IOException("No se pudo preparar la salida de audio.")
             }
 
-            val chunkSize = 4096
-            val pcmBuffer = ShortArray(chunkSize)
+            val bufferSize = maxOf(
+                minimumBuffer,
+                samples.size * Float.SIZE_BYTES / 4
+            )
+
+            val audioTrack = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .build()
+                )
+                .setBufferSizeInBytes(bufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            track = audioTrack
+            activeTrack = audioTrack
+
+            if (audioTrack.state != AudioTrack.STATE_INITIALIZED) {
+                throw IOException("No se pudo inicializar el reproductor.")
+            }
+
+            stopRequested = false
+            audioTrack.play()
+
+            mainHandler.post {
+                onStarted?.invoke()
+            }
 
             var offset = 0
 
-            while (
-                offset < samples.size &&
-                !stopRequested
-            ) {
-                val count = minOf(
-                    chunkSize,
-                    samples.size - offset
-                )
-
-                for (index in 0 until count) {
-                    val value = samples[offset + index]
-                        .coerceIn(-1.0f, 1.0f)
-
-                    pcmBuffer[index] = (
-                        value * 32767.0f
-                    ).toInt().toShort()
-                }
-
-                val written = track.write(
-                    pcmBuffer,
-                    0,
-                    count,
+            while (offset < samples.size && !stopRequested && !released) {
+                val written = audioTrack.write(
+                    samples,
+                    offset,
+                    samples.size - offset,
                     AudioTrack.WRITE_BLOCKING
                 )
 
                 if (written < 0) {
-                    throw IllegalStateException(
-                        "Error reproduciendo el audio TTS: $written"
-                    )
+                    throw IOException("Error reproduciendo el audio: $written")
                 }
+
+                if (written == 0) continue
 
                 offset += written
-
-                if (written == 0) break
             }
 
-            if (!stopRequested) {
+            if (!stopRequested && !released) {
+                val expectedFrames = samples.size
+                var waitedMs = 0L
+
                 while (
-                    track.playbackHeadPosition.toLong() <
-                    samples.size.toLong()
+                    audioTrack.playbackHeadPosition < expectedFrames &&
+                    !stopRequested &&
+                    !released &&
+                    waitedMs < 120_000L
                 ) {
                     Thread.sleep(20)
+                    waitedMs += 20
+                }
 
-                    if (stopRequested) break
+                if (!stopRequested && !released) {
+                    mainHandler.post {
+                        onCompleted?.invoke()
+                    }
                 }
             }
-
+        } catch (error: Exception) {
+            mainHandler.post {
+                onError?.invoke(error.message ?: "Error reproduciendo la voz.")
+            }
         } finally {
             try {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.stop()
-                }
+                track?.stop()
             } catch (_: Exception) {
             }
 
-            track.release()
+            try {
+                track?.release()
+            } catch (_: Exception) {
+            }
 
             if (activeTrack === track) {
                 activeTrack = null
-            }
-        }
-
-        if (!stopRequested) {
-            mainHandler.post {
-                onCompleted()
             }
         }
     }
