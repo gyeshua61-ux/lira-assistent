@@ -1,4 +1,3 @@
-
 'use strict';
 
 require('dotenv').config();
@@ -39,6 +38,11 @@ const { readVoiceConfig } = require('./voice/config');
 const { createVoiceService } = require('./voice/voice-service');
 const groqWhisper = require('./voice/providers/groq-whisper-stt');
 const elevenLabs = require('./voice/providers/elevenlabs-tts');
+
+// Proveedor de voz progresiva PCM para LIRA LIVE.
+const elevenLabsStreaming = require(
+  './voice/providers/elevenlabs-streaming-tts'
+);
 
 const {
   createConversationToken: createElevenLabsConversationToken
@@ -92,7 +96,12 @@ const voiceGroupAssistant = createGroupAssistant({
 const voiceService = createVoiceService({
   config: voiceConfig,
   speechToTextProvider: groqWhisper,
+
+  // Voz tradicional: se conserva para las funciones existentes.
   textToSpeechProvider: elevenLabs,
+
+  // Voz progresiva PCM: utilizada por LIRA LIVE.
+  streamingTextToSpeechProvider: elevenLabsStreaming,
 
   // LIRA Informática utiliza el cerebro principal existente.
   processInformaticaMessage: (
@@ -153,7 +162,6 @@ const chatRoute = createChatRouter({
 });
 
 app.set('trust proxy', 1);
-
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
