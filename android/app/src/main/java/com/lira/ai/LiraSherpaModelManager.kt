@@ -44,13 +44,12 @@ object LiraSherpaModelManager {
 
     fun isModelInstalled(context: Context): Boolean {
         val directory = getModelDirectory(context)
-
         val model = File(directory, MODEL_FILE)
         val tokens = File(directory, TOKENS_FILE)
 
         return directory.isDirectory &&
             model.isFile &&
-            model.length() >= MIN_MODEL_BYTES &&
+            model.length() in MIN_MODEL_BYTES..MAX_MODEL_BYTES &&
             tokens.isFile &&
             tokens.length() >= MIN_TOKENS_BYTES
     }
@@ -92,6 +91,12 @@ object LiraSherpaModelManager {
             )
         }
 
+        if (!parent.isDirectory) {
+            throw IllegalStateException(
+                "La ruta de instalación no es un directorio válido."
+            )
+        }
+
         val destination = getModelDirectory(context)
 
         val temporaryDirectory = File(
@@ -99,17 +104,25 @@ object LiraSherpaModelManager {
             "es-fastconformer-ctc-int8-installing"
         )
 
+        val backupDirectory = File(
+            parent,
+            "es-fastconformer-ctc-int8-backup"
+        )
+
         val archive = File(
             context.cacheDir,
             "lira-spanish-asr-model.tar.bz2"
         )
 
-        if (temporaryDirectory.exists()) {
-            temporaryDirectory.deleteRecursively()
-        }
+        temporaryDirectory.deleteRecursively()
+        archive.delete()
 
-        if (archive.exists()) {
-            archive.delete()
+        if (backupDirectory.exists()) {
+            if (!backupDirectory.deleteRecursively()) {
+                throw IllegalStateException(
+                    "No se pudo limpiar la copia anterior del modelo."
+                )
+            }
         }
 
         if (!temporaryDirectory.mkdirs()) {
@@ -117,6 +130,9 @@ object LiraSherpaModelManager {
                 "No se pudo preparar la instalación del modelo."
             )
         }
+
+        var previousModelMoved = false
+        var newModelInstalled = false
 
         try {
             downloadArchive(archive)
@@ -128,12 +144,14 @@ object LiraSherpaModelManager {
 
             validateModel(temporaryDirectory)
 
-            if (destination.exists() &&
-                !destination.deleteRecursively()
-            ) {
-                throw IllegalStateException(
-                    "No se pudo reemplazar la instalación anterior."
-                )
+            if (destination.exists()) {
+                if (!destination.renameTo(backupDirectory)) {
+                    throw IllegalStateException(
+                        "No se pudo proteger la instalación anterior."
+                    )
+                }
+
+                previousModelMoved = true
             }
 
             if (!temporaryDirectory.renameTo(destination)) {
@@ -142,11 +160,30 @@ object LiraSherpaModelManager {
                 )
             }
 
+            newModelInstalled = true
+
             if (!isModelInstalled(context)) {
                 throw IllegalStateException(
-                    "La instalación del modelo no superó la validación."
+                    "La instalación no superó la validación final."
                 )
             }
+
+            if (backupDirectory.exists()) {
+                backupDirectory.deleteRecursively()
+            }
+        } catch (error: Exception) {
+            if (newModelInstalled && destination.exists()) {
+                destination.deleteRecursively()
+            }
+
+            if (
+                previousModelMoved &&
+                backupDirectory.exists()
+            ) {
+                backupDirectory.renameTo(destination)
+            }
+
+            throw error
         } finally {
             archive.delete()
 
@@ -185,7 +222,7 @@ object LiraSherpaModelManager {
 
             if (contentLength > MAX_ARCHIVE_BYTES) {
                 throw IllegalStateException(
-                    "El paquete descargado supera el tamaño permitido."
+                    "El paquete supera el tamaño permitido."
                 )
             }
 
@@ -214,7 +251,8 @@ object LiraSherpaModelManager {
                 }
             }
 
-            if (!destination.isFile ||
+            if (
+                !destination.isFile ||
                 destination.length() == 0L
             ) {
                 throw IllegalStateException(
@@ -232,6 +270,7 @@ object LiraSherpaModelManager {
     ) {
         var modelExtracted = false
         var tokensExtracted = false
+        var totalExtracted = 0L
 
         FileInputStream(archive).use { fileInput ->
             BufferedInputStream(
@@ -247,8 +286,6 @@ object LiraSherpaModelManager {
                     TarArchiveInputStream(
                         bzipInput
                     ).use { tarInput ->
-
-                        var totalExtracted = 0L
 
                         while (true) {
                             val entry = tarInput.nextEntry
@@ -280,7 +317,11 @@ object LiraSherpaModelManager {
                                     TOKENS_FILE
 
                                 else -> null
-                            } ?: continue
+                            }
+
+                            if (targetName == null) {
+                                continue
+                            }
 
                             if (
                                 targetName == MODEL_FILE &&
@@ -296,7 +337,7 @@ object LiraSherpaModelManager {
                                 tokensExtracted
                             ) {
                                 throw IllegalStateException(
-                                    "El paquete contiene tokens duplicados."
+                                    "El paquete contiene vocabularios duplicados."
                                 )
                             }
 
@@ -335,13 +376,6 @@ object LiraSherpaModelManager {
                             } else {
                                 tokensExtracted = true
                             }
-
-                            if (
-                                modelExtracted &&
-                                tokensExtracted
-                            ) {
-                                break
-                            }
                         }
                     }
                 }
@@ -361,8 +395,7 @@ object LiraSherpaModelManager {
 
         if (
             !model.isFile ||
-            model.length() < MIN_MODEL_BYTES ||
-            model.length() > MAX_MODEL_BYTES
+            model.length() !in MIN_MODEL_BYTES..MAX_MODEL_BYTES
         ) {
             throw IllegalStateException(
                 "El archivo del modelo no superó la validación."
