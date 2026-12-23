@@ -1,8 +1,5 @@
 package com.lira.ai
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +38,7 @@ fun LiraVoiceConversationScreen(
     groupName: String? = null
 ) {
     val context = LocalContext.current
+
     val voiceOutput = remember(context) {
         LiraSherpaTts(context)
     }
@@ -71,21 +69,57 @@ fun LiraVoiceConversationScreen(
         mutableStateOf(false)
     }
 
+    var voiceRepliesEnabled by remember {
+        mutableStateOf(true)
+    }
+
+    var isSpeaking by remember {
+        mutableStateOf(false)
+    }
+
+    var lastReply by remember {
+        mutableStateOf("")
+    }
+
     val isGroupArea = area.trim().equals(
         "groups",
         ignoreCase = true
     )
 
+    fun stopVoiceOutput() {
+        voiceOutput.stop()
+        isSpeaking = false
+    }
+
     fun speakReply(reply: String) {
+        val cleanReply = reply.trim()
+
+        if (cleanReply.isBlank()) return
+
+        lastReply = cleanReply
+
+        if (!voiceRepliesEnabled) {
+            isSpeaking = false
+            statusText = "Respuesta recibida · voz desactivada"
+            return
+        }
+
+        stopVoiceOutput()
+        errorMessage = ""
+        statusText = "LIRA está preparando la voz..."
+
         voiceOutput.speak(
-            text = reply,
+            text = cleanReply,
             onStarted = {
+                isSpeaking = true
                 statusText = "LIRA está hablando..."
             },
             onCompleted = {
+                isSpeaking = false
                 statusText = "LIRA respondió"
             },
             onError = { error ->
+                isSpeaking = false
                 statusText = "Respuesta recibida"
                 errorMessage =
                     "No se pudo reproducir la respuesta con voz local: $error"
@@ -113,7 +147,7 @@ fun LiraVoiceConversationScreen(
             return
         }
 
-        voiceOutput.stop()
+        stopVoiceOutput()
         errorMessage = ""
         isProcessing = true
         statusText = "LIRA está pensando..."
@@ -214,16 +248,6 @@ fun LiraVoiceConversationScreen(
         }
     }
 
-    val microphonePermission = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            statusText = "Puedes comenzar a hablar"
-        } else {
-            errorMessage = "Debes permitir el acceso al micrófono."
-        }
-    }
-
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
@@ -242,7 +266,7 @@ fun LiraVoiceConversationScreen(
             ) {
                 TextButton(
                     onClick = {
-                        voiceOutput.stop()
+                        stopVoiceOutput()
                         onBack()
                     }
                 ) {
@@ -327,7 +351,10 @@ fun LiraVoiceConversationScreen(
                     color = VoiceSilver,
                     fontSize = 13.sp
                 )
-                                Row(
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(72.dp),
@@ -346,7 +373,7 @@ fun LiraVoiceConversationScreen(
                                 .padding(horizontal = 3.dp)
                                 .width(4.dp)
                                 .height(
-                                    (if (isProcessing) {
+                                    (if (isProcessing || isSpeaking) {
                                         height
                                     } else {
                                         height / 2
@@ -360,7 +387,90 @@ fun LiraVoiceConversationScreen(
                     }
                 }
 
-                if (conversation.isEmpty()) {
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            voiceRepliesEnabled = !voiceRepliesEnabled
+
+                            if (voiceRepliesEnabled) {
+                                statusText = "Respuestas por voz activadas"
+                            } else {
+                                stopVoiceOutput()
+                                statusText = "Respuestas por voz desactivadas"
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(
+                            horizontal = 5.dp,
+                            vertical = 8.dp
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = VoiceWhite
+                        )
+                    ) {
+                        Text(
+                            if (voiceRepliesEnabled) {
+                                "Voz: activada"
+                            } else {
+                                "Voz: apagada"
+                            },
+                            fontSize = 10.sp,
+                            maxLines = 2
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            stopVoiceOutput()
+                            statusText = "Reproducción detenida"
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = isSpeaking,
+                        contentPadding = PaddingValues(
+                            horizontal = 5.dp,
+                            vertical = 8.dp
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = VoiceWhite
+                        )
+                    ) {
+                        Text(
+                            "Detener",
+                            fontSize = 10.sp
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            speakReply(lastReply)
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = voiceRepliesEnabled &&
+                            lastReply.isNotBlank() &&
+                            !isProcessing,
+                        contentPadding = PaddingValues(
+                            horizontal = 5.dp,
+                            vertical = 8.dp
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = VoiceWhite
+                        )
+                    ) {
+                        Text(
+                            "Repetir",
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                                if (conversation.isEmpty()) {
                     Text(
                         "Puedes hablar conmigo o escribirme.",
                         color = VoiceMuted,
