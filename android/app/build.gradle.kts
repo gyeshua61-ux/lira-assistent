@@ -54,6 +54,9 @@ dependencies {
     // Reconocimiento local de voz.
     implementation("com.github.k2-fsa:sherpa-onnx:v2.0.4")
 
+    // Fonemización local para los modelos Piper.
+    implementation("com.github.csukuangfj.piper-phonemize:piper-phonemize:v1.6.1")
+
     // Extracción segura de archivos TAR.BZ2 del modelo local.
     implementation("org.apache.commons:commons-compress:1.27.1")
 
