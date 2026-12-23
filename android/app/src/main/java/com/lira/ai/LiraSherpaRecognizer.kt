@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -10,13 +9,14 @@ import com.k2fsa.sherpa.onnx.OfflineStream
 import java.io.File
 
 /**
- * Reconocimiento de voz local de LIRA mediante Sherpa-ONNX.
+ * Reconocimiento local de voz de LIRA.
  *
- * Modelo previsto:
- * sherpa-onnx-nemo-fast-conformer-ctc-es-1424
+ * Modelo:
+ * sherpa-onnx-nemo-fast-conformer-ctc-es-1424-int8
  *
- * El audio debe llegar como muestras PCM FloatArray
- * normalizadas entre -1.0 y 1.0, a 16000 Hz.
+ * Entrada:
+ * PCM FloatArray normalizado entre -1.0 y 1.0.
+ * Frecuencia: 16000 Hz.
  */
 class LiraSherpaRecognizer(
     modelDirectory: File,
@@ -25,7 +25,7 @@ class LiraSherpaRecognizer(
 ) {
 
     companion object {
-        private const val MODEL_FILE = "model.onnx"
+        private const val MODEL_FILE = "model.int8.onnx"
         private const val TOKENS_FILE = "tokens.txt"
     }
 
@@ -44,11 +44,11 @@ class LiraSherpaRecognizer(
         val tokensFile = File(modelDirectory, TOKENS_FILE)
 
         require(modelFile.isFile && modelFile.length() > 0L) {
-            "No se encontró el modelo de reconocimiento."
+            "No se encontró model.int8.onnx."
         }
 
         require(tokensFile.isFile && tokensFile.length() > 0L) {
-            "No se encontró el archivo de tokens."
+            "No se encontró tokens.txt."
         }
 
         val modelConfig = OfflineModelConfig(
@@ -74,9 +74,6 @@ class LiraSherpaRecognizer(
         )
     }
 
-    /**
-     * Convierte muestras PCM en texto.
-     */
     @Synchronized
     fun transcribe(samples: FloatArray): String {
         require(samples.isNotEmpty()) {
@@ -85,7 +82,7 @@ class LiraSherpaRecognizer(
 
         val activeRecognizer = recognizer
             ?: throw IllegalStateException(
-                "El reconocedor local de LIRA no está inicializado."
+                "El reconocedor local no está inicializado."
             )
 
         val cleanSamples = FloatArray(samples.size) { index ->
@@ -111,9 +108,6 @@ class LiraSherpaRecognizer(
         }
     }
 
-    /**
-     * Libera los recursos nativos del reconocedor.
-     */
     @Synchronized
     fun release() {
         val activeRecognizer = recognizer
