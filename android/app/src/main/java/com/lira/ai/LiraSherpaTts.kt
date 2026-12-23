@@ -133,14 +133,16 @@ class LiraSherpaTts(context: Context) {
                         return@execute
                     }
 
+                    val generationConfig = GenerationConfig().apply {
+                        setSid(SPEAKER_ID)
+                        setSpeed(SPEECH_SPEED)
+                        setNumSteps(NUM_STEPS)
+                        setExtra(mapOf("lang" to "es"))
+                    }
+
                     val generated = engine.generateWithConfig(
-                        text = cleanText,
-                        config = GenerationConfig(
-                            sid = SPEAKER_ID,
-                            speed = SPEECH_SPEED,
-                            numSteps = NUM_STEPS,
-                            extra = mapOf("lang" to "es")
-                        )
+                        cleanText,
+                        generationConfig
                     )
 
                     if (generated.samples.isEmpty()) {
@@ -194,9 +196,7 @@ class LiraSherpaTts(context: Context) {
         val voiceStyle: File
     )
 
-    private fun findModelFiles(
-        root: File
-    ): ModelFiles? {
+    private fun findModelFiles(root: File): ModelFiles? {
         if (!root.isDirectory) return null
 
         val durationPredictor =
@@ -231,8 +231,7 @@ class LiraSherpaTts(context: Context) {
         )
 
         if (requiredFiles.any {
-                !it.isFile ||
-                    it.length() < MIN_MODEL_FILE_BYTES
+                !it.isFile || it.length() < MIN_MODEL_FILE_BYTES
             }
         ) {
             return null
@@ -285,36 +284,45 @@ class LiraSherpaTts(context: Context) {
             )
 
         val supertonicConfig =
-            OfflineTtsSupertonicModelConfig(
-                durationPredictor =
-                    files.durationPredictor.absolutePath,
-                textEncoder =
-                    files.textEncoder.absolutePath,
-                vectorEstimator =
-                    files.vectorEstimator.absolutePath,
-                vocoder =
-                    files.vocoder.absolutePath,
-                ttsJson =
-                    files.ttsJson.absolutePath,
-                unicodeIndexer =
-                    files.unicodeIndexer.absolutePath,
-                voiceStyle =
+            OfflineTtsSupertonicModelConfig.builder()
+                .setDurationPredictor(
+                    files.durationPredictor.absolutePath
+                )
+                .setTextEncoder(
+                    files.textEncoder.absolutePath
+                )
+                .setVectorEstimator(
+                    files.vectorEstimator.absolutePath
+                )
+                .setVocoder(
+                    files.vocoder.absolutePath
+                )
+                .setTtsJson(
+                    files.ttsJson.absolutePath
+                )
+                .setUnicodeIndexer(
+                    files.unicodeIndexer.absolutePath
+                )
+                .setVoiceStyle(
                     files.voiceStyle.absolutePath
-            )
+                )
+                .build()
 
-        val modelConfig = OfflineTtsModelConfig(
-            supertonic = supertonicConfig,
-            numThreads = NUM_THREADS,
-            debug = false,
-            provider = "cpu"
-        )
+        val modelConfig =
+            OfflineTtsModelConfig.builder()
+                .setSupertonic(supertonicConfig)
+                .setNumThreads(NUM_THREADS)
+                .setDebug(false)
+                .setProvider("cpu")
+                .build()
 
-        val config = OfflineTtsConfig(
-            model = modelConfig,
-            maxNumSentences = 1
-        )
+        val config =
+            OfflineTtsConfig.builder()
+                .setModel(modelConfig)
+                .setMaxNumSentences(1)
+                .build()
 
-        val engine = OfflineTts(config = config)
+        val engine = OfflineTts(config)
 
         tts = engine
 
@@ -385,9 +393,7 @@ class LiraSherpaTts(context: Context) {
                     backupDirectory.renameTo(modelDirectory)
                 }
 
-                throw IOException(
-                    "No se pudo instalar el modelo."
-                )
+                throw IOException("No se pudo instalar el modelo.")
             }
 
             if (!isModelInstalled()) {
@@ -422,8 +428,8 @@ class LiraSherpaTts(context: Context) {
         val connection =
             URL(MODEL_URL).openConnection() as HttpURLConnection
 
-        connection.connectTimeout = 30_000
-        connection.readTimeout = 60_000
+        connection.connectTimeout = 30000
+        connection.readTimeout = 60000
         connection.requestMethod = "GET"
         connection.instanceFollowRedirects = true
 
@@ -577,14 +583,12 @@ class LiraSherpaTts(context: Context) {
     private fun playAudio(
         samples: FloatArray,
         sampleRate: Int,
-        onStarted: (() -> Unit)?,
-        onCompleted: (() -> Unit)?,
-        onError: ((String) -> Unit)?
+        onStarted: () -> Unit,
+        onCompleted: () -> Unit,
+        onError: (String) -> Unit
     ) {
         if (samples.isEmpty() || sampleRate <= 0) {
-            onError?.invoke(
-                "La voz generada no contiene audio válido."
-            )
+            onError("La voz generada no contiene audio válido.")
             return
         }
 
@@ -651,7 +655,7 @@ class LiraSherpaTts(context: Context) {
             audioTrack.play()
 
             mainHandler.post {
-                onStarted?.invoke()
+                onStarted()
             }
 
             var offset = 0
@@ -687,7 +691,7 @@ class LiraSherpaTts(context: Context) {
                     audioTrack.playbackHeadPosition < expectedFrames &&
                     !stopRequested &&
                     !released &&
-                    waitedMs < 120_000L
+                    waitedMs < 120000L
                 ) {
                     Thread.sleep(20)
                     waitedMs += 20
@@ -699,14 +703,14 @@ class LiraSherpaTts(context: Context) {
                     audioTrack.playbackHeadPosition >= expectedFrames
                 ) {
                     mainHandler.post {
-                        onCompleted?.invoke()
+                        onCompleted()
                     }
                 }
             }
         } catch (error: Exception) {
             if (!stopRequested && !released) {
                 mainHandler.post {
-                    onError?.invoke(
+                    onError(
                         error.localizedMessage
                             ?: "Error reproduciendo el audio."
                     )
