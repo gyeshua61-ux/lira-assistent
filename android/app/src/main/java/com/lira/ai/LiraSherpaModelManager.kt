@@ -36,6 +36,7 @@ object LiraSherpaModelManager {
     private const val MAX_DOWNLOAD_ATTEMPTS = 4
     private const val CONNECT_TIMEOUT_MS = 30000
     private const val READ_TIMEOUT_MS = 120000
+    private const val PROGRESS_INTERVAL_BYTES = 256L * 1024L
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -61,6 +62,7 @@ object LiraSherpaModelManager {
 
     fun ensureModel(
         context: Context,
+        onProgress: (String, Long, Long) -> Unit = { _, _, _ -> },
         callback: (Result<File>) -> Unit
     ) {
         val appContext = context.applicationContext
@@ -68,9 +70,15 @@ object LiraSherpaModelManager {
         executor.execute {
             val result = try {
                 if (isModelInstalled(appContext)) {
+                    reportProgress(
+                        onProgress,
+                        "El reconocimiento local ya está preparado.",
+                        1L,
+                        1L
+                    )
                     Result.success(getModelDirectory(appContext))
                 } else {
-                    installModel(appContext)
+                    installModel(appContext, onProgress)
                     Result.success(getModelDirectory(appContext))
                 }
             } catch (error: Exception) {
@@ -83,8 +91,26 @@ object LiraSherpaModelManager {
         }
     }
 
+    private fun reportProgress(
+        callback: (String, Long, Long) -> Unit,
+        phase: String,
+        downloaded: Long,
+        total: Long
+    ) {
+        mainHandler.post {
+            callback(
+                phase,
+                downloaded.coerceAtLeast(0L),
+                total.coerceAtLeast(0L)
+            )
+        }
+    }
+
     @Synchronized
-    private fun installModel(context: Context) {
+    private fun installModel(
+        context: Context,
+        onProgress: (String, Long, Long) -> Unit
+    ) {
         val parent = File(
             context.filesDir,
             "lira/voice/asr"
@@ -139,11 +165,26 @@ object LiraSherpaModelManager {
         var newModelInstalled = false
 
         try {
-            downloadArchive(archive)
+            downloadArchive(archive, onProgress)
+
+            reportProgress(
+                onProgress,
+                "Descarga completada. Extrayendo el modelo...",
+                0L,
+                0L
+            )
 
             extractRequiredFiles(
                 archive = archive,
-                outputDirectory = temporaryDirectory
+                outputDirectory = temporaryDirectory,
+                onProgress = onProgress
+            )
+
+            reportProgress(
+                onProgress,
+                "Verificando los archivos del reconocimiento...",
+                0L,
+                0L
             )
 
             validateModel(temporaryDirectory)
@@ -175,6 +216,13 @@ object LiraSherpaModelManager {
             if (backupDirectory.exists()) {
                 backupDirectory.deleteRecursively()
             }
+
+            reportProgress(
+                onProgress,
+                "Reconocimiento local preparado.",
+                1L,
+                1L
+            )
         } catch (error: Exception) {
             if (newModelInstalled && destination.exists()) {
                 destination.deleteRecursively()
@@ -197,7 +245,10 @@ object LiraSherpaModelManager {
         }
     }
 
-    private fun downloadArchive(destination: File) {
+    private fun downloadArchive(
+        destination: File,
+        onProgress: (String, Long, Long) -> Unit
+    ) {
         val partialFile = File(
             destination.parentFile,
             destination.name + ".part"
@@ -207,7 +258,18 @@ object LiraSherpaModelManager {
 
         for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
             try {
-                downloadAttempt(partialFile)
+                reportProgress(
+                    onProgress,
+                    if (attempt == 1) {
+                        "Conectando con el servidor del modelo..."
+                    } else {
+                        "Reintentando descarga ($attempt/$MAX_DOWNLOAD_ATTEMPTS)..."
+                    },
+                    if (partialFile.exists()) partialFile.length() else 0L,
+                    0L
+                )
+
+                downloadAttempt(partialFile, onProgress)
 
                 if (
                     !partialFile.isFile ||
@@ -244,6 +306,13 @@ object LiraSherpaModelManager {
                     break
                 }
 
+                reportProgress(
+                    onProgress,
+                    "La descarga se interrumpió. Preparando otro intento...",
+                    if (partialFile.exists()) partialFile.length() else 0L,
+                    0L
+                )
+
                 try {
                     Thread.sleep(1500L * attempt)
                 } catch (_: InterruptedException) {
@@ -257,14 +326,17 @@ object LiraSherpaModelManager {
         }
 
         throw IOException(
-            "No se pudo completar la descarga del modelo después de " +
+            "No se pudo completar la descarga después de " +
                 "$MAX_DOWNLOAD_ATTEMPTS intentos. " +
                 (lastError?.localizedMessage ?: "Error desconocido."),
             lastError
         )
     }
 
-    private fun downloadAttempt(partialFile: File) {
+    private fun downloadAttempt(
+        partialFile: File,
+        onProgress: (String, Long, Long) -> Unit
+    ) {
         val existingBytes = if (partialFile.isFile) {
             partialFile.length()
         } else {
@@ -327,6 +399,7 @@ object LiraSherpaModelManager {
             }
 
             val append = status == HttpURLConnection.HTTP_PARTIAL
+            var totalBytes = 0L
 
             if (append) {
                 val contentRange =
@@ -353,9 +426,9 @@ object LiraSherpaModelManager {
                 }
 
                 if (totalText != "*") {
-                    val totalSize = totalText.toLong()
+                    totalBytes = totalText.toLong()
 
-                    if (totalSize > MAX_ARCHIVE_BYTES) {
+                    if (totalBytes > MAX_ARCHIVE_BYTES) {
                         throw IOException(
                             "El paquete supera el tamaño permitido."
                         )
@@ -383,6 +456,10 @@ object LiraSherpaModelManager {
                 0L
             }
 
+            if (totalBytes <= 0L && contentLength > 0L) {
+                totalBytes = initialSize + contentLength
+            }
+
             if (
                 contentLength > 0L &&
                 initialSize + contentLength > MAX_ARCHIVE_BYTES
@@ -393,6 +470,14 @@ object LiraSherpaModelManager {
             }
 
             var receivedBytes = 0L
+            var lastReportedBytes = 0L
+
+            reportProgress(
+                onProgress,
+                "Descargando modelo de reconocimiento...",
+                initialSize,
+                totalBytes
+            )
 
             connection.inputStream.use { input ->
                 FileOutputStream(
@@ -418,6 +503,20 @@ object LiraSherpaModelManager {
                         }
 
                         output.write(buffer, 0, count)
+
+                        if (
+                            receivedBytes - lastReportedBytes >=
+                            PROGRESS_INTERVAL_BYTES
+                        ) {
+                            lastReportedBytes = receivedBytes
+
+                            reportProgress(
+                                onProgress,
+                                "Descargando modelo de reconocimiento...",
+                                initialSize + receivedBytes,
+                                totalBytes
+                            )
+                        }
                     }
 
                     output.flush()
@@ -456,13 +555,21 @@ object LiraSherpaModelManager {
                     }
                 }
             }
+
+            reportProgress(
+                onProgress,
+                "Descarga del modelo completada.",
+                initialSize + receivedBytes,
+                totalBytes
+            )
         } finally {
             connection.disconnect()
         }
     }
         private fun extractRequiredFiles(
         archive: File,
-        outputDirectory: File
+        outputDirectory: File,
+        onProgress: (String, Long, Long) -> Unit
     ) {
         var modelExtracted = false
         var tokensExtracted = false
@@ -537,6 +644,17 @@ object LiraSherpaModelManager {
                                 )
                             }
 
+                            reportProgress(
+                                onProgress,
+                                if (targetName == MODEL_FILE) {
+                                    "Extrayendo el modelo de reconocimiento..."
+                                } else {
+                                    "Extrayendo el vocabulario..."
+                                },
+                                0L,
+                                0L
+                            )
+
                             val target = File(
                                 outputDirectory,
                                 targetName
@@ -565,6 +683,7 @@ object LiraSherpaModelManager {
                                 }
 
                                 output.flush()
+                                output.fd.sync()
                             }
 
                             if (targetName == MODEL_FILE) {
