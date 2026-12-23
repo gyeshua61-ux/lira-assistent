@@ -51,13 +51,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
-    // Reconocimiento local de voz.
+    // Sherpa-ONNX: reconocimiento y síntesis local.
     implementation("com.github.k2-fsa:sherpa-onnx:v2.0.4")
 
-    // Fonemización local para los modelos Piper.
-    implementation("com.github.csukuangfj.piper-phonemize:piper-phonemize:v1.6.1")
-
-    // Extracción segura de archivos TAR.BZ2 del modelo local.
+    // Extracción segura de modelos TAR.BZ2.
     implementation("org.apache.commons:commons-compress:1.27.1")
 
     // Se conserva durante la migración.
