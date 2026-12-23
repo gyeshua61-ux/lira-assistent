@@ -6,6 +6,7 @@ const DEFAULTS = Object.freeze({
   groqModel: 'whisper-large-v3-turbo',
   elevenLabsModel: 'eleven_multilingual_v2',
   elevenLabsOutputFormat: 'mp3_44100_128',
+  elevenLabsStreamingOutputFormat: 'pcm_24000',
   maxAudioBytes: 20 * 1024 * 1024,
   maxAudioDurationSeconds: 300,
   maxTextCharacters: 5000
@@ -86,10 +87,21 @@ function readVoiceConfig(env = process.env) {
       model: String(
         env.ELEVENLABS_MODEL_ID || DEFAULTS.elevenLabsModel
       ).trim(),
+
+      // Formato de la voz tradicional.
       outputFormat: String(
         env.ELEVENLABS_OUTPUT_FORMAT ||
         DEFAULTS.elevenLabsOutputFormat
       ).trim(),
+
+      // Formato fijo del flujo de LIRA LIVE.
+      // Android reproduce PCM16 mono a 24 kHz.
+      streamingOutputFormat:
+        DEFAULTS.elevenLabsStreamingOutputFormat,
+
+      streamingSampleRate: 24000,
+      streamingChannels: 1,
+
       endpointBaseUrl: 'https://api.elevenlabs.io/v1',
       maxTextCharacters
     })
