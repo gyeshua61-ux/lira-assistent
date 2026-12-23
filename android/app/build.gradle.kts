@@ -51,18 +51,18 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
-    // Sherpa-ONNX: motor local de reconocimiento y procesamiento de voz.
-    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5")
+    // Sherpa-ONNX: reconocimiento y procesamiento local de voz.
+    implementation("com.github.k2-fsa:sherpa-onnx:v2.0.4")
 
-    // ElevenLabs se conserva temporalmente durante la migración.
+    // Se conserva durante la migración.
     implementation("io.elevenlabs:elevenlabs-android:0.15.0")
 
-    // Media3: reproducción de vídeo y audio.
+    // Media3.
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-transformer:$media3Version")
 
-    // LiveKit: llamadas privadas de voz y vídeo.
+    // LiveKit.
     implementation("io.livekit:livekit-android:2.32.0")
 
     // Android Core-Telecom.
