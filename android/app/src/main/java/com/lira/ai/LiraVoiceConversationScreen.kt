@@ -1,5 +1,11 @@
 package com.lira.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +21,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONObject
+import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 private val VoiceBlack = Color(0xFF090A0D)
 private val VoiceGraphite = Color(0xFF17191D)
@@ -38,23 +46,21 @@ fun LiraVoiceConversationScreen(
     groupName: String? = null
 ) {
     val context = LocalContext.current
-
-    val voiceOutput = remember(context) {
-        LiraSherpaTts(context)
+    val mainHandler = remember {
+        Handler(Looper.getMainLooper())
     }
 
-    DisposableEffect(voiceOutput) {
-        onDispose {
-            voiceOutput.release()
-        }
-    }
+    val isGroupArea = area.trim().equals(
+        "groups",
+        ignoreCase = true
+    )
 
     val conversation = remember {
         mutableStateListOf<VoiceLine>()
     }
 
     var statusText by remember {
-        mutableStateOf("Estoy aquí")
+        mutableStateOf("Preparando LIRA LIVE...")
     }
 
     var errorMessage by remember {
@@ -65,76 +71,162 @@ fun LiraVoiceConversationScreen(
         mutableStateOf("")
     }
 
-    var isProcessing by remember {
+    var isLiveActive by remember {
         mutableStateOf(false)
     }
 
-    var voiceRepliesEnabled by remember {
-        mutableStateOf(true)
+    var isProcessing by remember {
+        mutableStateOf(false)
     }
 
     var isSpeaking by remember {
         mutableStateOf(false)
     }
 
-    var lastReply by remember {
-        mutableStateOf("")
+    var isListening by remember {
+        mutableStateOf(false)
     }
 
-    val isGroupArea = area.trim().equals(
-        "groups",
-        ignoreCase = true
-    )
-
-    fun stopVoiceOutput() {
-        voiceOutput.stop()
-        isSpeaking = false
+    var pendingTranscript by remember {
+        mutableStateOf<String?>(null)
     }
 
-    fun speakReply(reply: String) {
-        val cleanReply = reply.trim()
+    val activePlaybackId = remember {
+        AtomicLong(-1L)
+    }
 
-        if (cleanReply.isBlank()) return
+    val activeRequest = remember {
+        AtomicReference<LiraLiveApiRequest?>(null)
+    }
 
-        lastReply = cleanReply
+    val playback = remember {
+        LiraLivePlaybackController()
+    }
 
-        if (!voiceRepliesEnabled) {
-            isSpeaking = false
-            statusText = "Respuesta recibida · voz desactivada"
-            return
-        }
-
-        stopVoiceOutput()
-        errorMessage = ""
-        statusText = "LIRA está preparando la voz..."
-
-        voiceOutput.speak(
-            text = cleanReply,
-            onStarted = {
-                isSpeaking = true
-                statusText = "LIRA está hablando..."
+    val liveSession = remember(context) {
+        LiraLiveSessionController(
+            context = context,
+            onStatus = { message ->
+                statusText = message
+                isListening = message.contains(
+                    "escuchando",
+                    ignoreCase = true
+                )
             },
-            onCompleted = {
+            onSpeechStarted = {
+                activePlaybackId.set(-1L)
+
+                activeRequest.getAndSet(null)?.cancel()
+
+                playback.interruptForUserSpeech()
+
                 isSpeaking = false
-                statusText = "LIRA respondió"
+                statusText = "Te estoy escuchando..."
             },
-            onError = { error ->
-                isSpeaking = false
-                statusText = "Respuesta recibida"
-                errorMessage =
-                    "No se pudo reproducir la respuesta con voz local: $error"
+            onTranscript = { transcript ->
+                val cleanTranscript = transcript.trim()
+
+                if (cleanTranscript.isNotBlank()) {
+                    pendingTranscript = cleanTranscript
+                }
+            },
+            onError = { message ->
+                errorMessage = message
+                statusText = "Problema en el reconocimiento"
             }
         )
     }
 
-    fun sendToLira(rawMessage: String) {
-        val cleanMessage = rawMessage.trim()
+    val audioFocus = remember(context) {
+        LiraLiveAudioFocus(
+            context = context,
+            onFocusLost = {
+                activePlaybackId.set(-1L)
+                playback.interruptForUserSpeech()
+                isSpeaking = false
+                statusText = "Audio interrumpido por el sistema"
+            },
+            onFocusGained = {
+                if (isLiveActive && !liveSession.isListening()) {
+                    liveSession.startListening()
+                }
+            },
+            onFocusDucked = { ducked ->
+                // La salida mantiene el volumen del sistema.
+            }
+        )
+    }
 
-        if (cleanMessage.isBlank() || isProcessing) {
+    fun stopLive() {
+        isLiveActive = false
+        isListening = false
+        isProcessing = false
+        isSpeaking = false
+
+        pendingTranscript = null
+
+        activePlaybackId.set(-1L)
+
+        activeRequest.getAndSet(null)?.cancel()
+
+        playback.stopPlayback()
+
+        liveSession.stopListening()
+
+        audioFocus.abandonFocus()
+
+        LiraLiveForegroundService.stop(context)
+
+        statusText = "LIRA LIVE finalizado"
+    }
+
+    fun startLive() {
+        if (isLiveActive) {
             return
         }
 
-        if (cleanMessage.length > 10000) {
+        if (isGroupArea && groupId.isNullOrBlank()) {
+            errorMessage =
+                "No se recibió el identificador de la comunidad."
+            statusText = "No se pudo iniciar LIRA LIVE"
+            return
+        }
+
+        errorMessage = ""
+
+        val focusGranted = audioFocus.requestFocus()
+
+        if (!focusGranted && !audioFocus.isFocusRequested()) {
+            errorMessage =
+                "Android no concedió el enfoque de audio."
+            statusText = "No se pudo iniciar el audio"
+            return
+        }
+
+        isLiveActive = true
+        statusText = "Iniciando conversación..."
+
+        LiraLiveForegroundService.start(context)
+
+        if (focusGranted) {
+            liveSession.startListening()
+        } else {
+            statusText = "Esperando disponibilidad del audio..."
+        }
+    }
+
+    fun sendLiveTurn(rawText: String) {
+        val cleanText = rawText.trim()
+
+        if (
+            cleanText.isBlank() ||
+            !isLiveActive ||
+            isProcessing
+        ) {
+            return
+        }
+
+        if (cleanText.length > 10000) {
             errorMessage =
                 "El mensaje supera el límite de 10000 caracteres."
             return
@@ -143,112 +235,154 @@ fun LiraVoiceConversationScreen(
         if (isGroupArea && groupId.isNullOrBlank()) {
             errorMessage =
                 "No se recibió el identificador de la comunidad."
-            statusText = "No se pudo conectar con LIRA"
             return
         }
 
-        stopVoiceOutput()
         errorMessage = ""
         isProcessing = true
-        statusText = "LIRA está pensando..."
+        isSpeaking = false
+
+        activePlaybackId.set(-1L)
+        activeRequest.getAndSet(null)?.cancel()
+        playback.stopPlayback()
 
         conversation.add(
             VoiceLine(
                 role = "user",
-                content = cleanMessage
+                content = cleanText
             )
         )
 
-        if (isGroupArea) {
-            LiraGroupAssistantApi.sendMessage(
-                groupId = groupId!!,
-                message = cleanMessage
-            ) { result ->
-                result.fold(
-                    onSuccess = { response ->
-                        val responseObject =
-                            response.result as? JSONObject
-
-                        val reply = responseObject
-                            ?.optString("reply")
-                            ?.trim()
-                            .orEmpty()
-
-                        if (reply.isNotBlank()) {
-                            conversation.add(
-                                VoiceLine(
-                                    role = "assistant",
-                                    content = reply
-                                )
-                            )
-
-                            errorMessage = ""
-                            speakReply(reply)
-                        } else {
-                            statusText = "Respuesta no disponible"
-                            errorMessage =
-                                "El servidor no devolvió el texto de respuesta de LIRA."
-                        }
-
-                        isProcessing = false
-                    },
-                    onFailure = { error ->
-                        isProcessing = false
-                        statusText = "No se pudo conectar con LIRA"
-                        errorMessage = error.localizedMessage
-                            ?: "No se pudo enviar el mensaje a LIRA Grupos."
-                    }
+        val history = conversation
+            .dropLast(1)
+            .map { line ->
+                LiraLiveMessage(
+                    role = line.role,
+                    content = line.content
                 )
             }
-        } else {
-            val history = conversation
-                .dropLast(1)
-                .map { line ->
-                    LiraChatMessage(
-                        role = line.role,
-                        content = line.content
+            .takeLast(30)
+
+        val playbackId = playback.beginPlayback()
+
+        if (playbackId == null) {
+            isProcessing = false
+            errorMessage =
+                "No se pudo iniciar la salida de audio de LIRA."
+            statusText = "Error de reproducción"
+            return
+        }
+
+        activePlaybackId.set(playbackId)
+
+        statusText = "LIRA está preparando su respuesta..."
+
+        val request = LiraLiveApi.sendTurn(
+            text = cleanText,
+            history = history,
+            area = if (isGroupArea) "groups" else "informatica",
+            groupId = groupId,
+            onAudioChunk = { chunk ->
+                if (
+                    activePlaybackId.get() == playbackId &&
+                    isLiveActive
+                ) {
+                    playback.writeAudioChunk(
+                        playbackId,
+                        chunk,
+                        0,
+                        chunk.size
                     )
-                }
-                .takeLast(30)
 
-            LiraApiClient.sendMessage(
-                message = cleanMessage,
-                history = history
-            ) { result ->
-                result.fold(
-                    onSuccess = { reply ->
-                        val cleanReply = reply.trim()
-
-                        if (cleanReply.isNotBlank()) {
-                            conversation.add(
-                                VoiceLine(
-                                    role = "assistant",
-                                    content = cleanReply
-                                )
-                            )
-
-                            errorMessage = ""
-                            speakReply(cleanReply)
-                        } else {
-                            statusText = "Respuesta no disponible"
-                            errorMessage =
-                                "LIRA no devolvió una respuesta válida."
+                    mainHandler.post {
+                        if (
+                            activePlaybackId.get() == playbackId &&
+                            isLiveActive
+                        ) {
+                            isSpeaking = true
+                            statusText = "LIRA está hablando..."
                         }
-
-                        isProcessing = false
-                    },
-                    onFailure = { error ->
-                        isProcessing = false
-                        statusText = "No se pudo conectar con LIRA"
-                        errorMessage = error.localizedMessage
-                            ?: "No se pudo enviar el mensaje a LIRA."
                     }
-                )
+                }
+            },
+            onComplete = {
+                if (activePlaybackId.get() == playbackId) {
+                    playback.finishPlayback(playbackId)
+                    activePlaybackId.set(-1L)
+                    isSpeaking = false
+                    isProcessing = false
+                    statusText = "LIRA respondió"
+                }
+            },
+            onError = { message ->
+                if (activePlaybackId.get() == playbackId) {
+                    playback.stopPlayback()
+                    activePlaybackId.set(-1L)
+                    isSpeaking = false
+                    isProcessing = false
+                    errorMessage = message
+                    statusText = "No se pudo completar la respuesta"
+                }
             }
+        )
+
+        activeRequest.set(request)
+    }
+
+    val microphonePermissionLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                startLive()
+            } else {
+                errorMessage =
+                    "LIRA LIVE necesita permiso para utilizar el micrófono."
+                statusText = "Permiso de micrófono denegado"
+            }
+        }
+
+    fun requestMicrophoneAndStart() {
+        val permissionGranted =
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+
+        if (permissionGranted) {
+            startLive()
+        } else {
+            microphonePermissionLauncher.launch(
+                Manifest.permission.RECORD_AUDIO
+            )
         }
     }
 
-    Surface(
+    LaunchedEffect(pendingTranscript) {
+        val transcript = pendingTranscript ?: return@LaunchedEffect
+
+        pendingTranscript = null
+
+        if (isLiveActive) {
+            sendLiveTurn(transcript)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activePlaybackId.set(-1L)
+            activeRequest.getAndSet(null)?.cancel()
+
+            playback.close()
+            liveSession.close()
+            audioFocus.close()
+
+            LiraLiveForegroundService.stop(context)
+        }
+    }
+
+    // La interfaz continúa en la parte 2.
+        Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
     ) {
@@ -266,7 +400,7 @@ fun LiraVoiceConversationScreen(
             ) {
                 TextButton(
                     onClick = {
-                        stopVoiceOutput()
+                        stopLive()
                         onBack()
                     }
                 ) {
@@ -289,12 +423,23 @@ fun LiraVoiceConversationScreen(
 
                     Text(
                         if (isGroupArea) {
-                            "Voz de la comunidad · ${groupName ?: "Grupo"}"
+                            "LIRA LIVE · ${groupName ?: "Grupo"}"
                         } else {
-                            "Conversación con LIRA"
+                            "LIRA LIVE · Conversación"
                         },
                         color = VoiceMuted,
                         fontSize = 11.sp
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                if (isLiveActive) {
+                    Text(
+                        "LIVE",
+                        color = Color(0xFFE4777D),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -373,7 +518,11 @@ fun LiraVoiceConversationScreen(
                                 .padding(horizontal = 3.dp)
                                 .width(4.dp)
                                 .height(
-                                    (if (isProcessing || isSpeaking) {
+                                    (if (
+                                        isListening ||
+                                        isProcessing ||
+                                        isSpeaking
+                                    ) {
                                         height
                                     } else {
                                         height / 2
@@ -387,92 +536,65 @@ fun LiraVoiceConversationScreen(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(16.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Button(
+                    onClick = {
+                        if (isLiveActive) {
+                            stopLive()
+                        } else {
+                            requestMicrophoneAndStart()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isLiveActive) {
+                            Color(0xFF713B40)
+                        } else {
+                            VoiceCharcoal
+                        },
+                        contentColor = VoiceWhite
+                    ),
+                    shape = RoundedCornerShape(18.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            voiceRepliesEnabled = !voiceRepliesEnabled
-
-                            if (voiceRepliesEnabled) {
-                                statusText = "Respuestas por voz activadas"
-                            } else {
-                                stopVoiceOutput()
-                                statusText = "Respuestas por voz desactivadas"
-                            }
+                    Text(
+                        if (isLiveActive) {
+                            "Finalizar conversación LIVE"
+                        } else {
+                            "Iniciar conversación LIVE"
                         },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(
-                            horizontal = 5.dp,
-                            vertical = 8.dp
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = VoiceWhite
-                        )
-                    ) {
-                        Text(
-                            if (voiceRepliesEnabled) {
-                                "Voz: activada"
-                            } else {
-                                "Voz: apagada"
-                            },
-                            fontSize = 10.sp,
-                            maxLines = 2
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            stopVoiceOutput()
-                            statusText = "Reproducción detenida"
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = isSpeaking,
-                        contentPadding = PaddingValues(
-                            horizontal = 5.dp,
-                            vertical = 8.dp
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = VoiceWhite
-                        )
-                    ) {
-                        Text(
-                            "Detener",
-                            fontSize = 10.sp
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            speakReply(lastReply)
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = voiceRepliesEnabled &&
-                            lastReply.isNotBlank() &&
-                            !isProcessing,
-                        contentPadding = PaddingValues(
-                            horizontal = 5.dp,
-                            vertical = 8.dp
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = VoiceWhite
-                        )
-                    ) {
-                        Text(
-                            "Repetir",
-                            fontSize = 10.sp
-                        )
-                    }
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
-                Spacer(Modifier.height(18.dp))
-                                if (conversation.isEmpty()) {
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        activePlaybackId.set(-1L)
+                        activeRequest.getAndSet(null)?.cancel()
+                        playback.interruptForUserSpeech()
+                        isSpeaking = false
+                        isProcessing = false
+                        statusText = "Respuesta interrumpida"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = isSpeaking || isProcessing,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = VoiceWhite
+                    )
+                ) {
+                    Text("Interrumpir respuesta")
+                }
+
+                Spacer(Modifier.height(20.dp))
+
+                if (conversation.isEmpty()) {
                     Text(
-                        "Puedes hablar conmigo o escribirme.",
+                        "Cuando inicies LIRA LIVE podrás hablar normalmente.",
                         color = VoiceMuted,
                         fontSize = 12.sp
                     )
@@ -480,7 +602,7 @@ fun LiraVoiceConversationScreen(
                     Spacer(Modifier.height(7.dp))
 
                     Text(
-                        "El reconocimiento se realiza en tu teléfono.",
+                        "LIRA escucha desde el micrófono y responde con voz.",
                         color = VoiceMuted,
                         fontSize = 11.sp
                     )
@@ -558,17 +680,6 @@ fun LiraVoiceConversationScreen(
                 Spacer(Modifier.height(20.dp))
             }
 
-            LiraVoiceCapture(
-                modifier = Modifier.padding(bottom = 10.dp),
-                onTranscription = { transcription ->
-                    sendToLira(transcription)
-                },
-                onError = { error ->
-                    errorMessage = error
-                    statusText = "No se pudo reconocer la voz"
-                }
-            )
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -577,51 +688,53 @@ fun LiraVoiceConversationScreen(
             ) {
                 OutlinedTextField(
                     value = messageText,
-                    onValueChange = {
-                        messageText = it
+                    onValueChange = { value ->
+                        messageText = value
                     },
                     modifier = Modifier.weight(1f),
+                    enabled = isLiveActive && !isProcessing,
                     placeholder = {
                         Text(
-                            "Escribe a LIRA...",
+                            "Escribir a LIRA...",
                             color = VoiceMuted
                         )
                     },
-                    enabled = !isProcessing,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = VoiceWhite,
                         unfocusedTextColor = VoiceWhite,
                         focusedBorderColor = VoiceSilver,
                         unfocusedBorderColor = VoiceCharcoal,
                         cursorColor = VoiceWhite
-                    )
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    maxLines = 3
                 )
 
                 Spacer(Modifier.width(8.dp))
 
                 Button(
                     onClick = {
-                        val clean = messageText.trim()
+                        val text = messageText.trim()
 
-                        if (clean.isNotEmpty()) {
+                        if (text.isNotBlank()) {
                             messageText = ""
-                            sendToLira(clean)
+                            sendLiveTurn(text)
                         }
                     },
-                    enabled = !isProcessing &&
+                    enabled = isLiveActive &&
+                        !isProcessing &&
                         messageText.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VoiceCharcoal,
                         contentColor = VoiceWhite
                     ),
-                    shape = RoundedCornerShape(15.dp)
-                ) {
-                    Text(
-                        "Enviar",
-                        fontSize = 12.sp
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(
+                        horizontal = 15.dp,
+                        vertical = 15.dp
                     )
+                ) {
+                    Text("Enviar")
                 }
             }
         }
