@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private val VoiceBlack = Color(0xFF090A0D)
@@ -42,7 +41,16 @@ fun LiraVoiceConversationScreen(
     groupName: String? = null
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val voiceOutput = remember(context) {
+        LiraSherpaTts(context)
+    }
+
+    DisposableEffect(voiceOutput) {
+        onDispose {
+            voiceOutput.release()
+        }
+    }
+
     val conversation = remember {
         mutableStateListOf<VoiceLine>()
     }
@@ -68,6 +76,23 @@ fun LiraVoiceConversationScreen(
         ignoreCase = true
     )
 
+    fun speakReply(reply: String) {
+        voiceOutput.speak(
+            text = reply,
+            onStarted = {
+                statusText = "LIRA está hablando..."
+            },
+            onCompleted = {
+                statusText = "LIRA respondió"
+            },
+            onError = { error ->
+                statusText = "Respuesta recibida"
+                errorMessage =
+                    "No se pudo reproducir la respuesta con voz local: $error"
+            }
+        )
+    }
+
     fun sendToLira(rawMessage: String) {
         val cleanMessage = rawMessage.trim()
 
@@ -76,16 +101,19 @@ fun LiraVoiceConversationScreen(
         }
 
         if (cleanMessage.length > 10000) {
-            errorMessage = "El mensaje supera el límite de 10000 caracteres."
+            errorMessage =
+                "El mensaje supera el límite de 10000 caracteres."
             return
         }
 
         if (isGroupArea && groupId.isNullOrBlank()) {
-            errorMessage = "No se recibió el identificador de la comunidad."
+            errorMessage =
+                "No se recibió el identificador de la comunidad."
             statusText = "No se pudo conectar con LIRA"
             return
         }
 
+        voiceOutput.stop()
         errorMessage = ""
         isProcessing = true
         statusText = "LIRA está pensando..."
@@ -120,8 +148,8 @@ fun LiraVoiceConversationScreen(
                                 )
                             )
 
-                            statusText = "LIRA respondió"
                             errorMessage = ""
+                            speakReply(reply)
                         } else {
                             statusText = "Respuesta no disponible"
                             errorMessage =
@@ -165,8 +193,8 @@ fun LiraVoiceConversationScreen(
                                 )
                             )
 
-                            statusText = "LIRA respondió"
                             errorMessage = ""
+                            speakReply(cleanReply)
                         } else {
                             statusText = "Respuesta no disponible"
                             errorMessage =
@@ -212,7 +240,12 @@ fun LiraVoiceConversationScreen(
                     .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) {
+                TextButton(
+                    onClick = {
+                        voiceOutput.stop()
+                        onBack()
+                    }
+                ) {
                     Text(
                         "‹",
                         color = VoiceWhite,
@@ -294,8 +327,7 @@ fun LiraVoiceConversationScreen(
                     color = VoiceSilver,
                     fontSize = 13.sp
                 )
-
-                Row(
+                                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(72.dp),
