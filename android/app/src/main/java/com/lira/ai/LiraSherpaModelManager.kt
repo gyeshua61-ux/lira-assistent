@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.content.Context
@@ -309,7 +308,7 @@ object LiraSherpaModelManager {
 
             val status = connection.responseCode
 
-            if (status == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE) {
+            if (status == 416) {
                 partialFile.delete()
 
                 throw IOException(
@@ -461,8 +460,7 @@ object LiraSherpaModelManager {
             connection.disconnect()
         }
     }
-
-    private fun extractRequiredFiles(
+        private fun extractRequiredFiles(
         archive: File,
         outputDirectory: File
     ) {
