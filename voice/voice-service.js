@@ -1,4 +1,3 @@
-
 'use strict';
 
 const MAX_MESSAGE_LENGTH = 10000;
@@ -9,6 +8,7 @@ function createVoiceService({
   config,
   speechToTextProvider,
   textToSpeechProvider,
+  streamingTextToSpeechProvider,
   processInformaticaMessage,
   processGroupMessage
 } = {}) {
@@ -234,7 +234,99 @@ function createVoiceService({
     };
   }
 
-  async function completeCustomLlm({
+  /*
+   * Generación de voz progresiva para LIRA LIVE.
+   *
+   * El proveedor recibe el texto completo del cerebro
+   * y transmite el PCM a medida que ElevenLabs lo genera.
+   * No se acumula el audio completo en memoria.
+   */
+  async function streamSpeech({
+    text,
+    signal,
+    onAudioChunk
+  } = {}) {
+    const settings = config.textToSpeech;
+
+    if (!settings || !settings.enabled) {
+      throw createServiceError(
+        'La función de voz de LIRA no está disponible.'
+      );
+    }
+
+    if (typeof text !== 'string' || !text.trim()) {
+      throw createServiceError(
+        'El texto que LIRA debe pronunciar está vacío.',
+        400
+      );
+    }
+
+    const normalizedText = text.trim();
+
+    if (normalizedText.length > settings.maxTextCharacters) {
+      throw createServiceError(
+        'El texto supera el límite permitido para la voz.',
+        400
+      );
+    }
+
+    if (signal && signal.aborted) {
+      const error = new Error(
+        'La generación de voz fue cancelada.'
+      );
+
+      error.name = 'AbortError';
+      throw error;
+    }
+
+    if (typeof onAudioChunk !== 'function') {
+      throw createServiceError(
+        'No se configuró el receptor de audio de LIRA LIVE.',
+        400
+      );
+    }
+
+    const provider =
+      streamingTextToSpeechProvider ||
+      textToSpeechProvider;
+
+    requireProvider(
+      provider,
+      'streamSpeech',
+      'El proveedor de voz progresiva no está configurado.'
+    );
+
+    const result = await provider.streamSpeech({
+      text: normalizedText,
+      config: settings,
+      signal,
+      onAudioChunk
+    });
+
+    if (
+      !result ||
+      result.sampleRate !== 24000 ||
+      result.channels !== 1 ||
+      result.outputFormat !== 'pcm_24000' ||
+      !Number.isSafeInteger(result.bytesSent) ||
+      result.bytesSent <= 0
+    ) {
+      throw createServiceError(
+        'El proveedor no generó un flujo PCM válido para LIRA LIVE.',
+        502
+      );
+    }
+
+    return {
+      contentType: 'audio/pcm',
+      outputFormat: 'pcm_24000',
+      sampleRate: 24000,
+      channels: 1,
+      bytesSent: result.bytesSent,
+      provider: settings.provider
+    };
+  }
+    async function completeCustomLlm({
     messages,
     user,
     area = 'informatica',
@@ -357,6 +449,79 @@ function createVoiceService({
     };
   }
 
+  /*
+   * Turno completo de LIRA LIVE:
+   *
+   * 1. Consulta el cerebro de Informática o Grupos.
+   * 2. Conserva la respuesta textual original.
+   * 3. Envía esa respuesta a ElevenLabs.
+   * 4. Entrega los fragmentos PCM al router conforme llegan.
+   *
+   * La cancelación detiene la generación de audio.
+   */
+  async function respondLive({
+    messages,
+    user,
+    area = 'informatica',
+    groupId = null,
+    signal,
+    onAudioChunk
+  } = {}) {
+    if (typeof onAudioChunk !== 'function') {
+      throw createServiceError(
+        'No se configuró el receptor de audio de LIRA LIVE.',
+        400
+      );
+    }
+
+    if (signal && signal.aborted) {
+      const error = new Error(
+        'La conversación LIVE fue cancelada.'
+      );
+
+      error.name = 'AbortError';
+      throw error;
+    }
+
+    const completion = await completeCustomLlm({
+      messages,
+      user,
+      area,
+      groupId
+    });
+
+    const reply =
+      completion?.choices?.[0]?.message?.content;
+
+    if (typeof reply !== 'string' || !reply.trim()) {
+      throw createServiceError(
+        'LIRA no generó una respuesta válida para LIVE.',
+        502
+      );
+    }
+
+    if (signal && signal.aborted) {
+      const error = new Error(
+        'La conversación LIVE fue cancelada.'
+      );
+
+      error.name = 'AbortError';
+      throw error;
+    }
+
+    const audio = await streamSpeech({
+      text: reply,
+      signal,
+      onAudioChunk
+    });
+
+    return {
+      text: reply,
+      audio,
+      model: 'lira'
+    };
+  }
+
   function getStatus() {
     return {
       enabled: config.enabled === true,
@@ -374,7 +539,9 @@ function createVoiceService({
   return Object.freeze({
     transcribe,
     speak,
+    streamSpeech,
     completeCustomLlm,
+    respondLive,
     getStatus
   });
 }
