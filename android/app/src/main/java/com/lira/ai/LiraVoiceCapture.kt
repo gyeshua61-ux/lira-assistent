@@ -113,182 +113,214 @@ fun LiraVoiceCapture(
         mutableStateOf("")
     }
 
-    fun releaseRecorder() {
-        val activeRecorder = audioRecorder
-        audioRecorder = null
-
-        recordingActive?.set(false)
-        recordingActive = null
-
-        if (activeRecorder != null) {
-            try {
-                if (
-                    activeRecorder.recordingState ==
-                    AudioRecord.RECORDSTATE_RECORDING
-                ) {
-                    activeRecorder.stop()
-                }
-            } catch (_: Exception) {
-            }
-
-            try {
-                activeRecorder.release()
-            } catch (_: Exception) {
-            }
-        }
-
-        recordingThread = null
-        audioBuffer = null
-        isRecording = false
+    val disposed = remember {
+        AtomicBoolean(false)
     }
 
-    fun transcribeLocally(pcmBytes: ByteArray, elapsed: Long) {
+    val finishingCapture = remember {
+        AtomicBoolean(false)
+    }
+
+    fun reportError(message: String) {
+        if (disposed.get()) return
+
+        errorMessage = message
+        onError(message)
+    }
+
+    fun transcribeLocally(pcmBytes: ByteArray) {
+        if (disposed.get()) return
+
         isTranscribing = true
         errorMessage = ""
         modelProgressPhase = "Reconociendo tu voz..."
         modelDownloadedBytes = 0L
         modelTotalBytes = 0L
 
-        liraVoiceExecutor.execute {
-            val result = try {
-                if (pcmBytes.size < LIRA_SAMPLE_RATE * 2) {
-                    throw IllegalStateException(
-                        "Habla durante al menos un segundo."
-                    )
-                }
-
-                val sampleCount = pcmBytes.size / 2
-                val samples = FloatArray(sampleCount)
-
-                var byteIndex = 0
-
-                for (index in samples.indices) {
-                    val low = pcmBytes[byteIndex].toInt() and 0xFF
-                    val high = pcmBytes[byteIndex + 1].toInt()
-
-                    val sample = (high shl 8) or low
-
-                    samples[index] =
-                        sample.toShort().toFloat() / 32768.0f
-
-                    byteIndex += 2
-                }
-
-                val modelDirectory =
-                    LiraSherpaModelManager.getModelDirectory(context)
-
-                val recognizer = LiraSherpaRecognizer(
-                    modelDirectory = modelDirectory,
-                    sampleRate = LIRA_SAMPLE_RATE,
-                    numThreads = 2
-                )
-
-                try {
-                    val transcription = recognizer.transcribe(samples)
-
-                    if (transcription.isBlank()) {
+        try {
+            liraVoiceExecutor.execute {
+                val result = try {
+                    if (pcmBytes.size < LIRA_SAMPLE_RATE * 2) {
                         throw IllegalStateException(
-                            "No pude reconocer palabras. Inténtalo otra vez."
+                            "La grabación es demasiado corta. Inténtalo otra vez."
                         )
                     }
 
-                    Result.success(transcription)
-                } finally {
-                    recognizer.release()
-                }
-            } catch (error: Exception) {
-                Result.failure(error)
-            }
+                    val sampleCount = pcmBytes.size / 2
+                    val samples = FloatArray(sampleCount)
 
-            liraVoiceMainHandler.post {
-                isTranscribing = false
-                modelProgressPhase = ""
+                    var byteIndex = 0
 
-                result.fold(
-                    onSuccess = { transcription ->
-                        errorMessage = ""
-                        onTranscription(transcription)
-                    },
-                    onFailure = { error ->
-                        errorMessage = error.localizedMessage
-                            ?: "LIRA no pudo reconocer tu voz."
+                    for (index in samples.indices) {
+                        val low = pcmBytes[byteIndex].toInt() and 0xFF
+                        val high = pcmBytes[byteIndex + 1].toInt()
 
-                        onError(errorMessage)
+                        val sample = (high shl 8) or low
+
+                        samples[index] =
+                            sample.toShort().toFloat() / 32768.0f
+
+                        byteIndex += 2
                     }
-                )
+
+                    val modelDirectory =
+                        LiraSherpaModelManager.getModelDirectory(context)
+
+                    val recognizer = LiraSherpaRecognizer(
+                        modelDirectory = modelDirectory,
+                        sampleRate = LIRA_SAMPLE_RATE,
+                        numThreads = 2
+                    )
+
+                    try {
+                        val transcription =
+                            recognizer.transcribe(samples)
+
+                        if (transcription.isBlank()) {
+                            throw IllegalStateException(
+                                "No pude reconocer palabras. Inténtalo otra vez."
+                            )
+                        }
+
+                        Result.success(transcription)
+                    } finally {
+                        recognizer.release()
+                    }
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+
+                liraVoiceMainHandler.post {
+                    if (disposed.get()) return@post
+
+                    isTranscribing = false
+                    modelProgressPhase = ""
+
+                    result.fold(
+                        onSuccess = { transcription ->
+                            errorMessage = ""
+                            onTranscription(transcription)
+                        },
+                        onFailure = { error ->
+                            reportError(
+                                error.localizedMessage
+                                    ?: "LIRA no pudo reconocer tu voz."
+                            )
+                        }
+                    )
+                }
             }
+        } catch (error: Exception) {
+            isTranscribing = false
+            modelProgressPhase = ""
+
+            reportError(
+                error.localizedMessage
+                    ?: "No se pudo iniciar el reconocimiento local."
+            )
         }
     }
 
     fun stopAndTranscribe() {
         if (!isRecording) return
 
+        if (!finishingCapture.compareAndSet(false, true)) return
+
         val elapsed = (
             SystemClock.elapsedRealtime() - recordingStartedAt
-        ).coerceAtMost(LIRA_MAX_RECORDING_MS)
+        ).coerceAtLeast(0L).coerceAtMost(LIRA_MAX_RECORDING_MS)
 
         durationMs = elapsed
 
         val activeRecorder = audioRecorder
         val activeThread = recordingThread
         val activeBuffer = audioBuffer
+        val activeFlag = recordingActive
 
-        recordingActive?.set(false)
+        isRecording = false
 
         audioRecorder = null
         recordingThread = null
         recordingActive = null
         audioBuffer = null
-        isRecording = false
 
-        if (activeRecorder != null) {
-            try {
-                if (
-                    activeRecorder.recordingState ==
+        activeFlag?.set(false)
+
+        try {
+            if (
+                activeRecorder != null &&
+                activeRecorder.recordingState ==
                     AudioRecord.RECORDSTATE_RECORDING
-                ) {
-                    activeRecorder.stop()
-                }
-            } catch (_: Exception) {
+            ) {
+                activeRecorder.stop()
             }
-        }
-
-        try {
-            activeThread?.join(2000)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
-
-        try {
-            activeRecorder?.release()
         } catch (_: Exception) {
+            // El hilo de captura liberará el recurso al terminar.
         }
 
-        if (elapsed < 1000L) {
-            errorMessage = "Habla durante al menos un segundo."
-            onError(errorMessage)
-            return
-        }
+        Thread({
+            try {
+                activeThread?.join()
 
-        val pcmBytes = try {
-            activeBuffer?.toByteArray() ?: ByteArray(0)
-        } catch (error: Exception) {
-            errorMessage = "No se pudo procesar la grabación."
-            onError(errorMessage)
-            return
-        }
+                try {
+                    activeRecorder?.release()
+                } catch (_: Exception) {
+                }
 
-        if (pcmBytes.isEmpty()) {
-            errorMessage = "La grabación está vacía."
-            onError(errorMessage)
-            return
-        }
+                val pcmBytes = synchronized(activeBuffer ?: Any()) {
+                    activeBuffer?.toByteArray() ?: ByteArray(0)
+                }
 
-        transcribeLocally(pcmBytes, elapsed)
+                liraVoiceMainHandler.post {
+                    finishingCapture.set(false)
+
+                    if (disposed.get()) return@post
+
+                    if (elapsed < 1000L) {
+                        reportError(
+                            "Habla durante al menos un segundo."
+                        )
+                        return@post
+                    }
+
+                    if (pcmBytes.isEmpty()) {
+                        reportError("La grabación está vacía.")
+                        return@post
+                    }
+
+                    transcribeLocally(pcmBytes)
+                }
+            } catch (error: Exception) {
+                try {
+                    activeRecorder?.release()
+                } catch (_: Exception) {
+                }
+
+                liraVoiceMainHandler.post {
+                    finishingCapture.set(false)
+
+                    if (!disposed.get()) {
+                        reportError(
+                            error.localizedMessage
+                                ?: "No se pudo finalizar la grabación."
+                        )
+                    }
+                }
+            }
+        }, "LIRA-AudioFinalize").apply {
+            isDaemon = true
+            start()
+        }
     }
+        fun startAudioRecording() {
+        if (
+            isRecording ||
+            isTranscribing ||
+            finishingCapture.get() ||
+            disposed.get()
+        ) return
 
-    fun startAudioRecording() {
-        if (isRecording || isTranscribing) return
+        var newRecorder: AudioRecord? = null
 
         try {
             val minimumBufferSize = AudioRecord.getMinBufferSize(
@@ -308,7 +340,7 @@ fun LiraVoiceCapture(
                 8192
             )
 
-            val newRecorder = AudioRecord(
+            newRecorder = AudioRecord(
                 MediaRecorder.AudioSource.MIC,
                 LIRA_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
@@ -316,11 +348,7 @@ fun LiraVoiceCapture(
                 bufferSize
             )
 
-            if (
-                newRecorder.state != AudioRecord.STATE_INITIALIZED
-            ) {
-                newRecorder.release()
-
+            if (newRecorder.state != AudioRecord.STATE_INITIALIZED) {
                 throw IllegalStateException(
                     "No se pudo inicializar el micrófono."
                 )
@@ -335,14 +363,14 @@ fun LiraVoiceCapture(
                 newRecorder.recordingState !=
                 AudioRecord.RECORDSTATE_RECORDING
             ) {
-                newRecorder.release()
-
                 throw IllegalStateException(
                     "El micrófono no comenzó a grabar."
                 )
             }
 
-            audioRecorder = newRecorder
+            val recorderForThread = newRecorder
+
+            audioRecorder = recorderForThread
             audioBuffer = buffer
             recordingActive = active
 
@@ -358,7 +386,7 @@ fun LiraVoiceCapture(
 
                 try {
                     while (active.get()) {
-                        val count = newRecorder.read(
+                        val count = recorderForThread.read(
                             samples,
                             0,
                             samples.size
@@ -388,11 +416,27 @@ fun LiraVoiceCapture(
                         }
 
                         synchronized(buffer) {
+                            if (!active.get()) {
+                                return@synchronized
+                            }
+
                             if (
                                 buffer.size() + byteIndex >
                                 LIRA_MAX_PCM_BYTES
                             ) {
                                 active.set(false)
+
+                                liraVoiceMainHandler.post {
+                                    if (!disposed.get()) {
+                                        reportError(
+                                            "La grabación alcanzó el límite permitido."
+                                        )
+
+                                        if (isRecording) {
+                                            stopAndTranscribe()
+                                        }
+                                    }
+                                }
                             } else {
                                 buffer.write(bytes, 0, byteIndex)
                             }
@@ -401,10 +445,12 @@ fun LiraVoiceCapture(
                 } catch (error: Exception) {
                     if (active.get()) {
                         liraVoiceMainHandler.post {
-                            errorMessage = error.localizedMessage
-                                ?: "Error durante la grabación."
+                            if (disposed.get()) return@post
 
-                            onError(errorMessage)
+                            reportError(
+                                error.localizedMessage
+                                    ?: "Error durante la grabación."
+                            )
 
                             if (isRecording) {
                                 stopAndTranscribe()
@@ -417,16 +463,43 @@ fun LiraVoiceCapture(
             recordingThread = thread
             thread.start()
         } catch (error: Exception) {
-            releaseRecorder()
+            try {
+                newRecorder?.let { recorder ->
+                    if (
+                        recorder.recordingState ==
+                        AudioRecord.RECORDSTATE_RECORDING
+                    ) {
+                        recorder.stop()
+                    }
+                }
+            } catch (_: Exception) {
+            }
 
-            errorMessage = error.localizedMessage
-                ?: "No se pudo iniciar el micrófono."
+            try {
+                newRecorder?.release()
+            } catch (_: Exception) {
+            }
 
-            onError(errorMessage)
+            audioRecorder = null
+            recordingThread = null
+            recordingActive = null
+            audioBuffer = null
+            isRecording = false
+
+            reportError(
+                error.localizedMessage
+                    ?: "No se pudo iniciar el micrófono."
+            )
         }
     }
-        fun prepareModelAndStart() {
-        if (isRecording || isTranscribing) return
+
+    fun prepareModelAndStart() {
+        if (
+            isRecording ||
+            isTranscribing ||
+            finishingCapture.get() ||
+            disposed.get()
+        ) return
 
         errorMessage = ""
         isTranscribing = true
@@ -437,11 +510,15 @@ fun LiraVoiceCapture(
         LiraSherpaModelManager.ensureModel(
             context = context,
             onProgress = { phase, downloaded, total ->
+                if (disposed.get()) return@ensureModel
+
                 modelProgressPhase = phase
                 modelDownloadedBytes = downloaded.coerceAtLeast(0L)
                 modelTotalBytes = total.coerceAtLeast(0L)
             }
         ) { result ->
+            if (disposed.get()) return@ensureModel
+
             isTranscribing = false
 
             result.fold(
@@ -453,10 +530,11 @@ fun LiraVoiceCapture(
                 },
                 onFailure = { error ->
                     modelProgressPhase = ""
-                    errorMessage = error.localizedMessage
-                        ?: "No se pudo preparar el reconocimiento local."
 
-                    onError(errorMessage)
+                    reportError(
+                        error.localizedMessage
+                            ?: "No se pudo preparar el reconocimiento local."
+                    )
                 }
             )
         }
@@ -466,13 +544,14 @@ fun LiraVoiceCapture(
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
+            if (disposed.get()) return@rememberLauncherForActivityResult
+
             if (granted) {
                 prepareModelAndStart()
             } else {
-                errorMessage =
+                reportError(
                     "Debes permitir el acceso al micrófono."
-
-                onError(errorMessage)
+                )
             }
         }
 
@@ -480,13 +559,13 @@ fun LiraVoiceCapture(
         while (isRecording) {
             val elapsed = (
                 SystemClock.elapsedRealtime() - recordingStartedAt
-            ).coerceAtMost(LIRA_MAX_RECORDING_MS)
+            ).coerceAtLeast(0L).coerceAtMost(LIRA_MAX_RECORDING_MS)
 
             durationMs = elapsed
 
             if (
                 elapsed >= LIRA_MAX_RECORDING_MS ||
-                (recordingActive?.get() == false)
+                recordingActive?.get() == false
             ) {
                 stopAndTranscribe()
                 break
@@ -498,7 +577,39 @@ fun LiraVoiceCapture(
 
     DisposableEffect(Unit) {
         onDispose {
-            releaseRecorder()
+            disposed.set(true)
+
+            val activeRecorder = audioRecorder
+            val activeFlag = recordingActive
+
+            isRecording = false
+            audioRecorder = null
+            recordingThread = null
+            recordingActive = null
+            audioBuffer = null
+
+            activeFlag?.set(false)
+
+            try {
+                if (
+                    activeRecorder != null &&
+                    activeRecorder.recordingState ==
+                    AudioRecord.RECORDSTATE_RECORDING
+                ) {
+                    activeRecorder.stop()
+                }
+            } catch (_: Exception) {
+            }
+
+            Thread({
+                try {
+                    activeRecorder?.release()
+                } catch (_: Exception) {
+                }
+            }, "LIRA-AudioDispose").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
@@ -577,7 +688,7 @@ fun LiraVoiceCapture(
                     CircleShape
                 )
                 .clickable(
-                    enabled = !isTranscribing
+                    enabled = !isTranscribing && !finishingCapture.get()
                 ) {
                     if (isRecording) {
                         stopAndTranscribe()
@@ -599,7 +710,7 @@ fun LiraVoiceCapture(
                 },
             contentAlignment = Alignment.Center
         ) {
-            if (isTranscribing) {
+            if (isTranscribing || finishingCapture.get()) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(34.dp),
                     color = LiraVoiceForeground,
