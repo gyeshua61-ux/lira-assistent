@@ -89,6 +89,18 @@ fun LiraVoiceCapture(
         mutableStateOf(false)
     }
 
+    var modelProgressPhase by remember {
+        mutableStateOf("Preparando el reconocimiento local...")
+    }
+
+    var modelDownloadedBytes by remember {
+        mutableStateOf(0L)
+    }
+
+    var modelTotalBytes by remember {
+        mutableStateOf(0L)
+    }
+
     var recordingStartedAt by remember {
         mutableStateOf(0L)
     }
@@ -133,6 +145,9 @@ fun LiraVoiceCapture(
     fun transcribeLocally(pcmBytes: ByteArray, elapsed: Long) {
         isTranscribing = true
         errorMessage = ""
+        modelProgressPhase = "Reconociendo tu voz..."
+        modelDownloadedBytes = 0L
+        modelTotalBytes = 0L
 
         liraVoiceExecutor.execute {
             val result = try {
@@ -187,6 +202,7 @@ fun LiraVoiceCapture(
 
             liraVoiceMainHandler.post {
                 isTranscribing = false
+                modelProgressPhase = ""
 
                 result.fold(
                     onSuccess = { transcription ->
@@ -334,6 +350,7 @@ fun LiraVoiceCapture(
             durationMs = 0L
             isRecording = true
             errorMessage = ""
+            modelProgressPhase = ""
 
             val thread = Thread({
                 val samples = ShortArray(4096)
@@ -408,21 +425,34 @@ fun LiraVoiceCapture(
             onError(errorMessage)
         }
     }
-
-    fun prepareModelAndStart() {
+        fun prepareModelAndStart() {
         if (isRecording || isTranscribing) return
 
         errorMessage = ""
         isTranscribing = true
+        modelProgressPhase = "Iniciando preparación del modelo..."
+        modelDownloadedBytes = 0L
+        modelTotalBytes = 0L
 
-        LiraSherpaModelManager.ensureModel(context) { result ->
+        LiraSherpaModelManager.ensureModel(
+            context = context,
+            onProgress = { phase, downloaded, total ->
+                modelProgressPhase = phase
+                modelDownloadedBytes = downloaded.coerceAtLeast(0L)
+                modelTotalBytes = total.coerceAtLeast(0L)
+            }
+        ) { result ->
             isTranscribing = false
 
             result.fold(
                 onSuccess = {
+                    modelProgressPhase = ""
+                    modelDownloadedBytes = 0L
+                    modelTotalBytes = 0L
                     startAudioRecording()
                 },
                 onFailure = { error ->
+                    modelProgressPhase = ""
                     errorMessage = error.localizedMessage
                         ?: "No se pudo preparar el reconocimiento local."
 
@@ -472,6 +502,26 @@ fun LiraVoiceCapture(
         }
     }
 
+    val preparationDetail = when {
+        modelDownloadedBytes > 0L &&
+            modelTotalBytes > 0L -> {
+            val percentage = (
+                modelDownloadedBytes.toDouble() /
+                    modelTotalBytes.toDouble() * 100.0
+                ).toInt().coerceIn(0, 100)
+
+            "${formatLiraVoiceBytes(modelDownloadedBytes)} de " +
+                "${formatLiraVoiceBytes(modelTotalBytes)} · $percentage%"
+        }
+
+        modelDownloadedBytes > 0L -> {
+            "${formatLiraVoiceBytes(modelDownloadedBytes)} descargados"
+        }
+
+        modelProgressPhase.isNotBlank() -> modelProgressPhase
+        else -> "Procesando en este dispositivo..."
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -486,7 +536,18 @@ fun LiraVoiceCapture(
         Text(
             text = when {
                 isRecording -> "Te estoy escuchando"
-                isTranscribing -> "Estoy preparando mi reconocimiento local"
+                isTranscribing -> {
+                    if (
+                        modelProgressPhase.contains(
+                            "reconoc",
+                            ignoreCase = true
+                        )
+                    ) {
+                        "Reconociendo tu voz"
+                    } else {
+                        "Estoy preparando mi reconocimiento local"
+                    }
+                }
                 else -> "Habla con LIRA"
             },
             color = LiraVoiceForeground,
@@ -497,7 +558,7 @@ fun LiraVoiceCapture(
         Text(
             text = when {
                 isRecording -> formatLiraVoiceTime(durationMs)
-                isTranscribing -> "Procesando en este dispositivo..."
+                isTranscribing -> preparationDetail
                 else -> "Pulsa el micrófono para comenzar"
             },
             color = LiraVoiceSecondary,
@@ -594,4 +655,15 @@ private fun formatLiraVoiceTime(durationMs: Long): String {
     val remainingSeconds = seconds % 60L
 
     return "%d:%02d".format(minutes, remainingSeconds)
+}
+
+private fun formatLiraVoiceBytes(bytes: Long): String {
+    val safeBytes = bytes.coerceAtLeast(0L)
+    val megabytes = safeBytes / (1024.0 * 1024.0)
+
+    return if (megabytes >= 1.0) {
+        "%.1f MB".format(megabytes)
+    } else {
+        "%.0f KB".format(safeBytes / 1024.0)
+    }
 }
