@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.content.Context
@@ -16,6 +15,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -52,6 +52,7 @@ class LiraSherpaTts(context: Context) {
             768L * 1024L * 1024L
 
         private const val MIN_MODEL_FILE_BYTES = 1024L
+        private const val MIN_ARCHIVE_BYTES = 1024L
 
         private const val NUM_THREADS = 2
         private const val NUM_STEPS = 8
@@ -162,9 +163,9 @@ class LiraSherpaTts(context: Context) {
                         samples = generated.samples,
                         sampleRate = generated.sampleRate,
                         onStarted = onStarted,
-                        onCompleted = onCompleted
+                        onCompleted = onCompleted,
+                        onError = onError
                     )
-
                 } catch (error: Exception) {
                     if (!stopRequested && !released) {
                         mainHandler.post {
@@ -319,21 +320,29 @@ class LiraSherpaTts(context: Context) {
 
         return engine
     }
-        private fun installModel(): Boolean {
-        if (isModelInstalled()) return true
+        private fun installModel() {
+        if (isModelInstalled()) return
 
-        val archive = File(appContext.cacheDir, "$MODEL_NAME.tar.bz2")
+        val archive = File(
+            appContext.cacheDir,
+            "$MODEL_DIRECTORY_NAME.tar.bz2"
+        )
+
         val temporaryDirectory = File(
             appContext.filesDir,
-            "lira/voice/tts/$MODEL_NAME.tmp"
+            "lira/voice/tts/$MODEL_DIRECTORY_NAME.tmp"
         )
+
         val backupDirectory = File(
             appContext.filesDir,
-            "lira/voice/tts/$MODEL_NAME.backup"
+            "lira/voice/tts/$MODEL_DIRECTORY_NAME.backup"
         )
 
         try {
-            if (!archive.exists() || archive.length() < MIN_MODEL_BYTES) {
+            if (
+                !archive.exists() ||
+                archive.length() < MIN_ARCHIVE_BYTES
+            ) {
                 downloadModel(archive)
             }
 
@@ -341,54 +350,67 @@ class LiraSherpaTts(context: Context) {
                 temporaryDirectory.deleteRecursively()
             }
 
-            if (!temporaryDirectory.mkdirs() && !temporaryDirectory.isDirectory) {
-                throw IOException("No se pudo crear el directorio temporal del modelo.")
+            if (
+                !temporaryDirectory.mkdirs() &&
+                !temporaryDirectory.isDirectory
+            ) {
+                throw IOException(
+                    "No se pudo crear el directorio temporal del modelo."
+                )
             }
 
             extractArchive(archive, temporaryDirectory)
 
-            val requiredFiles = listOf(
-                "duration_predictor.int8.onnx",
-                "text_encoder.int8.onnx",
-                "vector_estimator.int8.onnx",
-                "vocoder.int8.onnx",
-                "tts.json",
-                "unicode_indexer.bin",
-                "voice.bin"
-            )
-
-            for (fileName in requiredFiles) {
-                val file = findModelFile(temporaryDirectory, fileName)
-                    ?: throw IOException("Falta el archivo del modelo: $fileName")
-
-                if (!file.isFile || file.length() == 0L) {
-                    throw IOException("El archivo del modelo está vacío: $fileName")
-                }
+            if (findModelFiles(temporaryDirectory) == null) {
+                throw IOException(
+                    "El paquete descargado no contiene todos los archivos del modelo."
+                )
             }
 
             if (backupDirectory.exists()) {
                 backupDirectory.deleteRecursively()
             }
 
-            if (modelDirectory.exists() && !modelDirectory.renameTo(backupDirectory)) {
-                throw IOException("No se pudo respaldar el modelo anterior.")
+            if (
+                modelDirectory.exists() &&
+                !modelDirectory.renameTo(backupDirectory)
+            ) {
+                throw IOException(
+                    "No se pudo respaldar el modelo anterior."
+                )
             }
 
             if (!temporaryDirectory.renameTo(modelDirectory)) {
                 if (backupDirectory.exists()) {
                     backupDirectory.renameTo(modelDirectory)
                 }
-                throw IOException("No se pudo instalar el modelo.")
+
+                throw IOException(
+                    "No se pudo instalar el modelo."
+                )
+            }
+
+            if (!isModelInstalled()) {
+                modelDirectory.deleteRecursively()
+
+                if (backupDirectory.exists()) {
+                    backupDirectory.renameTo(modelDirectory)
+                }
+
+                throw IOException(
+                    "La verificación del modelo instalado falló."
+                )
             }
 
             backupDirectory.deleteRecursively()
             archive.delete()
-
-            return isModelInstalled()
         } catch (error: Exception) {
             temporaryDirectory.deleteRecursively()
 
-            if (!modelDirectory.exists() && backupDirectory.exists()) {
+            if (
+                !modelDirectory.exists() &&
+                backupDirectory.exists()
+            ) {
                 backupDirectory.renameTo(modelDirectory)
             }
 
@@ -396,48 +418,14 @@ class LiraSherpaTts(context: Context) {
         }
     }
 
-    private fun isModelInstalled(): Boolean {
-        val requiredFiles = listOf(
-            "duration_predictor.int8.onnx",
-            "text_encoder.int8.onnx",
-            "vector_estimator.int8.onnx",
-            "vocoder.int8.onnx",
-            "tts.json",
-            "unicode_indexer.bin",
-            "voice.bin"
-        )
-
-        return modelDirectory.isDirectory &&
-            requiredFiles.all { fileName ->
-                val file = findModelFile(modelDirectory, fileName)
-                file != null && file.isFile && file.length() > 0L
-            }
-    }
-
-    private fun findModelFile(directory: File, fileName: String): File? {
-        val files = directory.listFiles() ?: return null
-
-        for (file in files) {
-            if (file.isFile && file.name == fileName) {
-                return file
-            }
-
-            if (file.isDirectory) {
-                val result = findModelFile(file, fileName)
-                if (result != null) return result
-            }
-        }
-
-        return null
-    }
-
     private fun downloadModel(destination: File) {
-        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30_000
-            readTimeout = 60_000
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-        }
+        val connection =
+            URL(MODEL_URL).openConnection() as HttpURLConnection
+
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 60_000
+        connection.requestMethod = "GET"
+        connection.instanceFollowRedirects = true
 
         try {
             connection.connect()
@@ -449,8 +437,11 @@ class LiraSherpaTts(context: Context) {
             }
 
             val contentLength = connection.contentLengthLong
+
             if (contentLength > MAX_ARCHIVE_BYTES) {
-                throw IOException("El paquete del modelo supera el límite permitido.")
+                throw IOException(
+                    "El paquete del modelo supera el límite permitido."
+                )
             }
 
             destination.parentFile?.mkdirs()
@@ -463,12 +454,15 @@ class LiraSherpaTts(context: Context) {
 
                     while (true) {
                         val count = input.read(buffer)
+
                         if (count == -1) break
 
                         totalBytes += count
 
                         if (totalBytes > MAX_ARCHIVE_BYTES) {
-                            throw IOException("Descarga demasiado grande.")
+                            throw IOException(
+                                "La descarga supera el tamaño permitido."
+                            )
                         }
 
                         output.write(buffer, 0, count)
@@ -478,8 +472,10 @@ class LiraSherpaTts(context: Context) {
                 }
             }
 
-            if (totalBytes < MIN_MODEL_BYTES) {
-                throw IOException("La descarga del modelo está incompleta.")
+            if (totalBytes < MIN_ARCHIVE_BYTES) {
+                throw IOException(
+                    "La descarga del modelo está incompleta."
+                )
             }
         } catch (error: Exception) {
             destination.delete()
@@ -489,7 +485,10 @@ class LiraSherpaTts(context: Context) {
         }
     }
 
-    private fun extractArchive(archive: File, destination: File) {
+    private fun extractArchive(
+        archive: File,
+        destination: File
+    ) {
         var extractedBytes = 0L
         val canonicalDestination = destination.canonicalFile
 
@@ -499,14 +498,18 @@ class LiraSherpaTts(context: Context) {
         ).use { compressedInput ->
 
             TarArchiveInputStream(compressedInput).use { tarInput ->
+
                 while (true) {
                     val entry = tarInput.nextEntry ?: break
 
                     if (entry.isSymbolicLink || entry.isLink) {
-                        throw IOException("El paquete contiene enlaces no permitidos.")
+                        throw IOException(
+                            "El paquete contiene enlaces no permitidos."
+                        )
                     }
 
-                    val outputFile = File(destination, entry.name).canonicalFile
+                    val outputFile =
+                        File(destination, entry.name).canonicalFile
 
                     if (
                         outputFile.path != canonicalDestination.path &&
@@ -514,26 +517,41 @@ class LiraSherpaTts(context: Context) {
                             canonicalDestination.path + File.separator
                         )
                     ) {
-                        throw IOException("Ruta no permitida dentro del paquete.")
+                        throw IOException(
+                            "Ruta no permitida dentro del paquete."
+                        )
                     }
 
                     if (entry.isDirectory) {
-                        if (!outputFile.mkdirs() && !outputFile.isDirectory) {
-                            throw IOException("No se pudo crear un directorio del modelo.")
+                        if (
+                            !outputFile.mkdirs() &&
+                            !outputFile.isDirectory
+                        ) {
+                            throw IOException(
+                                "No se pudo crear un directorio del modelo."
+                            )
                         }
+
                         continue
                     }
 
                     if (!entry.isFile) continue
 
-                    if (entry.size > MAX_EXTRACTED_BYTES) {
-                        throw IOException("Un archivo del modelo supera el límite permitido.")
+                    if (
+                        entry.size < 0 ||
+                        entry.size > MAX_EXTRACTED_BYTES
+                    ) {
+                        throw IOException(
+                            "Tamaño de archivo no permitido."
+                        )
                     }
 
                     extractedBytes += entry.size
 
                     if (extractedBytes > MAX_EXTRACTED_BYTES) {
-                        throw IOException("El modelo extraído supera el tamaño permitido.")
+                        throw IOException(
+                            "El modelo extraído supera el tamaño permitido."
+                        )
                     }
 
                     outputFile.parentFile?.mkdirs()
@@ -543,6 +561,7 @@ class LiraSherpaTts(context: Context) {
 
                         while (true) {
                             val count = tarInput.read(buffer)
+
                             if (count == -1) break
 
                             output.write(buffer, 0, count)
@@ -563,7 +582,9 @@ class LiraSherpaTts(context: Context) {
         onError: ((String) -> Unit)?
     ) {
         if (samples.isEmpty() || sampleRate <= 0) {
-            onError?.invoke("La voz generada no contiene audio válido.")
+            onError?.invoke(
+                "La voz generada no contiene audio válido."
+            )
             return
         }
 
@@ -577,26 +598,39 @@ class LiraSherpaTts(context: Context) {
             )
 
             if (minimumBuffer <= 0) {
-                throw IOException("No se pudo preparar la salida de audio.")
+                throw IOException(
+                    "No se pudo preparar la salida de audio."
+                )
             }
+
+            val audioDataSize = Math.multiplyExact(
+                samples.size,
+                Float.SIZE_BYTES
+            )
 
             val bufferSize = maxOf(
                 minimumBuffer,
-                samples.size * Float.SIZE_BYTES / 4
+                audioDataSize
             )
 
             val audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setContentType(
+                            AudioAttributes.CONTENT_TYPE_SPEECH
+                        )
                         .build()
                 )
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setChannelMask(
+                            AudioFormat.CHANNEL_OUT_MONO
+                        )
+                        .setEncoding(
+                            AudioFormat.ENCODING_PCM_FLOAT
+                        )
                         .build()
                 )
                 .setBufferSizeInBytes(bufferSize)
@@ -607,10 +641,13 @@ class LiraSherpaTts(context: Context) {
             activeTrack = audioTrack
 
             if (audioTrack.state != AudioTrack.STATE_INITIALIZED) {
-                throw IOException("No se pudo inicializar el reproductor.")
+                throw IOException(
+                    "No se pudo inicializar el reproductor."
+                )
             }
 
-            stopRequested = false
+            if (stopRequested || released) return
+
             audioTrack.play()
 
             mainHandler.post {
@@ -619,7 +656,11 @@ class LiraSherpaTts(context: Context) {
 
             var offset = 0
 
-            while (offset < samples.size && !stopRequested && !released) {
+            while (
+                offset < samples.size &&
+                !stopRequested &&
+                !released
+            ) {
                 val written = audioTrack.write(
                     samples,
                     offset,
@@ -628,7 +669,9 @@ class LiraSherpaTts(context: Context) {
                 )
 
                 if (written < 0) {
-                    throw IOException("Error reproduciendo el audio: $written")
+                    throw IOException(
+                        "Error reproduciendo el audio: $written"
+                    )
                 }
 
                 if (written == 0) continue
@@ -650,15 +693,24 @@ class LiraSherpaTts(context: Context) {
                     waitedMs += 20
                 }
 
-                if (!stopRequested && !released) {
+                if (
+                    !stopRequested &&
+                    !released &&
+                    audioTrack.playbackHeadPosition >= expectedFrames
+                ) {
                     mainHandler.post {
                         onCompleted?.invoke()
                     }
                 }
             }
         } catch (error: Exception) {
-            mainHandler.post {
-                onError?.invoke(error.message ?: "Error reproduciendo la voz.")
+            if (!stopRequested && !released) {
+                mainHandler.post {
+                    onError?.invoke(
+                        error.localizedMessage
+                            ?: "Error reproduciendo el audio."
+                    )
+                }
             }
         } finally {
             try {
@@ -693,15 +745,19 @@ class LiraSherpaTts(context: Context) {
         released = true
         stop()
 
-        executor.execute {
-            try {
-                tts?.release()
-            } catch (_: Exception) {
+        try {
+            executor.execute {
+                try {
+                    tts?.release()
+                } catch (_: Exception) {
+                }
+
+                tts = null
             }
 
-            tts = null
+            executor.shutdown()
+        } catch (_: Exception) {
+            executor.shutdownNow()
         }
-
-        executor.shutdown()
     }
 }
