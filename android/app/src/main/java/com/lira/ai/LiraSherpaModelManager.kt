@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.content.Context
@@ -9,6 +10,7 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -31,6 +33,10 @@ object LiraSherpaModelManager {
         1024L * 1024L
 
     private const val MIN_TOKENS_BYTES = 1024L
+
+    private const val MAX_DOWNLOAD_ATTEMPTS = 4
+    private const val CONNECT_TIMEOUT_MS = 30000
+    private const val READ_TIMEOUT_MS = 120000
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -115,7 +121,6 @@ object LiraSherpaModelManager {
         )
 
         temporaryDirectory.deleteRecursively()
-        archive.delete()
 
         if (backupDirectory.exists()) {
             if (!backupDirectory.deleteRecursively()) {
@@ -194,13 +199,93 @@ object LiraSherpaModelManager {
     }
 
     private fun downloadArchive(destination: File) {
+        val partialFile = File(
+            destination.parentFile,
+            destination.name + ".part"
+        )
+
+        var lastError: Exception? = null
+
+        for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
+            try {
+                downloadAttempt(partialFile)
+
+                if (
+                    !partialFile.isFile ||
+                    partialFile.length() == 0L
+                ) {
+                    throw IOException(
+                        "La descarga terminó sin datos."
+                    )
+                }
+
+                if (partialFile.length() > MAX_ARCHIVE_BYTES) {
+                    throw IOException(
+                        "El paquete supera el tamaño permitido."
+                    )
+                }
+
+                if (destination.exists() && !destination.delete()) {
+                    throw IOException(
+                        "No se pudo reemplazar el paquete anterior."
+                    )
+                }
+
+                if (!partialFile.renameTo(destination)) {
+                    throw IOException(
+                        "No se pudo guardar el paquete descargado."
+                    )
+                }
+
+                return
+            } catch (error: Exception) {
+                lastError = error
+
+                if (attempt >= MAX_DOWNLOAD_ATTEMPTS) {
+                    break
+                }
+
+                try {
+                    Thread.sleep(1500L * attempt)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException(
+                        "La descarga fue interrumpida.",
+                        error
+                    )
+                }
+            }
+        }
+
+        throw IOException(
+            "No se pudo completar la descarga del modelo después de " +
+                "$MAX_DOWNLOAD_ATTEMPTS intentos. " +
+                (lastError?.localizedMessage ?: "Error desconocido."),
+            lastError
+        )
+    }
+
+    private fun downloadAttempt(partialFile: File) {
+        val existingBytes = if (partialFile.isFile) {
+            partialFile.length()
+        } else {
+            0L
+        }
+
+        if (existingBytes > MAX_ARCHIVE_BYTES) {
+            partialFile.delete()
+            throw IOException(
+                "La descarga parcial supera el tamaño permitido."
+            )
+        }
+
         val connection = URL(MODEL_URL)
             .openConnection() as HttpURLConnection
 
         try {
             connection.requestMethod = "GET"
-            connection.connectTimeout = 30000
-            connection.readTimeout = 120000
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
             connection.instanceFollowRedirects = true
 
             connection.setRequestProperty(
@@ -208,38 +293,127 @@ object LiraSherpaModelManager {
                 "LIRA-Android"
             )
 
+            connection.setRequestProperty(
+                "Accept-Encoding",
+                "identity"
+            )
+
+            if (existingBytes > 0L) {
+                connection.setRequestProperty(
+                    "Range",
+                    "bytes=$existingBytes-"
+                )
+            }
+
             connection.connect()
 
             val status = connection.responseCode
 
-            if (status !in 200..299) {
-                throw IllegalStateException(
-                    "No se pudo descargar el modelo. HTTP $status."
+            if (status == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE) {
+                partialFile.delete()
+
+                throw IOException(
+                    "El servidor rechazó continuar la descarga. " +
+                        "Se reiniciará desde cero."
                 )
+            }
+
+            if (
+                status != HttpURLConnection.HTTP_OK &&
+                status != HttpURLConnection.HTTP_PARTIAL
+            ) {
+                throw IOException(
+                    "Error HTTP durante la descarga: $status."
+                )
+            }
+
+            val append = status == HttpURLConnection.HTTP_PARTIAL
+
+            if (append) {
+                val contentRange =
+                    connection.getHeaderField("Content-Range")
+                        ?: throw IOException(
+                            "El servidor no confirmó el rango de descarga."
+                        )
+
+                val match = Regex(
+                    "^bytes (\\d+)-(\\d+)/(\\d+|\\*)$"
+                ).matchEntire(contentRange.trim())
+                    ?: throw IOException(
+                        "El servidor devolvió un rango inválido."
+                    )
+
+                val rangeStart = match.groupValues[1].toLong()
+                val rangeEnd = match.groupValues[2].toLong()
+                val totalText = match.groupValues[3]
+
+                if (rangeStart != existingBytes || rangeEnd < rangeStart) {
+                    throw IOException(
+                        "El rango recibido no coincide con la descarga anterior."
+                    )
+                }
+
+                if (totalText != "*") {
+                    val totalSize = totalText.toLong()
+
+                    if (totalSize > MAX_ARCHIVE_BYTES) {
+                        throw IOException(
+                            "El paquete supera el tamaño permitido."
+                        )
+                    }
+                }
+            } else if (existingBytes > 0L) {
+                if (!partialFile.delete()) {
+                    throw IOException(
+                        "No se pudo reiniciar la descarga incompleta."
+                    )
+                }
             }
 
             val contentLength = connection.contentLengthLong
 
             if (contentLength > MAX_ARCHIVE_BYTES) {
-                throw IllegalStateException(
+                throw IOException(
                     "El paquete supera el tamaño permitido."
                 )
             }
 
+            val initialSize = if (append) {
+                existingBytes
+            } else {
+                0L
+            }
+
+            if (
+                contentLength > 0L &&
+                initialSize + contentLength > MAX_ARCHIVE_BYTES
+            ) {
+                throw IOException(
+                    "La descarga superaría el tamaño permitido."
+                )
+            }
+
+            var receivedBytes = 0L
+
             connection.inputStream.use { input ->
-                FileOutputStream(destination).use { output ->
+                FileOutputStream(
+                    partialFile,
+                    append
+                ).use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var total = 0L
 
                     while (true) {
                         val count = input.read(buffer)
 
                         if (count == -1) break
 
-                        total += count
+                        receivedBytes += count
 
-                        if (total > MAX_ARCHIVE_BYTES) {
-                            throw IllegalStateException(
+                        if (
+                            initialSize + receivedBytes >
+                            MAX_ARCHIVE_BYTES
+                        ) {
+                            throw IOException(
                                 "La descarga superó el límite permitido."
                             )
                         }
@@ -248,16 +422,40 @@ object LiraSherpaModelManager {
                     }
 
                     output.flush()
+                    output.fd.sync()
                 }
             }
 
             if (
-                !destination.isFile ||
-                destination.length() == 0L
+                contentLength > 0L &&
+                receivedBytes != contentLength
             ) {
-                throw IllegalStateException(
-                    "El paquete descargado está vacío."
+                throw IOException(
+                    "La descarga quedó incompleta. " +
+                        "Recibidos $receivedBytes de $contentLength bytes."
                 )
+            }
+
+            val contentRange = connection.getHeaderField("Content-Range")
+
+            if (append && contentRange != null) {
+                val match = Regex(
+                    "^bytes (\\d+)-(\\d+)/(\\d+|\\*)$"
+                ).matchEntire(contentRange.trim())
+
+                if (match != null) {
+                    val expectedEnd =
+                        match.groupValues[2].toLong()
+
+                    val expectedReceived =
+                        expectedEnd - existingBytes + 1L
+
+                    if (receivedBytes != expectedReceived) {
+                        throw IOException(
+                            "El servidor interrumpió el envío del rango solicitado."
+                        )
+                    }
+                }
             }
         } finally {
             connection.disconnect()
