@@ -8,6 +8,10 @@ const VOICE_SESSION_AUDIENCE = 'lira-elevenlabs-voice';
 const VOICE_SESSION_TTL_SECONDS = 300;
 const MAX_VOICE_SESSION_TTL_SECONDS = 600;
 
+const LIVE_MAX_TEXT_LENGTH = 10000;
+const LIVE_MAX_HISTORY_MESSAGES = 30;
+const LIVE_MAX_HISTORY_MESSAGE_LENGTH = 10000;
+
 function createVoiceRouter({
   voiceService,
   createConversationToken = null,
@@ -213,6 +217,268 @@ function createVoiceRouter({
     }
   );
 
+  /*
+   * LIRA LIVE:
+   * El teléfono envía texto reconocido localmente.
+   * Railway consulta el cerebro correspondiente y
+   * transmite el audio PCM de ElevenLabs por fragmentos.
+   *
+   * La clave de ElevenLabs nunca llega al dispositivo.
+   */
+  router.post(
+    '/live',
+    requireAuth,
+    express.json({ limit: '1mb' }),
+    async (req, res, next) => {
+      const controller = new AbortController();
+
+      let responseStarted = false;
+      let clientDisconnected = false;
+
+      const cancelGeneration = () => {
+        if (!controller.signal.aborted) {
+          controller.abort();
+        }
+      };
+
+      const handleResponseClose = () => {
+        if (!res.writableEnded) {
+          clientDisconnected = true;
+          cancelGeneration();
+        }
+      };
+
+      const handleRequestAborted = () => {
+        clientDisconnected = true;
+        cancelGeneration();
+      };
+
+      res.on('close', handleResponseClose);
+      req.on('aborted', handleRequestAborted);
+
+      try {
+        if (typeof voiceService.respondLive !== 'function') {
+          return res.status(503).json({
+            success: false,
+            error: 'El servicio de conversación LIRA LIVE no está conectado.'
+          });
+        }
+
+        if (
+          !req.user ||
+          typeof req.user.uid !== 'string' ||
+          !req.user.uid.trim()
+        ) {
+          return res.status(401).json({
+            success: false,
+            error: 'No se pudo identificar al usuario autenticado.'
+          });
+        }
+
+        const body = req.body || {};
+        const area = body.area || 'informatica';
+
+        if (!['informatica', 'groups'].includes(area)) {
+          return res.status(400).json({
+            success: false,
+            error: 'El área solicitada no es válida.'
+          });
+        }
+
+        let groupId = null;
+
+        if (area === 'groups') {
+          if (
+            typeof body.groupId !== 'string' ||
+            !body.groupId.trim() ||
+            body.groupId.length > 200
+          ) {
+            return res.status(400).json({
+              success: false,
+              error: 'El identificador del grupo no es válido.'
+            });
+          }
+
+          groupId = body.groupId.trim();
+        }
+
+        const text =
+          typeof body.text === 'string'
+            ? body.text.trim()
+            : '';
+
+        if (
+          !text ||
+          text.length > LIVE_MAX_TEXT_LENGTH
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: 'El texto reconocido está vacío o supera el límite permitido.'
+          });
+        }
+
+        if (
+          !Array.isArray(body.messages) ||
+          body.messages.length === 0 ||
+          body.messages.length > LIVE_MAX_HISTORY_MESSAGES
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: 'El historial de conversación no es válido.'
+          });
+        }
+
+        const messages = [];
+
+        for (const item of body.messages) {
+          if (
+            !item ||
+            typeof item !== 'object' ||
+            !['user', 'assistant'].includes(item.role) ||
+            typeof item.content !== 'string'
+          ) {
+            return res.status(400).json({
+              success: false,
+              error: 'El historial contiene un mensaje no válido.'
+            });
+          }
+
+          const content = item.content.trim();
+
+          if (
+            !content ||
+            content.length > LIVE_MAX_HISTORY_MESSAGE_LENGTH
+          ) {
+            return res.status(400).json({
+              success: false,
+              error: 'Un mensaje del historial supera el límite permitido.'
+            });
+          }
+
+          messages.push({
+            role: item.role,
+            content
+          });
+        }
+
+        const lastMessage = messages[messages.length - 1];
+
+        if (
+          lastMessage.role !== 'user' ||
+          lastMessage.content !== text
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: 'El texto enviado no coincide con el último mensaje del historial.'
+          });
+        }
+
+        if (clientDisconnected || controller.signal.aborted) {
+          return;
+        }
+
+        const startStreaming = chunk => {
+          if (
+            clientDisconnected ||
+            controller.signal.aborted ||
+            res.destroyed
+          ) {
+            return;
+          }
+
+          if (!Buffer.isBuffer(chunk) || chunk.length === 0) {
+            throw new Error(
+              'El proveedor de voz entregó un fragmento de audio no válido.'
+            );
+          }
+
+          if (!responseStarted) {
+            responseStarted = true;
+
+            res.status(200);
+
+            res.set({
+              'Content-Type': 'audio/pcm',
+              'Cache-Control': 'no-store, no-transform',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Lira-Audio-Format': 'pcm_s16le',
+              'X-Lira-Sample-Rate': '24000',
+              'X-Lira-Channels': '1',
+              'X-Accel-Buffering': 'no'
+            });
+
+            res.flushHeaders?.();
+          }
+
+          if (!res.write(chunk)) {
+            return new Promise(resolve => {
+              res.once('drain', resolve);
+              res.once('close', resolve);
+            });
+          }
+        };
+
+        const result = await voiceService.respondLive({
+          messages,
+          user: {
+            uid: req.user.uid
+          },
+          area,
+          groupId,
+          signal: controller.signal,
+          onAudioChunk: startStreaming
+        });
+
+        if (
+          clientDisconnected ||
+          controller.signal.aborted ||
+          res.destroyed
+        ) {
+          return;
+        }
+
+        if (!responseStarted) {
+          throw Object.assign(
+            new Error('LIRA LIVE no recibió audio para transmitir.'),
+            { statusCode: 502 }
+          );
+        }
+
+        if (
+          !result ||
+          !result.audio ||
+          result.audio.sampleRate !== 24000 ||
+          result.audio.channels !== 1 ||
+          result.audio.outputFormat !== 'pcm_24000'
+        ) {
+          throw Object.assign(
+            new Error('El formato de audio generado no es compatible con LIRA LIVE.'),
+            { statusCode: 502 }
+          );
+        }
+
+        return res.end();
+      } catch (error) {
+        if (
+          clientDisconnected ||
+          controller.signal.aborted ||
+          res.destroyed
+        ) {
+          return;
+        }
+
+        if (responseStarted || res.headersSent) {
+          return res.destroy(error);
+        }
+
+        return next(error);
+      } finally {
+        res.removeListener('close', handleResponseClose);
+        req.removeListener('aborted', handleRequestAborted);
+      }
+    }
+  );
+
   router.post(
     '/v1/chat/completions',
     express.json({ limit: '1mb' }),
@@ -384,8 +650,7 @@ function createVoiceRouter({
       }
     }
   );
-
-  router.use((error, req, res, next) => {
+    router.use((error, req, res, next) => {
     if (res.headersSent) {
       return next(error);
     }
