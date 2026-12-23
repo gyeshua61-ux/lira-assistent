@@ -51,27 +51,35 @@ class LiraSherpaRecognizer(
             "No se encontró tokens.txt."
         }
 
-        val modelConfig = OfflineModelConfig(
-            nemo = OfflineNemoEncDecCtcModelConfig(
-                model = modelFile.absolutePath
-            ),
-            tokens = tokensFile.absolutePath,
-            numThreads = numThreads.coerceIn(1, 4),
-            provider = "cpu"
-        )
+        val nemoConfig =
+            OfflineNemoEncDecCtcModelConfig.builder()
+                .setModel(modelFile.absolutePath)
+                .build()
 
-        val config = OfflineRecognizerConfig(
-            featConfig = FeatureConfig(
-                sampleRate = sampleRate,
-                featureDim = 80
-            ),
-            modelConfig = modelConfig,
-            decodingMethod = "greedy_search"
-        )
+        val modelConfig =
+            OfflineModelConfig.builder()
+                .setNemo(nemoConfig)
+                .setTokens(tokensFile.absolutePath)
+                .setNumThreads(numThreads.coerceIn(1, 4))
+                .setProvider("cpu")
+                .setDebug(false)
+                .build()
 
-        recognizer = OfflineRecognizer(
-            config = config
-        )
+        val featureConfig =
+            FeatureConfig.builder()
+                .setSampleRate(sampleRate)
+                .setFeatureDim(80)
+                .setDither(0.0f)
+                .build()
+
+        val config =
+            OfflineRecognizerConfig.builder()
+                .setFeatureConfig(featureConfig)
+                .setOfflineModelConfig(modelConfig)
+                .setDecodingMethod("greedy_search")
+                .build()
+
+        recognizer = OfflineRecognizer(config)
     }
 
     @Synchronized
@@ -94,8 +102,8 @@ class LiraSherpaRecognizer(
 
         return try {
             stream.acceptWaveform(
-                samples = cleanSamples,
-                sampleRate = sampleRate
+                cleanSamples,
+                sampleRate
             )
 
             activeRecognizer.decode(stream)
