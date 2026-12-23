@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -27,6 +28,19 @@ class LiraSherpaRecognizer(
     companion object {
         private const val MODEL_FILE = "model.int8.onnx"
         private const val TOKENS_FILE = "tokens.txt"
+
+        private const val MIN_MODEL_BYTES =
+            1024L * 1024L
+
+        private const val MAX_MODEL_BYTES =
+            500L * 1024L * 1024L
+
+        private const val MIN_TOKENS_BYTES = 1024L
+
+        private const val MIN_AUDIO_SECONDS = 0.5f
+
+        private const val MIN_SIGNAL_PEAK = 0.0005f
+        private const val MIN_SIGNAL_RMS = 0.00015
     }
 
     private var recognizer: OfflineRecognizer? = null
@@ -36,19 +50,29 @@ class LiraSherpaRecognizer(
             "El reconocimiento requiere audio a 16000 Hz."
         }
 
-        require(modelDirectory.exists() && modelDirectory.isDirectory) {
+        require(numThreads in 1..4) {
+            "El número de hilos del reconocedor no es válido."
+        }
+
+        require(modelDirectory.isDirectory) {
             "No se encontró el directorio del modelo de voz."
         }
 
         val modelFile = File(modelDirectory, MODEL_FILE)
         val tokensFile = File(modelDirectory, TOKENS_FILE)
 
-        require(modelFile.isFile && modelFile.length() > 0L) {
-            "No se encontró model.int8.onnx."
+        require(
+            modelFile.isFile &&
+                modelFile.length() in MIN_MODEL_BYTES..MAX_MODEL_BYTES
+        ) {
+            "El archivo model.int8.onnx no es válido."
         }
 
-        require(tokensFile.isFile && tokensFile.length() > 0L) {
-            "No se encontró tokens.txt."
+        require(
+            tokensFile.isFile &&
+                tokensFile.length() >= MIN_TOKENS_BYTES
+        ) {
+            "El archivo tokens.txt no es válido."
         }
 
         val nemoConfig =
@@ -60,7 +84,7 @@ class LiraSherpaRecognizer(
             OfflineModelConfig.builder()
                 .setNemo(nemoConfig)
                 .setTokens(tokensFile.absolutePath)
-                .setNumThreads(numThreads.coerceIn(1, 4))
+                .setNumThreads(numThreads)
                 .setProvider("cpu")
                 .setDebug(false)
                 .build()
@@ -88,19 +112,58 @@ class LiraSherpaRecognizer(
             "No se recibió audio para reconocer."
         }
 
+        val minimumSamples =
+            (sampleRate * MIN_AUDIO_SECONDS).toInt()
+
+        require(samples.size >= minimumSamples) {
+            "El audio es demasiado corto para reconocerlo."
+        }
+
         val activeRecognizer = recognizer
             ?: throw IllegalStateException(
                 "El reconocedor local no está inicializado."
             )
 
+        var peak = 0.0f
+        var energy = 0.0
+
+        for (sample in samples) {
+            require(sample.isFinite()) {
+                "El audio contiene muestras no válidas."
+            }
+
+            val absoluteValue = kotlin.math.abs(sample)
+
+            if (absoluteValue > peak) {
+                peak = absoluteValue
+            }
+
+            val normalized = sample.coerceIn(-1.0f, 1.0f)
+            energy += normalized.toDouble() * normalized.toDouble()
+        }
+
+        val rms = kotlin.math.sqrt(
+            energy / samples.size.toDouble()
+        )
+
+        if (
+            peak < MIN_SIGNAL_PEAK ||
+            rms < MIN_SIGNAL_RMS
+        ) {
+            throw IllegalStateException(
+                "No se detectó voz suficiente en la grabación."
+            )
+        }
+
         val cleanSamples = FloatArray(samples.size) { index ->
             samples[index].coerceIn(-1.0f, 1.0f)
         }
 
-        val stream: OfflineStream =
-            activeRecognizer.createStream()
+        var stream: OfflineStream? = null
 
-        return try {
+        try {
+            stream = activeRecognizer.createStream()
+
             stream.acceptWaveform(
                 cleanSamples,
                 sampleRate
@@ -108,11 +171,15 @@ class LiraSherpaRecognizer(
 
             activeRecognizer.decode(stream)
 
-            activeRecognizer.getResult(stream)
+            return activeRecognizer
+                .getResult(stream)
                 .text
                 .trim()
         } finally {
-            stream.release()
+            try {
+                stream?.release()
+            } catch (_: Exception) {
+            }
         }
     }
 
