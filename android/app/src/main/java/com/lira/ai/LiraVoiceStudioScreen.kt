@@ -6,47 +6,21 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import java.io.IOException
 
 private val VoiceStudioBackground = Color(0xFF090A0D)
 private val VoiceStudioSurface = Color(0xFF17191D)
@@ -69,46 +43,25 @@ fun LiraVoiceStudioScreen(
     }
 
     var profiles by remember {
-        mutableStateOf(manager.listVoices())
+        mutableStateOf(emptyList<LiraVoiceProfile>())
     }
-
     var activeVoiceId by remember {
-        mutableStateOf(manager.getActiveVoice()?.id)
+        mutableStateOf<String?>(null)
     }
-
     var isLoading by remember {
         mutableStateOf(true)
     }
-
     var isImporting by remember {
         mutableStateOf(false)
     }
-
     var statusMessage by remember {
         mutableStateOf("")
     }
-
     var statusIsError by remember {
         mutableStateOf(false)
     }
-
     var voiceToDelete by remember {
-        mutableStateOf(profiles.firstOrNull())
-    }
-
-    fun refreshVoices() {
-        isLoading = true
-
-        Thread {
-            val loadedProfiles = manager.listVoices()
-            val activeProfile = manager.getActiveVoice()
-
-            mainHandler.post {
-                profiles = loadedProfiles
-                activeVoiceId = activeProfile?.id
-                isLoading = false
-            }
-        }.start()
+        mutableStateOf<LiraVoiceProfile?>(null)
     }
 
     fun showStatus(
@@ -119,39 +72,53 @@ fun LiraVoiceStudioScreen(
         statusIsError = isError
     }
 
+    fun refreshVoices() {
+        isLoading = true
+
+        Thread {
+            val loaded = manager.listVoices()
+            val active = manager.getActiveVoice()
+
+            mainHandler.post {
+                profiles = loaded
+                activeVoiceId = active?.id
+                isLoading = false
+            }
+        }.start()
+    }
+
     val importLauncher =
         rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenDocument()
+            ActivityResultContracts.OpenDocument()
         ) { uri: Uri? ->
 
             if (uri == null) {
                 showStatus("No se seleccionó ningún archivo.")
             } else {
                 isImporting = true
-                showStatus("Importando y validando el paquete de voz...")
+                showStatus("Importando paquete de voz...")
 
                 Thread {
                     try {
-                        val result = manager.importVoicePackage(uri)
-                        val loadedProfiles = manager.listVoices()
-                        val activeProfile = manager.getActiveVoice()
+                        val imported = manager.importVoicePackage(uri)
+                        val loaded = manager.listVoices()
+                        val active = manager.getActiveVoice()
 
                         mainHandler.post {
-                            profiles = loadedProfiles
-                            activeVoiceId = activeProfile?.id
+                            profiles = loaded
+                            activeVoiceId = active?.id
                             isImporting = false
 
                             showStatus(
-                                result.message,
-                                !result.success
+                                "Voz importada correctamente: ${imported.name}"
                             )
                         }
-                    } catch (exception: Exception) {
+                    } catch (error: Exception) {
                         mainHandler.post {
                             isImporting = false
                             showStatus(
-                                exception.message
-                                    ?: "No se pudo importar el paquete.",
+                                error.localizedMessage
+                                    ?: "No se pudo importar la voz.",
                                 true
                             )
                         }
@@ -159,7 +126,8 @@ fun LiraVoiceStudioScreen(
                 }.start()
             }
         }
-            LaunchedEffect(Unit) {
+
+    LaunchedEffect(Unit) {
         refreshVoices()
     }
 
@@ -168,30 +136,23 @@ fun LiraVoiceStudioScreen(
             .fillMaxSize()
             .background(VoiceStudioBackground)
     ) {
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = 18.dp,
-                    vertical = 14.dp
-                ),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(
-                onClick = onBack
-            ) {
+            TextButton(onClick = onBack) {
                 Text(
-                    text = "← Volver",
-                    color = VoiceStudioWhite,
-                    fontSize = 14.sp
+                    "← Volver",
+                    color = VoiceStudioWhite
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
 
             Text(
-                text = "LIRA LIVE",
+                "LIRA LIVE",
                 color = VoiceStudioSilver,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -199,7 +160,7 @@ fun LiraVoiceStudioScreen(
         }
 
         HorizontalDivider(
-            color = VoiceStudioBorder.copy(alpha = 0.55f)
+            color = VoiceStudioBorder
         )
 
         Column(
@@ -209,26 +170,23 @@ fun LiraVoiceStudioScreen(
                 .padding(horizontal = 20.dp)
                 .padding(top = 24.dp, bottom = 36.dp)
         ) {
-
             Text(
-                text = "Estudio de voz",
+                "Estudio de voz",
                 color = VoiceStudioWhite,
                 fontSize = 27.sp,
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
 
             Text(
-                text = "Administra las voces locales que LIRA puede utilizar en el dispositivo.",
+                "Administra las voces locales que LIRA puede utilizar en el dispositivo.",
                 color = VoiceStudioSilver,
-                fontSize = 14.sp,
-                lineHeight = 21.sp
+                fontSize = 14.sp
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Surface(
+            Spacer(Modifier.height(24.dp))
+                        Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = VoiceStudioSurface,
                 shape = RoundedCornerShape(20.dp),
@@ -240,7 +198,6 @@ fun LiraVoiceStudioScreen(
                 Column(
                     modifier = Modifier.padding(18.dp)
                 ) {
-
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -254,36 +211,35 @@ fun LiraVoiceStudioScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "＋",
+                                "＋",
                                 color = VoiceStudioWhite,
                                 fontSize = 25.sp
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(Modifier.width(12.dp))
 
                         Column(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Importar voz local",
+                                "Importar voz local",
                                 color = VoiceStudioWhite,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
 
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(Modifier.height(3.dp))
 
                             Text(
-                                text = "Selecciona un paquete compatible desde tu teléfono.",
+                                "Selecciona un paquete compatible desde tu teléfono.",
                                 color = VoiceStudioMuted,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
+                                fontSize = 12.sp
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(Modifier.height(18.dp))
 
                     Button(
                         onClick = {
@@ -300,23 +256,20 @@ fun LiraVoiceStudioScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = VoiceStudioWhite,
-                            contentColor = VoiceStudioBackground,
-                            disabledContainerColor = VoiceStudioBorder,
-                            disabledContentColor = VoiceStudioMuted
+                            contentColor = VoiceStudioBackground
                         )
                     ) {
                         Text(
-                            text = if (isImporting) {
+                            if (isImporting) {
                                 "Importando..."
                             } else {
                                 "Seleccionar paquete de voz"
-                            },
-                            fontWeight = FontWeight.SemiBold
+                            }
                         )
                     }
 
                     if (isImporting) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(Modifier.height(14.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -329,10 +282,10 @@ fun LiraVoiceStudioScreen(
                                 strokeWidth = 2.dp
                             )
 
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(Modifier.width(10.dp))
 
                             Text(
-                                text = "Validando archivos...",
+                                "Validando archivos...",
                                 color = VoiceStudioSilver,
                                 fontSize = 12.sp
                             )
@@ -341,7 +294,7 @@ fun LiraVoiceStudioScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(Modifier.height(18.dp))
 
             if (statusMessage.isNotBlank()) {
                 Surface(
@@ -351,26 +304,25 @@ fun LiraVoiceStudioScreen(
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
                         if (statusIsError) {
-                            VoiceStudioError.copy(alpha = 0.55f)
+                            VoiceStudioError
                         } else {
                             VoiceStudioBorder
                         }
                     )
                 ) {
                     Text(
-                        text = statusMessage,
+                        statusMessage,
                         modifier = Modifier.padding(14.dp),
                         color = if (statusIsError) {
                             VoiceStudioError
                         } else {
                             VoiceStudioSilver
                         },
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
+                        fontSize = 13.sp
                     )
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(Modifier.height(22.dp))
             }
 
             Row(
@@ -381,16 +333,16 @@ fun LiraVoiceStudioScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Mis voces",
+                        "Mis voces",
                         color = VoiceStudioWhite,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(Modifier.height(4.dp))
 
                     Text(
-                        text = "${profiles.size} voces instaladas",
+                        "${profiles.size} voces instaladas",
                         color = VoiceStudioMuted,
                         fontSize = 12.sp
                     )
@@ -403,13 +355,13 @@ fun LiraVoiceStudioScreen(
                     enabled = !isLoading && !isImporting
                 ) {
                     Text(
-                        text = "Actualizar",
+                        "Actualizar",
                         color = VoiceStudioSilver
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(Modifier.height(14.dp))
 
             when {
                 isLoading -> {
@@ -443,20 +395,19 @@ fun LiraVoiceStudioScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "Todavía no hay voces importadas",
+                                "Todavía no hay voces importadas",
                                 color = VoiceStudioWhite,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center
                             )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(Modifier.height(8.dp))
 
                             Text(
-                                text = "Cuando importes un paquete compatible, aparecerá aquí.",
+                                "Cuando importes un paquete compatible, aparecerá aquí.",
                                 color = VoiceStudioMuted,
                                 fontSize = 12.sp,
-                                lineHeight = 18.sp,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -476,7 +427,7 @@ fun LiraVoiceStudioScreen(
                             border = androidx.compose.foundation.BorderStroke(
                                 1.dp,
                                 if (isActive) {
-                                    VoiceStudioSilver.copy(alpha = 0.7f)
+                                    VoiceStudioSilver
                                 } else {
                                     VoiceStudioBorder
                                 }
@@ -485,7 +436,6 @@ fun LiraVoiceStudioScreen(
                             Column(
                                 modifier = Modifier.padding(16.dp)
                             ) {
-
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -499,7 +449,7 @@ fun LiraVoiceStudioScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = profile.name
+                                            profile.name
                                                 .firstOrNull()
                                                 ?.uppercase()
                                                 ?: "L",
@@ -509,22 +459,22 @@ fun LiraVoiceStudioScreen(
                                         )
                                     }
 
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(Modifier.width(12.dp))
 
                                     Column(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text(
-                                            text = profile.name,
+                                            profile.name,
                                             color = VoiceStudioWhite,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
 
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Spacer(Modifier.height(4.dp))
 
                                         Text(
-                                            text = "${profile.language} · Sherpa-ONNX Supertonic 3",
+                                            "${profile.language} · Sherpa-ONNX Supertonic 3",
                                             color = VoiceStudioMuted,
                                             fontSize = 11.sp
                                         )
@@ -536,7 +486,7 @@ fun LiraVoiceStudioScreen(
                                             shape = RoundedCornerShape(20.dp)
                                         ) {
                                             Text(
-                                                text = "Activa",
+                                                "Activa",
                                                 modifier = Modifier.padding(
                                                     horizontal = 10.dp,
                                                     vertical = 5.dp
@@ -549,30 +499,30 @@ fun LiraVoiceStudioScreen(
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(Modifier.height(16.dp))
 
                                 if (!isActive) {
                                     Button(
                                         onClick = {
                                             Thread {
-                                                val success = manager.setActiveVoice(
-                                                    profile.id
-                                                )
+                                                val success =
+                                                    manager.setActiveVoice(
+                                                        profile.id
+                                                    )
 
-                                                val activeProfile =
+                                                val active =
                                                     manager.getActiveVoice()
 
                                                 mainHandler.post {
-                                                    activeVoiceId =
-                                                        activeProfile?.id
+                                                    activeVoiceId = active?.id
 
                                                     showStatus(
                                                         if (success) {
                                                             "Voz seleccionada: ${profile.name}"
                                                         } else {
-                                                            "No se pudo activar esta voz.",
-                                                            true
-                                                        }
+                                                            "No se pudo activar esta voz."
+                                                        },
+                                                        !success
                                                     )
                                                 }
                                             }.start()
@@ -589,7 +539,7 @@ fun LiraVoiceStudioScreen(
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(Modifier.height(6.dp))
 
                                 OutlinedButton(
                                     onClick = {
@@ -610,35 +560,32 @@ fun LiraVoiceStudioScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(Modifier.height(12.dp))
 
             HorizontalDivider(
-                color = VoiceStudioBorder.copy(alpha = 0.55f)
+                color = VoiceStudioBorder
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(Modifier.height(16.dp))
 
             Text(
-                text = "Compatibilidad de voces",
+                "Compatibilidad de voces",
                 color = VoiceStudioWhite,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
 
             Text(
-                text = "El importador acepta paquetes de LIRA con lira-voice.json y voice.bin para Sherpa-ONNX Supertonic 3. No importa directamente audios, voces de ElevenLabs ni modelos de otros motores.",
+                "El importador acepta paquetes de LIRA con lira-voice.json y voice.bin para Sherpa-ONNX Supertonic 3. No importa directamente audios, voces de ElevenLabs ni modelos de otros motores.",
                 color = VoiceStudioMuted,
-                fontSize = 12.sp,
-                lineHeight = 19.sp
+                fontSize = 12.sp
             )
         }
     }
 
-    if (voiceToDelete != null) {
-        val selectedProfile = voiceToDelete!!
-
+    voiceToDelete?.let { selectedProfile ->
         AlertDialog(
             onDismissRequest = {
                 voiceToDelete = null
@@ -664,20 +611,20 @@ fun LiraVoiceStudioScreen(
                                 selectedProfile.id
                             )
 
-                            val loadedProfiles = manager.listVoices()
-                            val activeProfile = manager.getActiveVoice()
+                            val loaded = manager.listVoices()
+                            val active = manager.getActiveVoice()
 
                             mainHandler.post {
-                                profiles = loadedProfiles
-                                activeVoiceId = activeProfile?.id
+                                profiles = loaded
+                                activeVoiceId = active?.id
 
                                 showStatus(
                                     if (removed) {
                                         "Voz eliminada."
                                     } else {
-                                        "No se pudo eliminar la voz.",
-                                        true
-                                    }
+                                        "No se pudo eliminar la voz."
+                                    },
+                                    !removed
                                 )
                             }
                         }.start()
