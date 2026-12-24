@@ -167,6 +167,7 @@ object LiraSherpaModelManager {
         )
 
         val archive = getArchiveFile(context)
+        val partialArchive = getPartialArchiveFile(context)
 
         temporaryDirectory.deleteRecursively()
 
@@ -198,7 +199,7 @@ object LiraSherpaModelManager {
 
                 downloadArchive(
                     destination = archive,
-                    partialFile = getPartialArchiveFile(context),
+                    partialFile = partialArchive,
                     onProgress = onProgress
                 )
             } else {
@@ -280,11 +281,17 @@ object LiraSherpaModelManager {
                 backupDirectory.renameTo(destination)
             }
 
+            // Un paquete que no pudo extraerse o instalarse
+            // no debe reutilizarse en la siguiente llamada.
+            if (archive.exists()) {
+                archive.delete()
+            }
+
             throw error
         } finally {
             if (installationCompleted) {
                 archive.delete()
-                getPartialArchiveFile(context).delete()
+                partialArchive.delete()
             }
 
             if (temporaryDirectory.exists()) {
@@ -294,8 +301,27 @@ object LiraSherpaModelManager {
     }
 
     private fun isValidArchive(archive: File): Boolean {
-        return archive.isFile &&
-            archive.length() in 1L..MAX_ARCHIVE_BYTES
+        if (
+            !archive.isFile ||
+            archive.length() !in 4L..MAX_ARCHIVE_BYTES
+        ) {
+            return false
+        }
+
+        return try {
+            FileInputStream(archive).use { input ->
+                val header = ByteArray(4)
+                val count = input.read(header)
+
+                count == 4 &&
+                    header[0] == 'B'.code.toByte() &&
+                    header[1] == 'Z'.code.toByte() &&
+                    header[2] == 'h'.code.toByte() &&
+                    header[3] in '1'.code.toByte()..'9'.code.toByte()
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun downloadArchive(
@@ -347,6 +373,14 @@ object LiraSherpaModelManager {
                 if (!partialFile.renameTo(destination)) {
                     throw IOException(
                         "No se pudo guardar el paquete descargado."
+                    )
+                }
+
+                if (!isValidArchive(destination)) {
+                    destination.delete()
+
+                    throw IOException(
+                        "El paquete descargado no tiene un encabezado BZip2 válido."
                     )
                 }
 
@@ -785,3 +819,4 @@ object LiraSherpaModelManager {
         }
     }
 }
+    
