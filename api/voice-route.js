@@ -219,11 +219,15 @@ function createVoiceRouter({
 
   /*
    * LIRA LIVE:
-   * El teléfono envía texto reconocido localmente.
-   * Railway consulta el cerebro correspondiente y
-   * transmite el audio PCM de ElevenLabs por fragmentos.
+   * - El teléfono reconoce la voz localmente.
+   * - Railway consulta el cerebro de LIRA.
+   * - ElevenLabs transmite audio PCM progresivamente.
+   * - La desconexión del teléfono cancela la generación.
    *
-   * La clave de ElevenLabs nunca llega al dispositivo.
+   * El protocolo binario se activa cuando Android solicita:
+   * Accept: application/vnd.lira.live
+   *
+   * Los clientes anteriores conservan la respuesta PCM directa.
    */
   router.post(
     '/live',
@@ -234,6 +238,11 @@ function createVoiceRouter({
 
       let responseStarted = false;
       let clientDisconnected = false;
+      let audioBytesSent = 0;
+
+      const useBinaryProtocol = String(
+        req.headers.accept || ''
+      ).includes('application/vnd.lira.live');
 
       const cancelGeneration = () => {
         if (!controller.signal.aborted) {
@@ -299,20 +308,31 @@ function createVoiceRouter({
         });
       };
 
+      const startAudioResponse = () => {
+        if (responseStarted) {
+          return;
+        }
+
+        responseStarted = true;
+        res.status(200);
+
+        res.set({
+          'Content-Type': useBinaryProtocol
+            ? 'application/vnd.lira.live'
+            : 'audio/pcm',
+          'Cache-Control': 'no-store, no-transform',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Lira-Audio-Format': 'pcm_s16le',
+          'X-Lira-Sample-Rate': '24000',
+          'X-Lira-Channels': '1',
+          'X-Accel-Buffering': 'no'
+        });
+      };
+
       res.on('close', handleResponseClose);
       req.on('aborted', handleRequestAborted);
 
       try {
-        if (
-          typeof voiceService.completeCustomLlm !== 'function' ||
-          typeof voiceService.streamSpeech !== 'function'
-        ) {
-          return res.status(503).json({
-            success: false,
-            error: 'El servicio de conversación LIRA LIVE no está conectado.'
-          });
-        }
-
         if (
           !req.user ||
           typeof req.user.uid !== 'string' ||
@@ -323,7 +343,8 @@ function createVoiceRouter({
             error: 'No se pudo identificar al usuario autenticado.'
           });
         }
-                const body = req.body || {};
+
+        const body = req.body || {};
         const area = body.area || 'informatica';
 
         if (!['informatica', 'groups'].includes(area)) {
@@ -424,85 +445,139 @@ function createVoiceRouter({
         if (clientDisconnected || controller.signal.aborted) {
           return;
         }
+                if (useBinaryProtocol) {
+          const completion = await voiceService.completeCustomLlm({
+            messages,
+            user: {
+              uid: req.user.uid
+            },
+            area,
+            groupId
+          });
 
-        const completion = await voiceService.completeCustomLlm({
+          if (
+            clientDisconnected ||
+            controller.signal.aborted ||
+            res.destroyed
+          ) {
+            return;
+          }
+
+          const reply =
+            completion?.choices?.[0]?.message?.content;
+
+          if (typeof reply !== 'string' || !reply.trim()) {
+            throw Object.assign(
+              new Error('LIRA no generó una respuesta válida.'),
+              { statusCode: 502 }
+            );
+          }
+
+          const normalizedReply = reply.trim();
+          const metadata = Buffer.from(
+            JSON.stringify({
+              text: normalizedReply
+            }),
+            'utf8'
+          );
+
+          const protocolHeader = Buffer.alloc(8);
+          protocolHeader.write('LIRA', 0, 4, 'ascii');
+          protocolHeader.writeUInt32BE(metadata.length, 4);
+
+          startAudioResponse();
+
+          const headerSent = await writeWithBackpressure(
+            Buffer.concat([
+              protocolHeader,
+              metadata
+            ])
+          );
+
+          if (
+            !headerSent ||
+            clientDisconnected ||
+            controller.signal.aborted ||
+            res.destroyed
+          ) {
+            return;
+          }
+
+          const audioResult = await voiceService.streamSpeech({
+            text: normalizedReply,
+            signal: controller.signal,
+            onAudioChunk: async chunk => {
+              if (
+                clientDisconnected ||
+                controller.signal.aborted ||
+                res.destroyed
+              ) {
+                return;
+              }
+
+              if (!Buffer.isBuffer(chunk) || chunk.length === 0) {
+                throw new Error(
+                  'El proveedor de voz entregó un fragmento de audio no válido.'
+                );
+              }
+
+              audioBytesSent += chunk.length;
+
+              const written = await writeWithBackpressure(chunk);
+
+              if (!written && !controller.signal.aborted) {
+                cancelGeneration();
+              }
+            }
+          });
+
+          if (
+            clientDisconnected ||
+            controller.signal.aborted ||
+            res.destroyed
+          ) {
+            return;
+          }
+
+          if (
+            !audioResult ||
+            audioResult.sampleRate !== 24000 ||
+            audioResult.channels !== 1 ||
+            audioResult.outputFormat !== 'pcm_24000' ||
+            !Number.isSafeInteger(audioResult.bytesSent) ||
+            audioResult.bytesSent <= 0 ||
+            audioBytesSent <= 0
+          ) {
+            throw Object.assign(
+              new Error(
+                'El formato de audio generado no es compatible con LIRA LIVE.'
+              ),
+              { statusCode: 502 }
+            );
+          }
+
+          return res.end();
+        }
+
+        /*
+         * Compatibilidad con el contrato anterior y las pruebas:
+         * respondLive coordina el cerebro y la voz en un solo turno.
+         * Los fragmentos PCM se envían directamente al cliente.
+         */
+        if (typeof voiceService.respondLive !== 'function') {
+          return res.status(503).json({
+            success: false,
+            error: 'El servicio de conversación LIRA LIVE no está conectado.'
+          });
+        }
+
+        const liveResult = await voiceService.respondLive({
           messages,
           user: {
             uid: req.user.uid
           },
           area,
-          groupId
-        });
-
-        if (
-          clientDisconnected ||
-          controller.signal.aborted ||
-          res.destroyed
-        ) {
-          return;
-        }
-
-        const reply =
-          completion?.choices?.[0]?.message?.content;
-
-        if (typeof reply !== 'string' || !reply.trim()) {
-          throw Object.assign(
-            new Error('LIRA no generó una respuesta válida.'),
-            { statusCode: 502 }
-          );
-        }
-
-        const normalizedReply = reply.trim();
-        const metadata = Buffer.from(
-          JSON.stringify({
-            text: normalizedReply
-          }),
-          'utf8'
-        );
-
-        if (metadata.length > 0xFFFFFFFF) {
-          throw Object.assign(
-            new Error('Los metadatos de LIRA LIVE superan el tamaño permitido.'),
-            { statusCode: 502 }
-          );
-        }
-
-        const protocolHeader = Buffer.alloc(8);
-        protocolHeader.write('LIRA', 0, 4, 'ascii');
-        protocolHeader.writeUInt32BE(metadata.length, 4);
-
-        res.status(200);
-
-        res.set({
-          'Content-Type': 'application/vnd.lira.live',
-          'Cache-Control': 'no-store, no-transform',
-          'X-Content-Type-Options': 'nosniff',
-          'X-Lira-Audio-Format': 'pcm_s16le',
-          'X-Lira-Sample-Rate': '24000',
-          'X-Lira-Channels': '1',
-          'X-Accel-Buffering': 'no'
-        });
-
-        responseStarted = true;
-
-        const headerSent = await writeWithBackpressure(
-          Buffer.concat([
-            protocolHeader,
-            metadata
-          ])
-        );
-
-        if (
-          !headerSent ||
-          clientDisconnected ||
-          controller.signal.aborted ||
-          res.destroyed
-        ) {
-          return;
-        }
-
-        const audioResult = await voiceService.streamSpeech({
-          text: normalizedReply,
+          groupId,
           signal: controller.signal,
           onAudioChunk: async chunk => {
             if (
@@ -518,6 +593,9 @@ function createVoiceRouter({
                 'El proveedor de voz entregó un fragmento de audio no válido.'
               );
             }
+
+            startAudioResponse();
+            audioBytesSent += chunk.length;
 
             const written = await writeWithBackpressure(chunk);
 
@@ -535,18 +613,30 @@ function createVoiceRouter({
           return;
         }
 
+        const audioResult = liveResult && liveResult.audio;
+
         if (
+          !liveResult ||
+          typeof liveResult.text !== 'string' ||
+          !liveResult.text.trim() ||
           !audioResult ||
           audioResult.sampleRate !== 24000 ||
           audioResult.channels !== 1 ||
           audioResult.outputFormat !== 'pcm_24000' ||
           !Number.isSafeInteger(audioResult.bytesSent) ||
-          audioResult.bytesSent <= 0
+          audioResult.bytesSent <= 0 ||
+          audioBytesSent <= 0
         ) {
           throw Object.assign(
-            new Error('El formato de audio generado no es compatible con LIRA LIVE.'),
+            new Error(
+              'El servicio no generó una respuesta PCM válida para LIRA LIVE.'
+            ),
             { statusCode: 502 }
           );
+        }
+
+        if (!responseStarted) {
+          startAudioResponse();
         }
 
         return res.end();
@@ -742,7 +832,8 @@ function createVoiceRouter({
       }
     }
   );
-    router.use((error, req, res, next) => {
+
+  router.use((error, req, res, next) => {
     if (res.headersSent) {
       return next(error);
     }
