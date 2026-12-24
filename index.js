@@ -142,44 +142,105 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
+
       scriptSrc: [
         "'self'",
         "'unsafe-inline'",
+        "'wasm-unsafe-eval'",
         'https://www.gstatic.com'
       ],
+
       styleSrc: [
         "'self'",
         "'unsafe-inline'"
       ],
+
+      workerSrc: [
+        "'self'",
+        'blob:'
+      ],
+
+      childSrc: [
+        "'self'",
+        'blob:'
+      ],
+
       connectSrc: [
         "'self'",
         'https://identitytoolkit.googleapis.com',
         'https://securetoken.googleapis.com',
-        'https://*.googleapis.com'
+        'https://*.googleapis.com',
+        'https://huggingface.co',
+        'https://cdn-lfs.huggingface.co',
+        'https://cdn-lfs-us-1.hf.co',
+        'https://cas-bridge.xethub.hf.co'
       ],
+
       frameSrc: [
         "'self'",
         'https://chat-d199b.firebaseapp.com'
       ],
+
       imgSrc: [
         "'self'",
         'data:',
         'https:'
       ],
+
       fontSrc: [
         "'self'",
         'data:'
+      ],
+
+      mediaSrc: [
+        "'self'",
+        'blob:'
       ]
     }
   }
 }));
 
 app.use(cors());
-app.use(express.json({ limit: '1mb' }));
 
+app.use(express.json({
+  limit: '1mb'
+}));
+
+// Archivos públicos de la web.
 app.use(express.static(
   path.join(__dirname, 'public')
 ));
+
+/*
+ * ONNX Runtime Web.
+ *
+ * Los archivos del motor se sirven desde node_modules.
+ * No se copian a public ni se exponen modelos privados.
+ */
+app.use(
+  '/vendor/onnxruntime-web',
+  express.static(
+    path.join(
+      __dirname,
+      'node_modules',
+      'onnxruntime-web',
+      'dist'
+    ),
+    {
+      fallthrough: false,
+      immutable: true,
+      maxAge: '1d',
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('.wasm')) {
+          res.setHeader(
+            'Content-Type',
+            'application/wasm'
+          );
+        }
+      }
+    }
+  )
+);
 
 app.use('/api', apiLimiter);
 
@@ -216,6 +277,7 @@ app.use('/api', privateChatMediaRoute);
 
 // API de inspección y moderación de stickers.
 app.use('/api', stickersRoute);
+
 // API privada del administrador.
 app.use('/api', adminRoute);
 
