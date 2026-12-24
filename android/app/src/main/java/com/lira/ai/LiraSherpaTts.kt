@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.content.Context
@@ -67,8 +66,13 @@ class LiraSherpaTts(context: Context) {
     private val voiceModelManager =
         LiraVoiceModelManager(appContext)
 
+    private val openVoiceLock = Any()
+
     @Volatile
     private var tts: OfflineTts? = null
+
+    @Volatile
+    private var openVoiceConverter: LiraOpenVoiceOnnx? = null
 
     @Volatile
     private var loadedVoicePath: String? = null
@@ -158,13 +162,49 @@ class LiraSherpaTts(context: Context) {
                         return@execute
                     }
 
-                    playAudio(
-                        samples = generated.samples,
-                        sampleRate = generated.sampleRate,
-                        onStarted = onStarted,
-                        onCompleted = onCompleted,
-                        onError = onError
-                    )
+                    /*
+                     * Si la voz activa tiene un embedding OpenVoice,
+                     * convertir el timbre del audio generado.
+                     *
+                     * Si no tiene embedding, reproducir directamente
+                     * el audio Supertonic como antes.
+                     */
+                    val targetEmbedding =
+                        voiceModelManager.getActiveVoiceEmbedding()
+
+                    val playback = if (targetEmbedding != null) {
+                        val converter = getOrCreateOpenVoice()
+
+                        converter.convert(
+                            sourceSamples = generated.samples,
+                            sourceSampleRate = generated.sampleRate,
+                            targetEmbedding = targetEmbedding
+                        )
+                    } else {
+                        null
+                    }
+
+                    if (stopRequested || released) {
+                        return@execute
+                    }
+
+                    if (playback != null) {
+                        playAudio(
+                            samples = playback.samples,
+                            sampleRate = playback.sampleRate,
+                            onStarted = onStarted,
+                            onCompleted = onCompleted,
+                            onError = onError
+                        )
+                    } else {
+                        playAudio(
+                            samples = generated.samples,
+                            sampleRate = generated.sampleRate,
+                            onStarted = onStarted,
+                            onCompleted = onCompleted,
+                            onError = onError
+                        )
+                    }
                 } catch (error: Exception) {
                     if (!stopRequested && !released) {
                         postError(
@@ -180,6 +220,44 @@ class LiraSherpaTts(context: Context) {
                 onError,
                 "No se pudo iniciar el motor de voz."
             )
+        }
+    }
+
+    private fun getOrCreateOpenVoice(): LiraOpenVoiceOnnx {
+        if (released) {
+            throw IllegalStateException(
+                "El motor de voz ya fue cerrado."
+            )
+        }
+
+        synchronized(openVoiceLock) {
+            if (released) {
+                throw IllegalStateException(
+                    "El motor de voz ya fue cerrado."
+                )
+            }
+
+            val current = openVoiceConverter
+
+            if (current != null) {
+                return current
+            }
+
+            val converter = LiraOpenVoiceOnnx(appContext)
+
+            try {
+                converter.initialize()
+                openVoiceConverter = converter
+                return converter
+            } catch (error: Exception) {
+                try {
+                    converter.close()
+                } catch (_: Exception) {
+                    // Se libera cualquier recurso parcialmente creado.
+                }
+
+                throw error
+            }
         }
     }
 
@@ -252,7 +330,7 @@ class LiraSherpaTts(context: Context) {
             voiceStyle = voiceStyle
         )
     }
-    
+
     private fun findFile(
         root: File,
         name: String
@@ -292,6 +370,11 @@ class LiraSherpaTts(context: Context) {
                 "El modelo Supertonic 3 no está instalado correctamente."
             )
 
+        /*
+         * Para perfiles Supertonic se utiliza su voice.bin.
+         * Para perfiles OpenVoice se utiliza el estilo base incluido
+         * en Supertonic; el cambio de timbre ocurre después.
+         */
         val selectedVoice = voiceModelManager
             .getActiveVoiceStyleFile()
 
@@ -361,8 +444,7 @@ class LiraSherpaTts(context: Context) {
 
         return engine
     }
-
-    private fun installModelFromAssets() {
+        private fun installModelFromAssets() {
         if (isModelInstalled()) return
 
         val parentDirectory = modelDirectory.parentFile
@@ -554,7 +636,7 @@ class LiraSherpaTts(context: Context) {
             )
         }
     }
-    
+
     private fun playAudio(
         samples: FloatArray,
         sampleRate: Int,
@@ -740,6 +822,16 @@ class LiraSherpaTts(context: Context) {
         } finally {
             tts = null
             loadedVoicePath = null
+        }
+
+        synchronized(openVoiceLock) {
+            try {
+                openVoiceConverter?.close()
+            } catch (_: Exception) {
+                // Se liberan los recursos del conversor.
+            } finally {
+                openVoiceConverter = null
+            }
         }
 
         executor.shutdownNow()
