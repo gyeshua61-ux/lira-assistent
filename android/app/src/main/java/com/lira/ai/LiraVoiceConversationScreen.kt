@@ -92,16 +92,16 @@ fun LiraVoiceConversationScreen(
         mutableStateOf<String?>(null)
     }
 
-    val activePlaybackId = remember {
-        AtomicLong(-1L)
+    val activeTurnId = remember {
+        AtomicLong(0L)
     }
 
     val activeRequest = remember {
         AtomicReference<LiraLiveApiRequest?>(null)
     }
 
-    val playback = remember {
-        LiraLivePlaybackController()
+    val voiceEngine = remember(context) {
+        LiraSherpaTts(context)
     }
 
     val liveSession = remember(context) {
@@ -115,11 +115,11 @@ fun LiraVoiceConversationScreen(
                 )
             },
             onSpeechStarted = {
-                activePlaybackId.set(-1L)
+                activeTurnId.incrementAndGet()
 
                 activeRequest.getAndSet(null)?.cancel()
 
-                playback.interruptForUserSpeech()
+                voiceEngine.stop()
 
                 isSpeaking = false
                 isProcessing = false
@@ -143,9 +143,9 @@ fun LiraVoiceConversationScreen(
         LiraLiveAudioFocus(
             context = context,
             onFocusLost = {
-                activePlaybackId.set(-1L)
+                activeTurnId.incrementAndGet()
                 activeRequest.getAndSet(null)?.cancel()
-                playback.interruptForUserSpeech()
+                voiceEngine.stop()
                 isSpeaking = false
                 isProcessing = false
                 statusText = "Audio interrumpido por el sistema"
@@ -159,9 +159,9 @@ fun LiraVoiceConversationScreen(
                 // La salida mantiene el volumen del sistema.
             },
             onFocusTransientLost = {
-                activePlaybackId.set(-1L)
+                activeTurnId.incrementAndGet()
                 activeRequest.getAndSet(null)?.cancel()
-                playback.interruptForUserSpeech()
+                voiceEngine.stop()
                 isSpeaking = false
                 isProcessing = false
                 statusText =
@@ -178,11 +178,11 @@ fun LiraVoiceConversationScreen(
 
         pendingTranscript = null
 
-        activePlaybackId.set(-1L)
+        activeTurnId.incrementAndGet()
 
         activeRequest.getAndSet(null)?.cancel()
 
-        playback.stopPlayback()
+        voiceEngine.stop()
 
         liveSession.stopListening()
 
@@ -255,9 +255,9 @@ fun LiraVoiceConversationScreen(
         isProcessing = true
         isSpeaking = false
 
-        activePlaybackId.set(-1L)
+        val turnId = activeTurnId.incrementAndGet()
         activeRequest.getAndSet(null)?.cancel()
-        playback.stopPlayback()
+        voiceEngine.stop()
 
         conversation.add(
             VoiceLine(
@@ -276,18 +276,6 @@ fun LiraVoiceConversationScreen(
             }
             .takeLast(30)
 
-        val playbackId = playback.beginPlayback()
-
-        if (playbackId == null) {
-            isProcessing = false
-            errorMessage =
-                "No se pudo iniciar la salida de audio de LIRA."
-            statusText = "Error de reproducción"
-            return
-        }
-
-        activePlaybackId.set(playbackId)
-
         statusText = "LIRA está preparando su respuesta..."
 
         val request = LiraLiveApi.sendTurn(
@@ -300,67 +288,71 @@ fun LiraVoiceConversationScreen(
 
                 if (
                     cleanAssistantText.isNotBlank() &&
-                    activePlaybackId.get() == playbackId &&
+                    activeTurnId.get() == turnId &&
                     isLiveActive
                 ) {
-                    mainHandler.post {
-                        if (
-                            activePlaybackId.get() == playbackId &&
-                            isLiveActive
-                        ) {
-                            conversation.add(
-                                VoiceLine(
-                                    role = "assistant",
-                                    content = cleanAssistantText
-                                )
-                            )
-
-                            statusText = "LIRA está hablando..."
-                        }
-                    }
-                }
-            },
-            onAudioChunk = { chunk ->
-                if (
-                    activePlaybackId.get() == playbackId &&
-                    isLiveActive
-                ) {
-                    val written = playback.writeAudioChunk(
-                        playbackId,
-                        chunk,
-                        0,
-                        chunk.size
+                    conversation.add(
+                        VoiceLine(
+                            role = "assistant",
+                            content = cleanAssistantText
+                        )
                     )
 
-                    if (written > 0) {
-                        mainHandler.post {
+                    statusText = "LIRA está preparando la voz..."
+
+                    voiceEngine.speak(
+                        text = cleanAssistantText,
+                        onStarted = {
                             if (
-                                activePlaybackId.get() == playbackId &&
+                                activeTurnId.get() == turnId &&
                                 isLiveActive
                             ) {
                                 isSpeaking = true
                                 statusText = "LIRA está hablando..."
                             }
+                        },
+                        onCompleted = {
+                            if (
+                                activeTurnId.get() == turnId &&
+                                isLiveActive
+                            ) {
+                                isSpeaking = false
+                                isProcessing = false
+                                statusText = "LIRA respondió"
+                            }
+                        },
+                        onError = { message ->
+                            if (
+                                activeTurnId.get() == turnId &&
+                                isLiveActive
+                            ) {
+                                isSpeaking = false
+                                isProcessing = false
+                                errorMessage = message
+                                statusText = "No se pudo generar la voz de LIRA"
+                            }
                         }
-                    }
+                    )
                 }
             },
+            onAudioChunk = { _ ->
+                // Railway entrega texto; la voz se genera localmente en Android.
+            },
             onComplete = {
-                mainHandler.post {
-                    if (activePlaybackId.get() == playbackId) {
-                        playback.finishPlayback(playbackId)
-                        activePlaybackId.set(-1L)
-                        isSpeaking = false
-                        isProcessing = false
-                        statusText = "LIRA respondió"
-                    }
+                if (
+                    activeTurnId.get() == turnId &&
+                    isLiveActive
+                ) {
+                    statusText = "LIRA está preparando la voz..."
                 }
             },
             onError = { message ->
                 mainHandler.post {
-                    if (activePlaybackId.get() == playbackId) {
-                        playback.stopPlayback()
-                        activePlaybackId.set(-1L)
+                    if (
+                        activeTurnId.get() == turnId &&
+                        isLiveActive
+                    ) {
+                        voiceEngine.stop()
                         isSpeaking = false
                         isProcessing = false
                         errorMessage = message
@@ -406,18 +398,15 @@ fun LiraVoiceConversationScreen(
         val transcript = pendingTranscript ?: return@LaunchedEffect
 
         pendingTranscript = null
-
-        if (isLiveActive) {
-            sendLiveTurn(transcript)
-        }
+        
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            activePlaybackId.set(-1L)
+            activeTurnId.incrementAndGet()
             activeRequest.getAndSet(null)?.cancel()
 
-            playback.close()
+            voiceEngine.release()
             liveSession.close()
             audioFocus.close()
 
@@ -618,9 +607,9 @@ fun LiraVoiceConversationScreen(
 
                 OutlinedButton(
                     onClick = {
-                        activePlaybackId.set(-1L)
+                        activeTurnId.incrementAndGet()
                         activeRequest.getAndSet(null)?.cancel()
-                        playback.interruptForUserSpeech()
+                        voiceEngine.stop()
                         isSpeaking = false
                         isProcessing = false
                         statusText = "Respuesta interrumpida"
@@ -783,4 +772,5 @@ fun LiraVoiceConversationScreen(
             }
         }
     }
-}    
+}
+
