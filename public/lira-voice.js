@@ -45,13 +45,13 @@ const voiceCount = $("voiceCount");
 const MODEL_URL =
   "https://huggingface.co/moonbox-dev/OpenVoiceV2-ONNX/resolve/main/int8/ref_encoder.onnx";
 
-const MODEL_PATH =
-  "/vendor/onnxruntime-web/";
+const MODEL_PATH = "/vendor/onnxruntime-web/";
 
 const MAX_AUDIO_SECONDS = 60;
 const TARGET_SAMPLE_RATE = 22050;
 const FFT_SIZE = 1024;
 const HOP_SIZE = 256;
+const REFLECT_PADDING = 384;
 const EMBEDDING_SIZE = 256;
 
 let checkingAccess = false;
@@ -521,20 +521,65 @@ function fftReal(input) {
 
   return { real, imaginary };
 }
+function reflectIndex(index, length) {
+  if (length < 2) {
+    return 0;
+  }
+
+  while (index < 0 || index >= length) {
+    if (index < 0) {
+      index = -index;
+    }
+
+    if (index >= length) {
+      index = 2 * length - 2 - index;
+    }
+  }
+
+  return index;
+}
 
 function createSpectrogram(audio) {
-  if (audio.length < FFT_SIZE) {
+  if (!(audio instanceof Float32Array) || audio.length < FFT_SIZE) {
     throw new Error(
       "La grabación es demasiado corta para crear el perfil."
     );
   }
 
+  if (audio.length <= REFLECT_PADDING) {
+    throw new Error(
+      "La grabación no tiene suficientes muestras."
+    );
+  }
+
+  const paddedLength =
+    audio.length + REFLECT_PADDING * 2;
+
+  const padded = new Float32Array(paddedLength);
+
+  for (let i = 0; i < paddedLength; i++) {
+    const sourceIndex = reflectIndex(
+      i - REFLECT_PADDING,
+      audio.length
+    );
+
+    padded[i] = audio[sourceIndex];
+  }
+
   const frameCount =
-    1 + Math.floor((audio.length - FFT_SIZE) / HOP_SIZE);
+    1 + Math.floor(
+      (paddedLength - FFT_SIZE) / HOP_SIZE
+    );
 
   const bins = FFT_SIZE / 2 + 1;
-  const output = new Float32Array(frameCount * bins);
 
+  // Disposición continua [T, 513].
+  // ONNX recibe esta matriz con dimensiones [1, T, 513].
+  const output = new Float32Array(
+    frameCount * bins
+  );
+
+  // Ventana Hann periódica, igual que torch.hann_window.
   const window = new Float32Array(FFT_SIZE);
 
   for (let i = 0; i < FFT_SIZE; i++) {
@@ -550,7 +595,8 @@ function createSpectrogram(audio) {
     const offset = t * HOP_SIZE;
 
     for (let i = 0; i < FFT_SIZE; i++) {
-      frame[i] = audio[offset + i] * window[i];
+      frame[i] =
+        padded[offset + i] * window[i];
     }
 
     const spectrum = fftReal(frame);
@@ -560,7 +606,11 @@ function createSpectrogram(audio) {
       const imaginary = spectrum.imaginary[k];
 
       output[t * bins + k] =
-        Math.sqrt(real * real + imaginary * imaginary + 1e-6);
+        Math.sqrt(
+          real * real +
+          imaginary * imaginary +
+          1e-6
+        );
     }
   }
 
@@ -570,6 +620,7 @@ function createSpectrogram(audio) {
     bins
   };
 }
+
 async function loadOnnxRuntime() {
   if (ortModule) return ortModule;
 
@@ -578,7 +629,7 @@ async function loadOnnxRuntime() {
 
   try {
     ortModule = await import(moduleUrl);
-  } catch (error) {
+  } catch {
     throw new Error(
       "No se pudo cargar ONNX Runtime Web. " +
       "Comprueba la ruta del motor en Railway."
@@ -614,7 +665,13 @@ async function loadEncoder() {
 
     const modelBuffer = await response.arrayBuffer();
 
-    encoderSession = await ort.InferenceSession.create(
+    if (!modelBuffer.byteLength) {
+      throw new Error(
+        "El modelo descargado está vacío."
+      );
+    }
+
+    const session = await ort.InferenceSession.create(
       modelBuffer,
       {
         executionProviders: ["wasm"],
@@ -622,11 +679,21 @@ async function loadEncoder() {
       }
     );
 
-    return encoderSession;
+    if (
+      !session.inputNames?.length ||
+      !session.outputNames?.length
+    ) {
+      throw new Error(
+        "El encoder no contiene entradas o salidas válidas."
+      );
+    }
+
+    return session;
   })();
 
   try {
-    return await encoderPromise;
+    encoderSession = await encoderPromise;
+    return encoderSession;
   } catch (error) {
     encoderPromise = null;
     encoderSession = null;
@@ -644,7 +711,9 @@ async function readWavFile(file) {
   }
 
   if (file.size > 25 * 1024 * 1024) {
-    throw new Error("El archivo supera el límite permitido.");
+    throw new Error(
+      "El archivo supera el límite permitido de 25 MB."
+    );
   }
 
   const AudioContextClass =
@@ -660,7 +729,6 @@ async function readWavFile(file) {
 
   try {
     const buffer = await file.arrayBuffer();
-
     const decoded = await context.decodeAudioData(buffer);
 
     if (decoded.duration > MAX_AUDIO_SECONDS) {
@@ -678,7 +746,9 @@ async function readWavFile(file) {
     let mono;
 
     if (decoded.numberOfChannels === 1) {
-      mono = decoded.getChannelData(0);
+      mono = new Float32Array(
+        decoded.getChannelData(0)
+      );
     } else {
       mono = new Float32Array(decoded.length);
 
@@ -687,37 +757,52 @@ async function readWavFile(file) {
         channel < decoded.numberOfChannels;
         channel++
       ) {
-        const channelData = decoded.getChannelData(channel);
+        const channelData =
+          decoded.getChannelData(channel);
 
         for (let i = 0; i < decoded.length; i++) {
           mono[i] +=
-            channelData[i] / decoded.numberOfChannels;
+            channelData[i] /
+            decoded.numberOfChannels;
         }
       }
     }
 
+    const samples = resampleAudio(
+      mono,
+      decoded.sampleRate,
+      TARGET_SAMPLE_RATE
+    );
+
+    if (!samples.length) {
+      throw new Error(
+        "No se pudieron obtener muestras de audio."
+      );
+    }
+
     return {
-      samples: resampleAudio(
-        mono,
-        decoded.sampleRate,
-        TARGET_SAMPLE_RATE
-      ),
-      duration: decoded.duration
+      samples,
+      duration: decoded.duration,
+      sampleRate: TARGET_SAMPLE_RATE
     };
   } finally {
     await context.close();
   }
 }
 
-function normalizeEmbedding(values) {
-  if (!values || values.length !== EMBEDDING_SIZE) {
+function validateEmbedding(values) {
+  if (
+    !values ||
+    values.length !== EMBEDDING_SIZE
+  ) {
     throw new Error(
       "El modelo no devolvió un embedding de 256 valores."
     );
   }
 
   const output = new Float32Array(EMBEDDING_SIZE);
-  let norm = 0;
+
+  let hasSignal = false;
 
   for (let i = 0; i < EMBEDDING_SIZE; i++) {
     const value = Number(values[i]);
@@ -729,21 +814,20 @@ function normalizeEmbedding(values) {
     }
 
     output[i] = value;
-    norm += value * value;
+
+    if (Math.abs(value) > 1e-8) {
+      hasSignal = true;
+    }
   }
 
-  norm = Math.sqrt(norm);
-
-  if (!Number.isFinite(norm) || norm < 1e-8) {
+  if (!hasSignal) {
     throw new Error(
-      "El perfil vocal está vacío o no es válido."
+      "El perfil vocal está vacío."
     );
   }
 
-  for (let i = 0; i < output.length; i++) {
-    output[i] /= norm;
-  }
-
+  // No normalizar L2: se conserva la salida original
+  // del encoder OpenVoice V2.
   return output;
 }
 
@@ -770,9 +854,18 @@ async function extractVoiceEmbedding(audio) {
   const ort = await loadOnnxRuntime();
 
   voiceProcessingStatus.textContent =
-    "Analizando características de la voz...";
+    "Preparando el espectrograma de OpenVoice V2...";
 
   const spectrogram = createSpectrogram(audio);
+
+  if (
+    spectrogram.bins !== 513 ||
+    spectrogram.frames < 1
+  ) {
+    throw new Error(
+      "El espectrograma generado no tiene dimensiones válidas."
+    );
+  }
 
   const inputName = session.inputNames[0];
 
@@ -782,15 +875,19 @@ async function extractVoiceEmbedding(audio) {
     );
   }
 
+  // ref_encoder.onnx espera [1, T, 513].
   const inputTensor = new ort.Tensor(
     "float32",
     spectrogram.data,
     [
       1,
-      spectrogram.bins,
-      spectrogram.frames
+      spectrogram.frames,
+      spectrogram.bins
     ]
   );
+
+  voiceProcessingStatus.textContent =
+    "Extrayendo las características de la voz...";
 
   const result = await session.run({
     [inputName]: inputTensor
@@ -801,11 +898,22 @@ async function extractVoiceEmbedding(audio) {
 
   if (!outputTensor || !outputTensor.data) {
     throw new Error(
-      "El modelo no produjo un perfil vocal."
+      "El encoder no produjo un perfil vocal."
     );
   }
 
-  return normalizeEmbedding(outputTensor.data);
+  if (
+    outputTensor.dims.length !== 2 ||
+    outputTensor.dims[0] !== 1 ||
+    outputTensor.dims[1] !== EMBEDDING_SIZE
+  ) {
+    throw new Error(
+      "El encoder devolvió dimensiones inesperadas: " +
+      JSON.stringify(outputTensor.dims)
+    );
+  }
+
+  return validateEmbedding(outputTensor.data);
 }
 
 async function saveVoiceProfile(embedding) {
@@ -881,10 +989,12 @@ async function prepareVoiceProfile() {
     await loadVoiceLibrary();
   } catch (error) {
     voiceProcessingStatus.textContent =
-      error.message || "No se pudo preparar el perfil vocal.";
+      error.message ||
+      "No se pudo preparar el perfil vocal.";
   } finally {
     prepareVoiceButton.disabled = false;
-    prepareVoiceButton.textContent = "Preparar perfil vocal";
+    prepareVoiceButton.textContent =
+      "Preparar perfil vocal";
   }
 }
 
@@ -894,6 +1004,7 @@ function handleVoiceFileChange() {
   if (!file) {
     voiceFileInfo.textContent =
       "No has seleccionado ninguna grabación.";
+
     prepareVoiceButton.disabled = true;
     return;
   }
@@ -902,6 +1013,7 @@ function handleVoiceFileChange() {
     `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
 
   prepareVoiceButton.disabled = false;
+
   voiceProcessingStatus.textContent =
     "Archivo seleccionado. Listo para procesar.";
 }
@@ -917,10 +1029,15 @@ loginButton.addEventListener("click", async () => {
   }
 
   loginButton.disabled = true;
-  accessMessage.textContent = "Verificando credenciales...";
+  accessMessage.textContent =
+    "Verificando credenciales...";
 
   try {
-    await signInWithEmailAndPassword(auth, email, password);
+    await signInWithEmailAndPassword(
+      auth,
+      email,
+      password
+    );
   } catch (error) {
     const messages = {
       "auth/invalid-credential":
@@ -934,7 +1051,8 @@ loginButton.addEventListener("click", async () => {
     };
 
     accessMessage.textContent =
-      messages[error.code] || "No se pudo iniciar sesión.";
+      messages[error.code] ||
+      "No se pudo iniciar sesión.";
   } finally {
     loginButton.disabled = false;
   }
@@ -960,10 +1078,14 @@ onAuthStateChanged(auth, async user => {
   }
 
   checkingAccess = true;
-  showAccess("Comprobando permisos de administrador...");
+
+  showAccess(
+    "Comprobando permisos de administrador..."
+  );
 
   try {
     await verifyAdministrator(user);
+
     showStudio();
     await loadVoiceLibrary();
   } catch (error) {
