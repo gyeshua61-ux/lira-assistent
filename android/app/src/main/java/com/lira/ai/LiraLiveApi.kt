@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.os.Handler
@@ -6,6 +7,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -26,9 +29,6 @@ class LiraLiveApiRequest internal constructor(
     private val cancelled: AtomicBoolean,
     private val connection: AtomicReference<HttpURLConnection?>
 ) {
-    /**
-     * Cancela la solicitud y cierra la conexión de red.
-     */
     fun cancel() {
         if (!cancelled.compareAndSet(false, true)) {
             return
@@ -37,22 +37,19 @@ class LiraLiveApiRequest internal constructor(
         connection.getAndSet(null)?.disconnect()
     }
 
-    fun isCancelled(): Boolean {
-        return cancelled.get()
-    }
+    fun isCancelled(): Boolean = cancelled.get()
 }
 
 /**
  * Comunicación de LIRA LIVE con Railway.
  *
- * Envía texto reconocido localmente y recibe audio PCM
- * progresivo desde el servidor.
+ * El servidor envía un encabezado binario de aplicación:
+ * - 4 bytes: LIRA
+ * - 4 bytes: longitud del JSON de metadatos (big endian)
+ * - JSON UTF-8 con el texto de respuesta
+ * - Audio PCM signed 16-bit little-endian, mono, 24 kHz
  *
- * El cerebro y las credenciales de ElevenLabs permanecen
- * en Railway.
- *
- * Formato de audio esperado:
- * PCM signed 16-bit little-endian, mono, 24 kHz.
+ * El texto se entrega antes de los fragmentos de audio.
  */
 object LiraLiveApi {
 
@@ -70,8 +67,16 @@ object LiraLiveApi {
     private const val MAX_HISTORY_MESSAGE_LENGTH = 10_000
 
     private const val AUDIO_BUFFER_SIZE = 8 * 1024
-
     private const val EXPECTED_SAMPLE_RATE = 24_000
+
+    private const val MAX_METADATA_BYTES = 64 * 1024
+
+    private val FRAME_MAGIC = byteArrayOf(
+        'L'.code.toByte(),
+        'I'.code.toByte(),
+        'R'.code.toByte(),
+        'A'.code.toByte()
+    )
 
     private val executor: ExecutorService =
         Executors.newCachedThreadPool { runnable ->
@@ -83,29 +88,23 @@ object LiraLiveApi {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
-     * Envía una intervención del usuario a LIRA.
+     * Envía una intervención del usuario.
      *
-     * Los fragmentos de audio recibidos se entregan
-     * directamente al callback onAudioChunk.
-     *
-     * La respuesta textual del cerebro se genera
-     * antes de que Railway comience a transmitir
-     * los fragmentos de voz.
-     *
-     * Devuelve un identificador cancelable.
+     * Primero recibe y entrega el texto de LIRA.
+     * Después entrega el audio PCM conforme llega.
      */
     fun sendTurn(
         text: String,
         history: List<LiraLiveMessage> = emptyList(),
         area: String = "informatica",
         groupId: String? = null,
+        onAssistantText: (String) -> Unit,
         onAudioChunk: (ByteArray) -> Unit,
         onComplete: () -> Unit,
         onError: (String) -> Unit
     ): LiraLiveApiRequest {
 
         val cancelled = AtomicBoolean(false)
-
         val connectionReference =
             AtomicReference<HttpURLConnection?>(null)
 
@@ -158,6 +157,7 @@ object LiraLiveApi {
                         history = history,
                         area = area,
                         groupId = groupId,
+                        onAssistantText = onAssistantText,
                         onAudioChunk = onAudioChunk,
                         onComplete = onComplete,
                         onError = onError
@@ -178,9 +178,6 @@ object LiraLiveApi {
 
     /**
      * Construye y ejecuta la solicitud HTTP.
-     *
-     * La lectura de audio se realiza en bloques.
-     * Nunca se acumula la respuesta completa en memoria.
      */
     private fun executeLiveRequest(
         request: LiraLiveApiRequest,
@@ -190,6 +187,7 @@ object LiraLiveApi {
         history: List<LiraLiveMessage>,
         area: String,
         groupId: String?,
+        onAssistantText: (String) -> Unit,
         onAudioChunk: (ByteArray) -> Unit,
         onComplete: () -> Unit,
         onError: (String) -> Unit
@@ -236,7 +234,7 @@ object LiraLiveApi {
 
             connection.setRequestProperty(
                 "Accept",
-                "audio/pcm"
+                "application/vnd.lira.live"
             )
 
             connection.setRequestProperty(
@@ -286,12 +284,11 @@ object LiraLiveApi {
                 .orEmpty()
 
             if (
-                contentType != "audio/pcm" &&
-                contentType != "audio/l16" &&
+                contentType != "application/vnd.lira.live" &&
                 contentType != "application/octet-stream"
             ) {
                 throw Exception(
-                    "Railway devolvió un formato de audio incompatible con LIRA LIVE."
+                    "Railway devolvió un protocolo incompatible con LIRA LIVE."
                 )
             }
 
@@ -312,12 +309,40 @@ object LiraLiveApi {
 
             stream.use { input ->
 
-                val buffer = ByteArray(AUDIO_BUFFER_SIZE)
+                // La parte 2 continúa aquí: lectura del marco
+                // de metadatos y recepción progresiva del audio.
+                
+                val metadata = readMetadataFrame(input)
 
+                if (request.isCancelled()) {
+                    return
+                }
+
+                val assistantText = metadata.optString("text")
+                    .trim()
+
+                if (assistantText.isBlank()) {
+                    throw Exception(
+                        "Railway no devolvió el texto de respuesta de LIRA."
+                    )
+                }
+
+                if (assistantText.length > MAX_TEXT_LENGTH) {
+                    throw Exception(
+                        "La respuesta textual de LIRA supera el límite permitido."
+                    )
+                }
+
+                mainHandler.post {
+                    if (!request.isCancelled()) {
+                        onAssistantText(assistantText)
+                    }
+                }
+
+                val buffer = ByteArray(AUDIO_BUFFER_SIZE)
                 var pendingByte = -1
 
                 while (!request.isCancelled()) {
-
                     val count = input.read(buffer)
 
                     if (count < 0) {
@@ -328,11 +353,8 @@ object LiraLiveApi {
                         continue
                     }
 
-                    var offset = 0
-
                     if (pendingByte >= 0) {
                         val aligned = ByteArray(count + 1)
-
                         aligned[0] = pendingByte.toByte()
 
                         System.arraycopy(
@@ -345,8 +367,8 @@ object LiraLiveApi {
 
                         pendingByte = -1
 
-                        val evenLength = aligned.size -
-                            (aligned.size % 2)
+                        val evenLength =
+                            aligned.size - (aligned.size % 2)
 
                         if (evenLength > 0) {
                             deliverAudioChunk(
@@ -370,14 +392,12 @@ object LiraLiveApi {
                     val evenLength = count - (count % 2)
 
                     if (evenLength > 0) {
-                        val chunk = buffer.copyOfRange(
-                            offset,
-                            offset + evenLength
-                        )
-
                         deliverAudioChunk(
                             request = request,
-                            chunk = chunk,
+                            chunk = buffer.copyOfRange(
+                                0,
+                                evenLength
+                            ),
                             callback = onAudioChunk
                         )
                     }
@@ -403,7 +423,6 @@ object LiraLiveApi {
             }
 
         } catch (error: Exception) {
-
             if (!request.isCancelled()) {
                 notifyError(
                     cancelled = AtomicBoolean(false),
@@ -420,6 +439,85 @@ object LiraLiveApi {
             )
 
             connection?.disconnect()
+        }
+    }
+
+    /**
+     * Lee el marco inicial de metadatos.
+     */
+    private fun readMetadataFrame(
+        input: java.io.InputStream
+    ): JSONObject {
+        val magic = ByteArray(FRAME_MAGIC.size)
+        readFully(input, magic)
+
+        if (!magic.contentEquals(FRAME_MAGIC)) {
+            throw Exception(
+                "Railway devolvió un encabezado LIVE no válido."
+            )
+        }
+
+        val lengthBytes = ByteArray(4)
+        readFully(input, lengthBytes)
+
+        val metadataLength = ByteBuffer
+            .wrap(lengthBytes)
+            .order(ByteOrder.BIG_ENDIAN)
+            .int
+
+        if (
+            metadataLength <= 0 ||
+            metadataLength > MAX_METADATA_BYTES
+        ) {
+            throw Exception(
+                "El encabezado de texto de LIRA tiene un tamaño no válido."
+            )
+        }
+
+        val metadataBytes = ByteArray(metadataLength)
+        readFully(input, metadataBytes)
+
+        val metadataText = String(
+            metadataBytes,
+            Charsets.UTF_8
+        )
+
+        return try {
+            JSONObject(metadataText)
+        } catch (_: Exception) {
+            throw Exception(
+                "Railway devolvió metadatos de conversación no válidos."
+            )
+        }
+    }
+
+    /**
+     * Lee exactamente la cantidad de bytes solicitada.
+     */
+    private fun readFully(
+        input: java.io.InputStream,
+        destination: ByteArray
+    ) {
+        var offset = 0
+
+        while (offset < destination.size) {
+            val count = input.read(
+                destination,
+                offset,
+                destination.size - offset
+            )
+
+            if (count < 0) {
+                throw Exception(
+                    "La conexión terminó antes de completar los metadatos de LIRA."
+                )
+            }
+
+            if (count == 0) {
+                continue
+            }
+
+            offset += count
         }
     }
 
@@ -447,7 +545,6 @@ object LiraLiveApi {
         area: String,
         groupId: String?
     ): String {
-
         val messages = JSONArray()
 
         history.forEach { item ->
@@ -486,7 +583,6 @@ object LiraLiveApi {
         area: String,
         groupId: String?
     ): String? {
-
         if (text.isBlank() || text.length > MAX_TEXT_LENGTH) {
             return "La frase reconocida está vacía o supera el límite permitido."
         }
@@ -519,28 +615,30 @@ object LiraLiveApi {
     }
 
     /**
-     * Extrae un mensaje de error seguro del servidor.
+     * Extrae un error legible del servidor.
      */
     private fun extractServerError(
         statusCode: Int,
         response: String
     ): String {
+        if (response.isNotBlank()) {
+            try {
+                val json = JSONObject(response)
+                val message = json.optString("error").trim()
 
-        val serverMessage = try {
-            JSONObject(response).optString("error").trim()
-        } catch (_: Exception) {
-            ""
+                if (message.isNotBlank()) {
+                    return message
+                }
+            } catch (_: Exception) {
+                // Se utiliza el mensaje HTTP genérico.
+            }
         }
 
-        return if (serverMessage.isNotBlank()) {
-            "Error HTTP $statusCode: $serverMessage"
-        } else {
-            "Error HTTP $statusCode al conectar con LIRA LIVE."
-        }
+        return "Railway respondió con el código HTTP $statusCode."
     }
 
     /**
-     * Devuelve errores en el hilo principal.
+     * Publica errores en el hilo principal.
      */
     private fun notifyError(
         cancelled: AtomicBoolean,
@@ -558,3 +656,4 @@ object LiraLiveApi {
         }
     }
 }
+
