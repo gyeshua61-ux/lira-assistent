@@ -36,6 +36,7 @@ internal class LiraOpenVoiceOnnx(
         private const val CONVERTER_MODEL = "converter.onnx"
 
         private const val NOISE_CHANNELS = 192
+        private const val NOISE_SCALE = 0.3
     }
 
     data class ConversionResult(
@@ -312,6 +313,7 @@ internal class LiraOpenVoiceOnnx(
     /**
      * Ruido gaussiano reproducible.
      * Forma del modelo: [1, 192, T].
+     * Escala de ruido tau = 0.3.
      */
     private fun createNoise(
         channels: Int,
@@ -336,11 +338,11 @@ internal class LiraOpenVoiceOnnx(
             val angle = 2.0 * Math.PI * u2
 
             output[index++] =
-                (magnitude * kotlin.math.cos(angle)).toFloat()
+                (NOISE_SCALE * magnitude * kotlin.math.cos(angle)).toFloat()
 
             if (index < output.size) {
                 output[index++] =
-                    (magnitude * kotlin.math.sin(angle)).toFloat()
+                    (NOISE_SCALE * magnitude * kotlin.math.sin(angle)).toFloat()
             }
         }
 
