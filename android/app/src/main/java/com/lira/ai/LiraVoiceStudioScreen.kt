@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.io.IOException
 
 private val VoiceStudioBackground = Color(0xFF090A0D)
 private val VoiceStudioSurface = Color(0xFF17191D)
@@ -35,9 +38,11 @@ fun LiraVoiceStudioScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+
     val manager = remember(context) {
         LiraVoiceModelManager(context)
     }
+
     val mainHandler = remember {
         Handler(Looper.getMainLooper())
     }
@@ -45,23 +50,45 @@ fun LiraVoiceStudioScreen(
     var profiles by remember {
         mutableStateOf(emptyList<LiraVoiceProfile>())
     }
+
     var activeVoiceId by remember {
         mutableStateOf<String?>(null)
     }
+
     var isLoading by remember {
         mutableStateOf(true)
     }
+
     var isImporting by remember {
         mutableStateOf(false)
     }
+
+    var isCloning by remember {
+        mutableStateOf(false)
+    }
+
     var statusMessage by remember {
         mutableStateOf("")
     }
+
     var statusIsError by remember {
         mutableStateOf(false)
     }
+
     var voiceToDelete by remember {
         mutableStateOf<LiraVoiceProfile?>(null)
+    }
+
+    var selectedWav by remember {
+        mutableStateOf<Uri?>(null)
+    }
+
+    var selectedWavName by remember {
+        mutableStateOf("")
+    }
+
+    var voiceName by remember {
+        mutableStateOf("")
     }
 
     fun showStatus(
@@ -87,43 +114,183 @@ fun LiraVoiceStudioScreen(
         }.start()
     }
 
+    fun importPackage(uri: Uri) {
+        isImporting = true
+        showStatus("Importando paquete de voz...")
+
+        Thread {
+            try {
+                val imported = manager.importVoicePackage(uri)
+                val loaded = manager.listVoices()
+                val active = manager.getActiveVoice()
+
+                mainHandler.post {
+                    profiles = loaded
+                    activeVoiceId = active?.id
+                    isImporting = false
+
+                    showStatus(
+                        "Voz importada correctamente: ${imported.name}"
+                    )
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    isImporting = false
+                    showStatus(
+                        error.localizedMessage
+                            ?: "No se pudo importar la voz.",
+                        true
+                    )
+                }
+            }
+        }.start()
+    }
+
+    fun createClonedVoice() {
+        val wavUri = selectedWav
+
+        if (wavUri == null) {
+            showStatus(
+                "Selecciona primero una grabación WAV.",
+                true
+            )
+            return
+        }
+
+        val cleanName = voiceName.trim()
+
+        if (cleanName.isBlank()) {
+            showStatus(
+                "Escribe un nombre para la voz.",
+                true
+            )
+            return
+        }
+
+        if (isCloning || isImporting) return
+
+        isCloning = true
+        showStatus(
+            "Preparando audio y extrayendo identidad vocal..."
+        )
+
+        Thread {
+            var temporaryWav: File? = null
+            var openVoice: LiraOpenVoiceOnnx? = null
+
+            try {
+                val input = context.contentResolver
+                    .openInputStream(wavUri)
+                    ?: throw IOException(
+                        "No se pudo abrir la grabación seleccionada."
+                    )
+
+                temporaryWav = File.createTempFile(
+                    "lira-voice-reference-",
+                    ".wav",
+                    context.cacheDir
+                )
+
+                input.use { source ->
+                    temporaryWav.outputStream().use { output ->
+                        source.copyTo(output)
+                    }
+                }
+
+                if (temporaryWav.length() < 44L) {
+                    throw IOException(
+                        "El archivo WAV está vacío o incompleto."
+                    )
+                }
+
+                openVoice = LiraOpenVoiceOnnx(context)
+
+                val embedding = openVoice.extractVoiceEmbedding(
+                    temporaryWav
+                )
+
+                val profile = manager.createClonedVoiceProfile(
+                    name = cleanName,
+                    language = "es",
+                    embedding = embedding
+                )
+
+                val loaded = manager.listVoices()
+                val active = manager.getActiveVoice()
+
+                mainHandler.post {
+                    profiles = loaded
+                    activeVoiceId = active?.id
+                    isCloning = false
+                    selectedWav = null
+                    selectedWavName = ""
+                    voiceName = ""
+
+                    showStatus(
+                        "Perfil vocal creado: ${profile.name}. Ya puedes activarlo."
+                    )
+                }
+
+            } catch (error: Exception) {
+                mainHandler.post {
+                    isCloning = false
+
+                    showStatus(
+                        error.localizedMessage
+                            ?: "No se pudo crear el perfil vocal.",
+                        true
+                    )
+                }
+            } finally {
+                try {
+                    openVoice?.close()
+                } catch (_: Exception) {
+                }
+
+                temporaryWav?.delete()
+            }
+        }.start()
+    }
+
     val importLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
         ) { uri: Uri? ->
-
             if (uri == null) {
-                showStatus("No se seleccionó ningún archivo.")
+                showStatus("No se seleccionó ningún paquete.")
             } else {
-                isImporting = true
-                showStatus("Importando paquete de voz...")
+                importPackage(uri)
+            }
+        }
 
-                Thread {
-                    try {
-                        val imported = manager.importVoicePackage(uri)
-                        val loaded = manager.listVoices()
-                        val active = manager.getActiveVoice()
+    val wavLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri == null) {
+                showStatus("No se seleccionó ninguna grabación.")
+            } else {
+                selectedWav = uri
 
-                        mainHandler.post {
-                            profiles = loaded
-                            activeVoiceId = active?.id
-                            isImporting = false
-
-                            showStatus(
-                                "Voz importada correctamente: ${imported.name}"
+                selectedWavName = try {
+                    context.contentResolver
+                        .query(uri, null, null, null, null)
+                        ?.use { cursor ->
+                            val nameIndex = cursor.getColumnIndex(
+                                android.provider.OpenableColumns.DISPLAY_NAME
                             )
-                        }
-                    } catch (error: Exception) {
-                        mainHandler.post {
-                            isImporting = false
-                            showStatus(
-                                error.localizedMessage
-                                    ?: "No se pudo importar la voz.",
-                                true
-                            )
-                        }
-                    }
-                }.start()
+
+                            if (nameIndex >= 0 && cursor.moveToFirst()) {
+                                cursor.getString(nameIndex)
+                            } else {
+                                "Grabación WAV seleccionada"
+                            }
+                        } ?: "Grabación WAV seleccionada"
+                } catch (_: Exception) {
+                    "Grabación WAV seleccionada"
+                }
+
+                showStatus("Grabación seleccionada. Puedes crear la voz.")
             }
         }
 
@@ -159,9 +326,7 @@ fun LiraVoiceStudioScreen(
             )
         }
 
-        HorizontalDivider(
-            color = VoiceStudioBorder
-        )
+        HorizontalDivider(color = VoiceStudioBorder)
 
         Column(
             modifier = Modifier
@@ -180,78 +345,96 @@ fun LiraVoiceStudioScreen(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                "Administra las voces locales que LIRA puede utilizar en el dispositivo.",
+                "Crea perfiles vocales y administra las voces locales de LIRA.",
                 color = VoiceStudioSilver,
                 fontSize = 14.sp
             )
 
             Spacer(Modifier.height(24.dp))
-                        Surface(
+
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = VoiceStudioSurface,
                 shape = RoundedCornerShape(20.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    VoiceStudioBorder
-                )
+                border = BorderStroke(1.dp, VoiceStudioBorder)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .background(
-                                    VoiceStudioBorder,
-                                    CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "＋",
-                                color = VoiceStudioWhite,
-                                fontSize = 25.sp
-                            )
-                        }
+                    Text(
+                        "Crear voz personalizada",
+                        color = VoiceStudioWhite,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
 
-                        Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.height(6.dp))
 
-                        Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                "Importar voz local",
-                                color = VoiceStudioWhite,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    Text(
+                        "Selecciona una grabación WAV para extraer su identidad vocal en el dispositivo.",
+                        color = VoiceStudioMuted,
+                        fontSize = 12.sp
+                    )
 
-                            Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(16.dp))
 
-                            Text(
-                                "Selecciona un paquete compatible desde tu teléfono.",
-                                color = VoiceStudioMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
+                    OutlinedTextField(
+                        value = voiceName,
+                        onValueChange = { voiceName = it.take(60) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isCloning,
+                        singleLine = true,
+                        label = { Text("Nombre de la voz") },
+                        placeholder = { Text("Mi voz personalizada") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = VoiceStudioWhite,
+                            unfocusedTextColor = VoiceStudioWhite,
+                            focusedBorderColor = VoiceStudioSilver,
+                            unfocusedBorderColor = VoiceStudioBorder,
+                            focusedLabelColor = VoiceStudioSilver,
+                            unfocusedLabelColor = VoiceStudioMuted,
+                            cursorColor = VoiceStudioWhite
+                        )
+                    )
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(12.dp))
 
-                    Button(
+                    OutlinedButton(
                         onClick = {
-                            importLauncher.launch(
+                            wavLauncher.launch(
                                 arrayOf(
-                                    "application/zip",
-                                    "application/x-zip-compressed",
-                                    "application/octet-stream"
+                                    "audio/wav",
+                                    "audio/x-wav",
+                                    "audio/wave",
+                                    "audio/*"
                                 )
                             )
                         },
-                        enabled = !isImporting,
+                        enabled = !isCloning && !isImporting,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Seleccionar grabación WAV")
+                    }
+
+                    if (selectedWavName.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            selectedWavName,
+                            color = VoiceStudioSilver,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Button(
+                        onClick = { createClonedVoice() },
+                        enabled = !isCloning &&
+                            !isImporting &&
+                            selectedWav != null &&
+                            voiceName.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -260,15 +443,15 @@ fun LiraVoiceStudioScreen(
                         )
                     ) {
                         Text(
-                            if (isImporting) {
-                                "Importando..."
+                            if (isCloning) {
+                                "Creando perfil vocal..."
                             } else {
-                                "Seleccionar paquete de voz"
+                                "Crear voz personalizada"
                             }
                         )
                     }
 
-                    if (isImporting) {
+                    if (isCloning) {
                         Spacer(Modifier.height(14.dp))
 
                         Row(
@@ -285,11 +468,67 @@ fun LiraVoiceStudioScreen(
                             Spacer(Modifier.width(10.dp))
 
                             Text(
-                                "Validando archivos...",
+                                "Procesando audio localmente...",
                                 color = VoiceStudioSilver,
                                 fontSize = 12.sp
                             )
                         }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+                        Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = VoiceStudioSurface,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, VoiceStudioBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp)
+                ) {
+                    Text(
+                        "Importar voz local",
+                        color = VoiceStudioWhite,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        "Selecciona un paquete compatible de LIRA desde tu teléfono.",
+                        color = VoiceStudioMuted,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            importLauncher.launch(
+                                arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
+                                    "application/octet-stream"
+                                )
+                            )
+                        },
+                        enabled = !isImporting && !isCloning,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VoiceStudioWhite,
+                            contentColor = VoiceStudioBackground
+                        )
+                    ) {
+                        Text(
+                            if (isImporting) {
+                                "Importando..."
+                            } else {
+                                "Seleccionar paquete de voz"
+                            }
+                        )
                     }
                 }
             }
@@ -301,7 +540,7 @@ fun LiraVoiceStudioScreen(
                     modifier = Modifier.fillMaxWidth(),
                     color = VoiceStudioSurface,
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(
+                    border = BorderStroke(
                         1.dp,
                         if (statusIsError) {
                             VoiceStudioError
@@ -349,10 +588,10 @@ fun LiraVoiceStudioScreen(
                 }
 
                 TextButton(
-                    onClick = {
-                        refreshVoices()
-                    },
-                    enabled = !isLoading && !isImporting
+                    onClick = { refreshVoices() },
+                    enabled = !isLoading &&
+                        !isImporting &&
+                        !isCloning
                 ) {
                     Text(
                         "Actualizar",
@@ -383,10 +622,7 @@ fun LiraVoiceStudioScreen(
                         modifier = Modifier.fillMaxWidth(),
                         color = VoiceStudioSurface,
                         shape = RoundedCornerShape(16.dp),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            VoiceStudioBorder
-                        )
+                        border = BorderStroke(1.dp, VoiceStudioBorder)
                     ) {
                         Column(
                             modifier = Modifier
@@ -395,7 +631,7 @@ fun LiraVoiceStudioScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                "Todavía no hay voces importadas",
+                                "Todavía no hay voces instaladas",
                                 color = VoiceStudioWhite,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -405,7 +641,7 @@ fun LiraVoiceStudioScreen(
                             Spacer(Modifier.height(8.dp))
 
                             Text(
-                                "Cuando importes un paquete compatible, aparecerá aquí.",
+                                "Crea una voz personalizada o importa un paquete compatible.",
                                 color = VoiceStudioMuted,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center
@@ -413,9 +649,9 @@ fun LiraVoiceStudioScreen(
                         }
                     }
                 }
-                                else -> {
-                    profiles.forEach { profile ->
 
+                else -> {
+                    profiles.forEach { profile ->
                         val isActive = profile.id == activeVoiceId
 
                         Surface(
@@ -424,7 +660,7 @@ fun LiraVoiceStudioScreen(
                                 .padding(bottom = 12.dp),
                             color = VoiceStudioSurface,
                             shape = RoundedCornerShape(16.dp),
-                            border = androidx.compose.foundation.BorderStroke(
+                            border = BorderStroke(
                                 1.dp,
                                 if (isActive) {
                                     VoiceStudioSilver
@@ -474,7 +710,13 @@ fun LiraVoiceStudioScreen(
                                         Spacer(Modifier.height(4.dp))
 
                                         Text(
-                                            "${profile.language} · Sherpa-ONNX Supertonic 3",
+                                            "${profile.language} · ${
+                                                if (profile.isOpenVoice) {
+                                                    "OpenVoice V2"
+                                                } else {
+                                                    "Supertonic 3"
+                                                }
+                                            }",
                                             color = VoiceStudioMuted,
                                             fontSize = 11.sp
                                         )
@@ -518,16 +760,17 @@ fun LiraVoiceStudioScreen(
 
                                                     showStatus(
                                                         if (success) {
-                                                            "Voz seleccionada: ${profile.name}"
+                                                            "Voz activada: ${profile.name}"
                                                         } else {
-                                                            "No se pudo activar esta voz."
+                                                            "No se pudo activar la voz."
                                                         },
                                                         !success
                                                     )
                                                 }
                                             }.start()
                                         },
-                                        enabled = !isImporting,
+                                        enabled = !isImporting &&
+                                            !isCloning,
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(
@@ -545,7 +788,8 @@ fun LiraVoiceStudioScreen(
                                     onClick = {
                                         voiceToDelete = profile
                                     },
-                                    enabled = !isImporting,
+                                    enabled = !isImporting &&
+                                        !isCloning,
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(
@@ -562,9 +806,7 @@ fun LiraVoiceStudioScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            HorizontalDivider(
-                color = VoiceStudioBorder
-            )
+            HorizontalDivider(color = VoiceStudioBorder)
 
             Spacer(Modifier.height(16.dp))
 
@@ -578,7 +820,7 @@ fun LiraVoiceStudioScreen(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                "El importador acepta paquetes de LIRA con lira-voice.json y voice.bin para Sherpa-ONNX Supertonic 3. No importa directamente audios, voces de ElevenLabs ni modelos de otros motores.",
+                "Las voces personalizadas utilizan OpenVoice V2 para extraer y convertir el timbre localmente. Los paquetes Supertonic 3 existentes siguen siendo compatibles.",
                 color = VoiceStudioMuted,
                 fontSize = 12.sp
             )
