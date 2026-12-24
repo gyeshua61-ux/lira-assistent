@@ -51,13 +51,14 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
-    // Sherpa-ONNX: reconocimiento y síntesis local.
-    implementation("com.github.k2-fsa:sherpa-onnx:v2.0.4")
+    // Sherpa-ONNX Android oficial v2.0.4.
+    // Incluye el motor nativo JNI requerido por OfflineRecognizer.
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
 
-    // Extracción segura de modelos TAR.BZ2.
+    // Extracción de modelos TAR.BZ2.
     implementation("org.apache.commons:commons-compress:1.27.1")
 
-    // Se conserva durante la migración.
+    // ElevenLabs.
     implementation("io.elevenlabs:elevenlabs-android:0.15.0")
 
     // Media3.
