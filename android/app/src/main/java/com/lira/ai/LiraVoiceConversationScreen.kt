@@ -283,6 +283,24 @@ fun LiraVoiceConversationScreen(
             history = history,
             area = if (isGroupArea) "groups" else "informatica",
             groupId = groupId,
+            onAssistantText = { assistantText ->
+                val cleanAssistantText = assistantText.trim()
+
+                if (
+                    cleanAssistantText.isNotBlank() &&
+                    activePlaybackId.get() == playbackId &&
+                    isLiveActive
+                ) {
+                    conversation.add(
+                        VoiceLine(
+                            role = "assistant",
+                            content = cleanAssistantText
+                        )
+                    )
+
+                    statusText = "LIRA está hablando..."
+                }
+            },
             onAudioChunk = { chunk ->
                 if (
                     activePlaybackId.get() == playbackId &&
@@ -368,7 +386,8 @@ fun LiraVoiceConversationScreen(
             sendLiveTurn(transcript)
         }
     }
-        DisposableEffect(Unit) {
+
+    DisposableEffect(Unit) {
         onDispose {
             activePlaybackId.set(-1L)
             activeRequest.getAndSet(null)?.cancel()
@@ -380,8 +399,7 @@ fun LiraVoiceConversationScreen(
             LiraLiveForegroundService.stop(context)
         }
     }
-
-    // La interfaz continúa en la parte 2.
+        // La interfaz continúa en la parte 2.
         Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
