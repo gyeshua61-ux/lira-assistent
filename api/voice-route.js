@@ -253,11 +253,60 @@ function createVoiceRouter({
         cancelGeneration();
       };
 
+      const writeWithBackpressure = chunk => {
+        if (
+          clientDisconnected ||
+          controller.signal.aborted ||
+          res.destroyed
+        ) {
+          return Promise.resolve(false);
+        }
+
+        if (res.write(chunk)) {
+          return Promise.resolve(true);
+        }
+
+        return new Promise((resolve, reject) => {
+          const cleanup = () => {
+            res.removeListener('drain', handleDrain);
+            res.removeListener('close', handleClose);
+            res.removeListener('error', handleError);
+          };
+
+          const handleDrain = () => {
+            cleanup();
+            resolve(true);
+          };
+
+          const handleClose = () => {
+            cleanup();
+            resolve(false);
+          };
+
+          const handleError = error => {
+            cleanup();
+            reject(error);
+          };
+
+          res.once('drain', handleDrain);
+          res.once('close', handleClose);
+          res.once('error', handleError);
+
+          if (res.destroyed || controller.signal.aborted) {
+            cleanup();
+            resolve(false);
+          }
+        });
+      };
+
       res.on('close', handleResponseClose);
       req.on('aborted', handleRequestAborted);
 
       try {
-        if (typeof voiceService.respondLive !== 'function') {
+        if (
+          typeof voiceService.completeCustomLlm !== 'function' ||
+          typeof voiceService.streamSpeech !== 'function'
+        ) {
           return res.status(503).json({
             success: false,
             error: 'El servicio de conversación LIRA LIVE no está conectado.'
@@ -349,7 +398,7 @@ function createVoiceRouter({
             !content ||
             content.length > LIVE_MAX_HISTORY_MESSAGE_LENGTH
           ) {
-            return res.status(400).json({
+                        return res.status(400).json({
               success: false,
               error: 'Un mensaje del historial supera el límite permitido.'
             });
@@ -377,56 +426,13 @@ function createVoiceRouter({
           return;
         }
 
-        const startStreaming = chunk => {
-          if (
-            clientDisconnected ||
-            controller.signal.aborted ||
-            res.destroyed
-          ) {
-            return;
-          }
-
-          if (!Buffer.isBuffer(chunk) || chunk.length === 0) {
-            throw new Error(
-              'El proveedor de voz entregó un fragmento de audio no válido.'
-            );
-          }
-
-          if (!responseStarted) {
-            responseStarted = true;
-
-            res.status(200);
-
-            res.set({
-              'Content-Type': 'audio/pcm',
-              'Cache-Control': 'no-store, no-transform',
-              'X-Content-Type-Options': 'nosniff',
-              'X-Lira-Audio-Format': 'pcm_s16le',
-              'X-Lira-Sample-Rate': '24000',
-              'X-Lira-Channels': '1',
-              'X-Accel-Buffering': 'no'
-            });
-
-            res.flushHeaders?.();
-          }
-
-          if (!res.write(chunk)) {
-            return new Promise(resolve => {
-              res.once('drain', resolve);
-              res.once('close', resolve);
-            });
-          }
-        };
-
-        const result = await voiceService.respondLive({
+        const completion = await voiceService.completeCustomLlm({
           messages,
           user: {
             uid: req.user.uid
           },
           area,
-          groupId,
-          signal: controller.signal,
-          onAudioChunk: startStreaming
+          groupId
         });
 
         if (
@@ -437,19 +443,106 @@ function createVoiceRouter({
           return;
         }
 
-        if (!responseStarted) {
+        const reply =
+          completion?.choices?.[0]?.message?.content;
+
+        if (typeof reply !== 'string' || !reply.trim()) {
           throw Object.assign(
-            new Error('LIRA LIVE no recibió audio para transmitir.'),
+            new Error('LIRA no generó una respuesta válida.'),
             { statusCode: 502 }
           );
         }
 
+        const normalizedReply = reply.trim();
+        const metadata = Buffer.from(
+          JSON.stringify({
+            text: normalizedReply
+          }),
+          'utf8'
+        );
+
+        if (metadata.length > 0xFFFFFFFF) {
+          throw Object.assign(
+            new Error('Los metadatos de LIRA LIVE superan el tamaño permitido.'),
+            { statusCode: 502 }
+          );
+        }
+
+        const protocolHeader = Buffer.alloc(8);
+        protocolHeader.write('LIRA', 0, 4, 'ascii');
+        protocolHeader.writeUInt32BE(metadata.length, 4);
+
+        res.status(200);
+
+        res.set({
+          'Content-Type': 'application/vnd.lira.live',
+          'Cache-Control': 'no-store, no-transform',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Lira-Audio-Format': 'pcm_s16le',
+          'X-Lira-Sample-Rate': '24000',
+          'X-Lira-Channels': '1',
+          'X-Accel-Buffering': 'no'
+        });
+
+        responseStarted = true;
+
+        const headerSent = await writeWithBackpressure(
+          Buffer.concat([
+            protocolHeader,
+            metadata
+          ])
+        );
+
         if (
-          !result ||
-          !result.audio ||
-          result.audio.sampleRate !== 24000 ||
-          result.audio.channels !== 1 ||
-          result.audio.outputFormat !== 'pcm_24000'
+          !headerSent ||
+          clientDisconnected ||
+          controller.signal.aborted ||
+          res.destroyed
+        ) {
+          return;
+        }
+
+        const audioResult = await voiceService.streamSpeech({
+          text: normalizedReply,
+          signal: controller.signal,
+          onAudioChunk: async chunk => {
+            if (
+              clientDisconnected ||
+              controller.signal.aborted ||
+              res.destroyed
+            ) {
+              return;
+            }
+
+            if (!Buffer.isBuffer(chunk) || chunk.length === 0) {
+              throw new Error(
+                'El proveedor de voz entregó un fragmento de audio no válido.'
+              );
+            }
+
+            const written = await writeWithBackpressure(chunk);
+
+            if (!written && !controller.signal.aborted) {
+              cancelGeneration();
+            }
+          }
+        });
+
+        if (
+          clientDisconnected ||
+          controller.signal.aborted ||
+          res.destroyed
+        ) {
+          return;
+        }
+
+        if (
+          !audioResult ||
+          audioResult.sampleRate !== 24000 ||
+          audioResult.channels !== 1 ||
+          audioResult.outputFormat !== 'pcm_24000' ||
+          !Number.isSafeInteger(audioResult.bytesSent) ||
+          audioResult.bytesSent <= 0
         ) {
           throw Object.assign(
             new Error('El formato de audio generado no es compatible con LIRA LIVE.'),
@@ -705,6 +798,110 @@ function signVoiceSession(claims, secret) {
   const signature = crypto
     .createHmac('sha256', secret)
     .update(unsignedToken)
+    .digest('base64url');
+
+  return `${unsignedToken}.${signature}`;
+}
+
+function verifyVoiceSession(token, secret) {
+  try {
+    if (
+      typeof token !== 'string' ||
+      token.length > 8192
+    ) {
+      return null;
+    }
+
+    const parts = token.split('.');
+
+    if (parts.length !== 3) {
+      return null;
+    }
+
+    const [encodedHeader, encodedPayload, receivedSignature] =
+      parts;
+
+    if (
+      !encodedHeader ||
+      !encodedPayload ||
+      !receivedSignature
+    ) {
+      return null;
+    }
+
+    const unsignedToken =
+      `${encodedHeader}.${encodedPayload}`;
+
+    const expectedSignature = crypto
+      .createHmac('sha256', secret)
+      .update(unsignedToken)
+      .digest();
+
+    const actualSignature = Buffer.from(
+      receivedSignature,
+      'base64url'
+    );
+
+    if (
+      actualSignature.length !== expectedSignature.length ||
+      !crypto.timingSafeEqual(
+        actualSignature,
+        expectedSignature
+      )
+    ) {
+      return null;
+    }
+
+    const header = JSON.parse(
+      Buffer.from(encodedHeader, 'base64url').toString('utf8')
+    );
+
+    const claims = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8')
+    );
+
+    if (
+      header.alg !== 'HS256' ||
+      header.typ !== 'JWT' ||
+      claims.aud !== VOICE_SESSION_AUDIENCE ||
+      typeof claims.sub !== 'string' ||
+      !claims.sub.trim() ||
+      !['informatica', 'groups'].includes(claims.area) ||
+      !Number.isInteger(claims.iat) ||
+      !Number.isInteger(claims.exp) ||
+      typeof claims.jti !== 'string'
+    ) {
+      return null;
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+
+    if (
+      claims.iat > now + 30 ||
+      claims.exp <= now ||
+      claims.exp <= claims.iat ||
+      claims.exp - claims.iat > MAX_VOICE_SESSION_TTL_SECONDS
+    ) {
+      return null;
+    }
+
+    if (claims.area === 'groups') {
+      if (
+        typeof claims.groupId !== 'string' ||
+        !claims.groupId.trim() ||
+        claims.groupId.length > 200
+      ) {
+        return null;
+      }
+    } else if (claims.groupId !== null) {
+      return null;
+    }
+
+    return claims;
+  } catch {
+    return null;
+  }
+}
     .digest('base64url');
 
   return `${unsignedToken}.${signature}`;
