@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.content.Context
@@ -22,7 +21,8 @@ class LiraLiveAudioFocus(
     context: Context,
     private val onFocusLost: () -> Unit = {},
     private val onFocusGained: () -> Unit = {},
-    private val onFocusDucked: (Boolean) -> Unit = {}
+    private val onFocusDucked: (Boolean) -> Unit = {},
+    private val onFocusTransientLost: () -> Unit = {}
 ) : AutoCloseable {
 
     private val audioManager =
@@ -171,6 +171,8 @@ class LiraLiveAudioFocus(
 
     /**
      * Gestiona una pérdida temporal de enfoque.
+     *
+     * No se considera un fallo permanente de la conversación.
      */
     private fun handleTransientFocusLoss() {
 
@@ -185,7 +187,7 @@ class LiraLiveAudioFocus(
 
         mainHandler.post {
             if (!closed) {
-                onFocusLost()
+                onFocusTransientLost()
             }
         }
     }
