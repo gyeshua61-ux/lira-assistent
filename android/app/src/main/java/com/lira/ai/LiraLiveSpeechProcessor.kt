@@ -3,6 +3,7 @@ package com.lira.ai
 
 import android.content.Context
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -30,6 +31,7 @@ class LiraLiveSpeechProcessor(
 
     private val closed = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
+    private val initializing = AtomicBoolean(false)
 
     private val recognizerReference =
         AtomicReference<LiraSherpaRecognizer?>(null)
@@ -56,9 +58,15 @@ class LiraLiveSpeechProcessor(
 
     /**
      * Prepara el modelo local sin bloquear la interfaz.
+     *
+     * Evita iniciar varias inicializaciones simultáneas.
      */
     fun initialize() {
-        if (closed.get() || ready.get()) {
+        if (
+            closed.get() ||
+            ready.get() ||
+            !initializing.compareAndSet(false, true)
+        ) {
             return
         }
 
@@ -66,32 +74,93 @@ class LiraLiveSpeechProcessor(
             onStatus("Preparando reconocimiento local...")
         }
 
-        LiraSherpaModelManager.ensureModel(
-            context = appContext,
-            onProgress = { phase, _, _ ->
-                if (!closed.get()) {
-                    safelyNotify {
-                        onStatus(phase)
-                    }
-                }
-            },
-            callback = { result ->
-                if (closed.get()) {
-                    return@ensureModel
-                }
-
-                result.fold(
-                    onSuccess = { modelDirectory ->
-                        initializeRecognizer(modelDirectory)
-                    },
-                    onFailure = { error ->
-                        reportError(
-                            error.message
-                                ?: "No se pudo preparar el modelo de voz."
+        try {
+            LiraSherpaModelManager.ensureModel(
+                context = appContext,
+                onProgress = { phase, downloaded, total ->
+                    if (!closed.get()) {
+                        val progress = formatProgress(
+                            downloaded,
+                            total
                         )
+
+                        safelyNotify {
+                            onStatus(
+                                if (progress.isBlank()) {
+                                    phase
+                                } else {
+                                    "$phase · $progress"
+                                }
+                            )
+                        }
                     }
-                )
-            }
+                },
+                callback = { result ->
+                    if (closed.get()) {
+                        return@ensureModel
+                    }
+
+                    result.fold(
+                        onSuccess = { modelDirectory ->
+                            initializeRecognizer(modelDirectory)
+                        },
+                        onFailure = { error ->
+                            initializing.set(false)
+
+                            reportError(
+                                error.message
+                                    ?: "No se pudo preparar el modelo de voz."
+                            )
+                        }
+                    )
+                }
+            )
+        } catch (error: Exception) {
+            initializing.set(false)
+
+            reportError(
+                error.message
+                    ?: "No se pudo iniciar la preparación del modelo."
+            )
+        }
+    }
+
+    /**
+     * Convierte los bytes recibidos en un progreso legible.
+     */
+    private fun formatProgress(
+        downloaded: Long,
+        total: Long
+    ): String {
+        if (downloaded <= 0L) {
+            return ""
+        }
+
+        val downloadedText = formatBytes(downloaded)
+
+        if (total <= 0L) {
+            return downloadedText
+        }
+
+        val safeDownloaded = downloaded.coerceAtMost(total)
+        val percentage = (
+            safeDownloaded.toDouble() /
+                total.toDouble() * 100.0
+            ).toInt()
+
+        return "$percentage% ($downloadedText / ${formatBytes(total)})"
+    }
+
+    /**
+     * Formatea tamaños de descarga.
+     */
+    private fun formatBytes(bytes: Long): String {
+        val megabytes = bytes / (1024.0 * 1024.0)
+
+        return String.format(
+            Locale.US,
+            "%.1f MB",
+            megabytes
         )
     }
 
@@ -159,6 +228,7 @@ class LiraLiveSpeechProcessor(
 
                 } catch (error: Exception) {
                     newRecognizer?.release()
+                    initializing.set(false)
 
                     reportError(
                         error.message
@@ -167,6 +237,8 @@ class LiraLiveSpeechProcessor(
                 }
             }
         } catch (error: Exception) {
+            initializing.set(false)
+
             reportError(
                 error.message
                     ?: "No se pudo iniciar el procesador de voz."
@@ -264,6 +336,7 @@ class LiraLiveSpeechProcessor(
         }
 
         ready.set(false)
+        initializing.set(false)
 
         vad.close()
 
