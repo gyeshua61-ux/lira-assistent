@@ -303,14 +303,21 @@ fun LiraVoiceConversationScreen(
                     activePlaybackId.get() == playbackId &&
                     isLiveActive
                 ) {
-                    conversation.add(
-                        VoiceLine(
-                            role = "assistant",
-                            content = cleanAssistantText
-                        )
-                    )
+                    mainHandler.post {
+                        if (
+                            activePlaybackId.get() == playbackId &&
+                            isLiveActive
+                        ) {
+                            conversation.add(
+                                VoiceLine(
+                                    role = "assistant",
+                                    content = cleanAssistantText
+                                )
+                            )
 
-                    statusText = "LIRA está hablando..."
+                            statusText = "LIRA está hablando..."
+                        }
+                    }
                 }
             },
             onAudioChunk = { chunk ->
@@ -318,41 +325,47 @@ fun LiraVoiceConversationScreen(
                     activePlaybackId.get() == playbackId &&
                     isLiveActive
                 ) {
-                    playback.writeAudioChunk(
+                    val written = playback.writeAudioChunk(
                         playbackId,
                         chunk,
                         0,
                         chunk.size
                     )
 
-                    mainHandler.post {
-                        if (
-                            activePlaybackId.get() == playbackId &&
-                            isLiveActive
-                        ) {
-                            isSpeaking = true
-                            statusText = "LIRA está hablando..."
+                    if (written > 0) {
+                        mainHandler.post {
+                            if (
+                                activePlaybackId.get() == playbackId &&
+                                isLiveActive
+                            ) {
+                                isSpeaking = true
+                                statusText = "LIRA está hablando..."
+                            }
                         }
                     }
                 }
             },
             onComplete = {
-                if (activePlaybackId.get() == playbackId) {
-                    playback.finishPlayback(playbackId)
-                    activePlaybackId.set(-1L)
-                    isSpeaking = false
-                    isProcessing = false
-                    statusText = "LIRA respondió"
+                mainHandler.post {
+                    if (activePlaybackId.get() == playbackId) {
+                        playback.finishPlayback(playbackId)
+                        activePlaybackId.set(-1L)
+                        isSpeaking = false
+                        isProcessing = false
+                        statusText = "LIRA respondió"
+                    }
                 }
             },
             onError = { message ->
-                if (activePlaybackId.get() == playbackId) {
-                    playback.stopPlayback()
-                    activePlaybackId.set(-1L)
-                    isSpeaking = false
-                    isProcessing = false
-                    errorMessage = message
-                    statusText = "No se pudo completar la respuesta"
+                mainHandler.post {
+                    if (activePlaybackId.get() == playbackId) {
+                        playback.stopPlayback()
+                        activePlaybackId.set(-1L)
+                        isSpeaking = false
+                        isProcessing = false
+                        errorMessage = message
+                        statusText = "No se pudo completar la respuesta"
+                    }
                 }
             }
         )
@@ -411,6 +424,7 @@ fun LiraVoiceConversationScreen(
             LiraLiveForegroundService.stop(context)
         }
     }
+    
     
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -769,4 +783,4 @@ fun LiraVoiceConversationScreen(
             }
         }
     }
-}
+}    
