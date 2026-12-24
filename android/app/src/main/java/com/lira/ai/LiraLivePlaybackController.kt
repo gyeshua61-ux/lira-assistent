@@ -42,6 +42,7 @@ class LiraLivePlaybackController(
                 return null
             }
 
+            // Descarta cualquier reproducción anterior.
             output.stop()
 
             val playbackId = generation.incrementAndGet()
@@ -95,8 +96,11 @@ class LiraLivePlaybackController(
     /**
      * Finaliza únicamente el turno indicado.
      *
+     * Permite reproducir el audio que ya fue recibido
+     * antes de liberar AudioTrack.
+     *
      * Una respuesta antigua no puede detener
-     * una reproducción que ya haya comenzado después.
+     * una reproducción que haya comenzado después.
      */
     fun finishPlayback(playbackId: Long) {
         if (closed.get()) {
@@ -111,8 +115,11 @@ class LiraLivePlaybackController(
                 return
             }
 
+            // Invalida nuevos fragmentos de este turno.
             generation.incrementAndGet()
-            output.stop()
+
+            // Drena el audio pendiente sin vaciar el búfer.
+            output.finish()
         }
     }
 
@@ -120,7 +127,7 @@ class LiraLivePlaybackController(
      * Interrumpe la voz actual de LIRA.
      *
      * Invalida inmediatamente el identificador
-     * de reproducción y vacía el audio pendiente.
+     * de reproducción y descarta el audio pendiente.
      *
      * Puede llamarse cuando el detector local
      * identifica que el usuario comenzó a hablar.
@@ -136,6 +143,8 @@ class LiraLivePlaybackController(
             }
 
             generation.incrementAndGet()
+
+            // La interrupción sí debe ser inmediata.
             output.stop()
         }
     }
@@ -159,7 +168,7 @@ class LiraLivePlaybackController(
     }
 
     /**
-     * Indica si LIRA está reproduciendo audio.
+     * Indica si LIRA tiene una salida de audio activa.
      */
     fun isPlaying(): Boolean {
         return !closed.get() && output.isPlaying()
