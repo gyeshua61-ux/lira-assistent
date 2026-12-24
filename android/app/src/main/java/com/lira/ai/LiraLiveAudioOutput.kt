@@ -83,8 +83,12 @@ class LiraLiveAudioOutput(
 
             try {
                 val attributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setUsage(
+                        AudioAttributes.USAGE_VOICE_COMMUNICATION
+                    )
+                    .setContentType(
+                        AudioAttributes.CONTENT_TYPE_SPEECH
+                    )
                     .build()
 
                 val format = AudioFormat.Builder()
@@ -201,12 +205,6 @@ class LiraLiveAudioOutput(
 
     /**
      * Finaliza una respuesta sin descartar el audio pendiente.
-     *
-     * Espera en segundo plano hasta que AudioTrack
-     * haya reproducido los fotogramas escritos.
-     *
-     * Si ocurre una interrupción mientras espera,
-     * stop() toma el control y cancela este drenaje.
      */
     fun finish() {
         if (closed.get()) {
@@ -255,8 +253,6 @@ class LiraLiveAudioOutput(
 
     /**
      * Interrumpe inmediatamente la reproducción.
-     *
-     * Descarta el audio pendiente y libera AudioTrack.
      */
     fun stop() {
         val track = trackReference.getAndSet(null)
@@ -280,8 +276,6 @@ class LiraLiveAudioOutput(
 
     /**
      * Libera AudioTrack después de terminar la reproducción.
-     *
-     * No ejecuta flush ni pause: el audio ya fue drenado.
      */
     private fun safelyReleaseAfterDrain(track: AudioTrack?) {
         if (track == null) {
@@ -305,8 +299,6 @@ class LiraLiveAudioOutput(
 
     /**
      * Detiene y libera AudioTrack descartando el búfer.
-     *
-     * Se reserva para interrupciones y cierre inmediato.
      */
     private fun safelyRelease(track: AudioTrack?) {
         if (track == null) {
