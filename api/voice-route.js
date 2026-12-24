@@ -240,6 +240,7 @@ function createVoiceRouter({
       let clientDisconnected = false;
       let audioBytesReceived = 0;
       let audioBytesWritten = 0;
+      let audioBytesSent = 0;
       const liveRequestId = crypto.randomUUID();
 
       const useBinaryProtocol = String(
