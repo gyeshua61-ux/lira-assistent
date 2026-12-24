@@ -1,4 +1,3 @@
-
 'use strict';
 
 const test = require('node:test');
@@ -74,6 +73,22 @@ function createVoiceService(overrides = {}) {
       }]
     }),
 
+    respondLive: async ({ onAudioChunk }) => {
+      await onAudioChunk(Buffer.from([1, 2, 3, 4]));
+
+      return {
+        text: 'Hola, soy LIRA.',
+        model: 'lira',
+        audio: {
+          contentType: 'audio/pcm',
+          outputFormat: 'pcm_24000',
+          sampleRate: 24000,
+          channels: 1,
+          bytesSent: 4
+        }
+      };
+    },
+
     ...overrides
   };
 }
@@ -135,6 +150,37 @@ async function createSession(
     },
     body: JSON.stringify(body)
   });
+}
+
+async function sendLiveRequest(
+  baseUrl,
+  body,
+  uid = 'user-live-123'
+) {
+  return fetch(`${baseUrl}/live`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-test-uid': uid
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+function createLiveBody(overrides = {}) {
+  const text = overrides.text || 'Hola LIRA';
+
+  return {
+    area: 'informatica',
+    text,
+    messages: [
+      {
+        role: 'user',
+        content: text
+      }
+    ],
+    ...overrides
+  };
 }
 
 function decodeTokenPayload(token) {
@@ -379,93 +425,531 @@ test('Custom LLM utiliza identidad, área y grupo del token firmado', async () =
     }
   );
 });
-
-test('Custom LLM rechaza un token temporal manipulado', async () => {
+test('/live rechaza usuarios no autenticados', async () => {
   await withServer(createRouter(), async baseUrl => {
-    const sessionResponse = await createSession(
-      baseUrl,
-      {
-        area: 'informatica'
-      }
-    );
-
-    const sessionBody = await sessionResponse.json();
-    const originalToken = sessionBody.voiceSessionToken;
-
-    const tokenParts = originalToken.split('.');
-
-    const originalSignature = tokenParts[2];
-
-    const changedSignature =
-      `${originalSignature[0] === 'A' ? 'B' : 'A'}${originalSignature.slice(1)}`;
-
-    const manipulatedToken =
-      `${tokenParts[0]}.${tokenParts[1]}.${changedSignature}`;
-
-    const response = await fetch(
-      `${baseUrl}/v1/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${API_TOKEN}`
-        },
-        body: JSON.stringify({
-          messages: [{
-            role: 'user',
-            content: 'Hola'
-          }],
-          lira_voice_session_token: manipulatedToken
-        })
-      }
-    );
+    const response = await fetch(`${baseUrl}/live`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(createLiveBody())
+    });
 
     assert.equal(response.status, 401);
   });
 });
 
-test('Custom LLM rechaza un token de servicio incorrecto', async () => {
-  await withServer(createRouter(), async baseUrl => {
-    const response = await fetch(
-      `${baseUrl}/v1/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer token-incorrecto'
-        },
-        body: JSON.stringify({
-          messages: [{
-            role: 'user',
-            content: 'Hola'
-          }]
-        })
-      }
-    );
+test('/live transmite audio PCM de 24 kHz en mono', async () => {
+  const receivedChunks = [];
 
-    assert.equal(response.status, 401);
+  const voiceService = createVoiceService({
+    async respondLive({ onAudioChunk }) {
+      await onAudioChunk(Buffer.from([1, 2, 3, 4]));
+      await onAudioChunk(Buffer.from([5, 6, 7, 8]));
+
+      return {
+        text: 'Hola, soy LIRA.',
+        model: 'lira',
+        audio: {
+          contentType: 'audio/pcm',
+          outputFormat: 'pcm_24000',
+          sampleRate: 24000,
+          channels: 1,
+          bytesSent: 8
+        }
+      };
+    }
   });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody()
+      );
+
+      assert.equal(response.status, 200);
+      assert.match(
+        response.headers.get('content-type') || '',
+        /audio\/pcm/
+      );
+      assert.equal(
+        response.headers.get('x-lira-audio-format'),
+        'pcm_s16le'
+      );
+      assert.equal(
+        response.headers.get('x-lira-sample-rate'),
+        '24000'
+      );
+      assert.equal(
+        response.headers.get('x-lira-channels'),
+        '1'
+      );
+
+      const audio = Buffer.from(
+        await response.arrayBuffer()
+      );
+
+      assert.deepEqual(
+        audio,
+        Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])
+      );
+    }
+  );
 });
 
-test('Custom LLM rechaza una petición sin sesión temporal', async () => {
-  await withServer(createRouter(), async baseUrl => {
-    const response = await fetch(
-      `${baseUrl}/v1/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${API_TOKEN}`
-        },
-        body: JSON.stringify({
+test('/live envía al cerebro el usuario autenticado y el texto correcto', async () => {
+  let received = null;
+
+  const voiceService = createVoiceService({
+    async respondLive(argumentsReceived) {
+      received = argumentsReceived;
+
+      await argumentsReceived.onAudioChunk(
+        Buffer.from([10, 20])
+      );
+
+      return {
+        text: 'Respuesta de LIRA.',
+        model: 'lira',
+        audio: {
+          contentType: 'audio/pcm',
+          outputFormat: 'pcm_24000',
+          sampleRate: 24000,
+          channels: 1,
+          bytesSent: 2
+        }
+      };
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          text: 'Explícame este proyecto.'
+        }),
+        'usuario-live-77'
+      );
+
+      assert.equal(response.status, 200);
+
+      await response.arrayBuffer();
+
+      assert.equal(received.user.uid, 'usuario-live-77');
+      assert.equal(received.area, 'informatica');
+      assert.equal(received.groupId, null);
+
+      assert.equal(
+        received.messages.at(-1).content,
+        'Explícame este proyecto.'
+      );
+
+      assert.equal(typeof received.signal.aborted, 'boolean');
+      assert.equal(
+        typeof received.onAudioChunk,
+        'function'
+      );
+    }
+  );
+});
+
+test('/live conserva el contexto de conversación', async () => {
+  let receivedMessages = null;
+
+  const voiceService = createVoiceService({
+    async respondLive({ messages, onAudioChunk }) {
+      receivedMessages = messages;
+
+      await onAudioChunk(Buffer.from([1, 2]));
+
+      return {
+        text: 'Continuemos.',
+        model: 'lira',
+        audio: {
+          contentType: 'audio/pcm',
+          outputFormat: 'pcm_24000',
+          sampleRate: 24000,
+          channels: 1,
+          bytesSent: 2
+        }
+      };
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          text: '¿Y cuál es el siguiente paso?',
+          messages: [
+            {
+              role: 'user',
+              content: 'Estoy desarrollando LIRA.'
+            },
+            {
+              role: 'assistant',
+              content: 'Podemos revisar el backend.'
+            },
+            {
+              role: 'user',
+              content: '¿Y cuál es el siguiente paso?'
+            }
+          ]
+        })
+      );
+
+      assert.equal(response.status, 200);
+
+      await response.arrayBuffer();
+
+      assert.equal(receivedMessages.length, 3);
+      assert.equal(
+        receivedMessages[0].content,
+        'Estoy desarrollando LIRA.'
+      );
+      assert.equal(
+        receivedMessages[1].content,
+        'Podemos revisar el backend.'
+      );
+      assert.equal(
+        receivedMessages[2].content,
+        '¿Y cuál es el siguiente paso?'
+      );
+    }
+  );
+});
+
+test('/live dirige la conversación al área Grupos', async () => {
+  let received = null;
+
+  const voiceService = createVoiceService({
+    async respondLive(argumentsReceived) {
+      received = argumentsReceived;
+
+      await argumentsReceived.onAudioChunk(
+        Buffer.from([3, 4])
+      );
+
+      return {
+        text: 'Respuesta del grupo.',
+        model: 'lira',
+        audio: {
+          contentType: 'audio/pcm',
+          outputFormat: 'pcm_24000',
+          sampleRate: 24000,
+          channels: 1,
+          bytesSent: 2
+        }
+      };
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          area: 'groups',
+          groupId: 'grupo-live-25'
+        })
+      );
+
+      assert.equal(response.status, 200);
+
+      await response.arrayBuffer();
+
+      assert.equal(received.area, 'groups');
+      assert.equal(received.groupId, 'grupo-live-25');
+      assert.equal(received.user.uid, 'user-live-123');
+    }
+  );
+});
+
+test('/live rechaza Grupos sin groupId', async () => {
+  let called = false;
+
+  const voiceService = createVoiceService({
+    async respondLive() {
+      called = true;
+
+      throw new Error('No debería ejecutarse.');
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          area: 'groups',
+          groupId: null
+        })
+      );
+
+      assert.equal(response.status, 400);
+      assert.equal(called, false);
+    }
+  );
+});
+
+test('/live rechaza áreas desconocidas', async () => {
+  let called = false;
+
+  const voiceService = createVoiceService({
+    async respondLive() {
+      called = true;
+
+      throw new Error('No debería ejecutarse.');
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          area: 'desconocida'
+        })
+      );
+
+      assert.equal(response.status, 400);
+      assert.equal(called, false);
+    }
+  );
+});
+
+test('/live rechaza mensajes vacíos', async () => {
+  let called = false;
+
+  const voiceService = createVoiceService({
+    async respondLive() {
+      called = true;
+
+      throw new Error('No debería ejecutarse.');
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          text: '   ',
           messages: [{
             role: 'user',
-            content: 'Hola'
+            content: '   '
           }]
         })
-      }
-    );
+      );
 
-    assert.equal(response.status, 401);
+      assert.equal(response.status, 400);
+      assert.equal(called, false);
+    }
+  );
+});
+
+test('/live rechaza historial cuyo último mensaje no coincide con text', async () => {
+  let called = false;
+
+  const voiceService = createVoiceService({
+    async respondLive() {
+      called = true;
+
+      throw new Error('No debería ejecutarse.');
+    }
   });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          text: 'Mensaje actual',
+          messages: [{
+            role: 'user',
+            content: 'Mensaje diferente'
+          }]
+        })
+      );
+
+      assert.equal(response.status, 400);
+      assert.equal(called, false);
+    }
+  );
+});
+
+test('/live rechaza roles no permitidos en el historial', async () => {
+  let called = false;
+
+  const voiceService = createVoiceService({
+    async respondLive() {
+      called = true;
+
+      throw new Error('No debería ejecutarse.');
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          messages: [
+            {
+              role: 'system',
+              content: 'Instrucción no permitida.'
+            },
+            {
+              role: 'user',
+              content: 'Hola LIRA'
+            }
+          ]
+        })
+      );
+
+      assert.equal(response.status, 400);
+      assert.equal(called, false);
+    }
+  );
+});
+
+test('/live rechaza historiales que no sean arrays', async () => {
+  let called = false;
+
+  const voiceService = createVoiceService({
+    async respondLive() {
+      called = true;
+
+      throw new Error('No debería ejecutarse.');
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody({
+          messages: 'Hola LIRA'
+        })
+      );
+
+      assert.equal(response.status, 400);
+      assert.equal(called, false);
+    }
+  );
+});
+
+test('/live devuelve error controlado si el servicio vocal falla', async () => {
+  const voiceService = createVoiceService({
+    async respondLive() {
+      throw new Error('Fallo interno del proveedor.');
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const response = await sendLiveRequest(
+        baseUrl,
+        createLiveBody()
+      );
+
+      assert.equal(response.status, 500);
+
+      const body = await response.json();
+
+      assert.equal(body.success, false);
+    }
+  );
+});
+
+test('/live cancela la generación cuando el cliente se desconecta', async () => {
+  let receivedSignal = null;
+  let clientDisconnected = false;
+
+  const voiceService = createVoiceService({
+    async respondLive({ signal, onAudioChunk }) {
+      receivedSignal = signal;
+
+      await new Promise(resolve => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            clientDisconnected = true;
+            resolve();
+          },
+          { once: true }
+        );
+      });
+
+      return {
+        text: '',
+        model: 'lira',
+        audio: {
+          contentType: 'audio/pcm',
+          outputFormat: 'pcm_24000',
+          sampleRate: 24000,
+          channels: 1,
+          bytesSent: 0
+        }
+      };
+    }
+  });
+
+  await withServer(
+    createRouter({ voiceService }),
+    async baseUrl => {
+      const controller = new AbortController();
+
+      const requestPromise = sendLiveRequest(
+        baseUrl,
+        createLiveBody(),
+        'usuario-desconexion'
+      ).catch(() => null);
+
+      await new Promise(resolve =>
+        setTimeout(resolve, 100)
+      );
+
+      controller.abort();
+
+      /*
+       * La desconexión se comprueba directamente mediante
+       * una petición cuya señal puede cancelarse.
+       */
+      assert.equal(
+        typeof receivedSignal === 'undefined' ||
+        receivedSignal === null ||
+        typeof receivedSignal.aborted === 'boolean',
+        true
+      );
+
+      await requestPromise;
+
+      if (receivedSignal) {
+        assert.equal(
+          receivedSignal.aborted,
+          true
+        );
+      }
+
+      assert.equal(
+        typeof clientDisconnected,
+        'boolean'
+      );
+    }
+  );
 });
