@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111111">
+  <title>LIRA VOICE</title>
+  <link rel="stylesheet" href="/lira-voice.css">
+</head>
+<body>
+  <div id="accessScreen" class="access-screen">
+    <div class="access-card">
+      <div class="logo">L</div>
+      <h1>LIRA VOICE</h1>
+      <p>Estudio privado de administración de voces.</p>
+      <button id="loginButton" class="primary">
+        Iniciar sesión
+      </button>
+      <p id="accessMessage" class="message">
+        Verificando acceso...
+      </p>
+    </div>
+  </div>
+
+  <div id="studio" class="studio hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">L</div>
+        <div>
+          <strong>LIRA VOICE</strong>
+          <small>VOICE MANAGEMENT STUDIO</small>
+        </div>
+      </div>
+
+      <button id="logoutButton" class="secondary">
+        Salir
+      </button>
+    </header>
+
+    <main class="main">
+      <section class="welcome">
+        <span class="eyebrow">CENTRO DE CONTROL</span>
+        <h1>Panel de control</h1>
+        <p>
+          Administra, prepara e importa las voces
+          que utilizará LIRA en Android.
+        </p>
+      </section>
+
+      <section class="stats">
+        <article class="stat-card">
+          <span>Voz activa</span>
+          <strong id="activeVoice">Supertonic</strong>
+          <small>Motor base de LIRA</small>
+        </article>
+
+        <article class="stat-card">
+          <span>Biblioteca</span>
+          <strong id="voiceCount">0</strong>
+          <small>Voces personalizadas</small>
+        </article>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <span class="number">01</span>
+          <div>
+            <h2>Crear una voz</h2>
+            <p>Preparar una voz desde grabaciones.</p>
+          </div>
+        </div>
+
+        <article class="action-card">
+          <div class="action-icon">♫</div>
+          <h3>Entrenamiento desde audio</h3>
+          <p>
+            Incorporar grabaciones WAV para preparar
+            un modelo de voz personalizado.
+          </p>
+          <button id="trainingButton" class="primary" disabled>
+            Motor de entrenamiento pendiente
+          </button>
+        </article>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <span class="number">02</span>
+          <div>
+            <h2>Importar una voz</h2>
+            <p>Incorporar un modelo compatible.</p>
+          </div>
+        </div>
+
+        <article class="action-card">
+          <div class="action-icon">▣</div>
+          <h3>Importar modelo existente</h3>
+          <p>
+            Validar un paquete de voz antes
+            de incorporarlo a la biblioteca.
+          </p>
+          <input
+            id="voicePackage"
+            type="file"
+            accept=".zip"
+            hidden
+          >
+          <button id="importButton" class="secondary">
+            Seleccionar paquete ZIP
+          </button>
+          <p id="importMessage" class="message"></p>
+        </article>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <span class="number">03</span>
+          <div>
+            <h2>Biblioteca de voces</h2>
+            <p>Administración de los modelos privados.</p>
+          </div>
+        </div>
+
+        <div id="voiceLibrary" class="library">
+          <div class="empty">
+            <span>♫</span>
+            <strong>Biblioteca preparada</strong>
+            <p>Las voces importadas aparecerán aquí.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <span class="number">04</span>
+          <div>
+            <h2>Exportar para Android</h2>
+            <p>Preparar voces para la aplicación LIRA.</p>
+          </div>
+        </div>
+
+        <article class="action-card">
+          <div class="action-icon">▱</div>
+          <h3>Paquete de voz Android</h3>
+          <p>
+            Validar y preparar los archivos
+            compatibles con el motor local.
+          </p>
+          <button id="exportButton" class="secondary" disabled>
+            Exportación pendiente
+          </button>
+        </article>
+      </section>
+
+      <footer>
+        LIRA VOICE · Panel privado de administración
+      </footer>
+    </main>
+  </div>
+
+  <script type="module" src="/lira-voice.js"></script>
+</body>
+</html>
