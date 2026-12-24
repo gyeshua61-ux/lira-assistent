@@ -323,8 +323,7 @@ function createVoiceRouter({
             error: 'No se pudo identificar al usuario autenticado.'
           });
         }
-
-        const body = req.body || {};
+                const body = req.body || {};
         const area = body.area || 'informatica';
 
         if (!['informatica', 'groups'].includes(area)) {
@@ -398,7 +397,7 @@ function createVoiceRouter({
             !content ||
             content.length > LIVE_MAX_HISTORY_MESSAGE_LENGTH
           ) {
-                        return res.status(400).json({
+            return res.status(400).json({
               success: false,
               error: 'Un mensaje del historial supera el límite permitido.'
             });
@@ -798,110 +797,6 @@ function signVoiceSession(claims, secret) {
   const signature = crypto
     .createHmac('sha256', secret)
     .update(unsignedToken)
-    .digest('base64url');
-
-  return `${unsignedToken}.${signature}`;
-}
-
-function verifyVoiceSession(token, secret) {
-  try {
-    if (
-      typeof token !== 'string' ||
-      token.length > 8192
-    ) {
-      return null;
-    }
-
-    const parts = token.split('.');
-
-    if (parts.length !== 3) {
-      return null;
-    }
-
-    const [encodedHeader, encodedPayload, receivedSignature] =
-      parts;
-
-    if (
-      !encodedHeader ||
-      !encodedPayload ||
-      !receivedSignature
-    ) {
-      return null;
-    }
-
-    const unsignedToken =
-      `${encodedHeader}.${encodedPayload}`;
-
-    const expectedSignature = crypto
-      .createHmac('sha256', secret)
-      .update(unsignedToken)
-      .digest();
-
-    const actualSignature = Buffer.from(
-      receivedSignature,
-      'base64url'
-    );
-
-    if (
-      actualSignature.length !== expectedSignature.length ||
-      !crypto.timingSafeEqual(
-        actualSignature,
-        expectedSignature
-      )
-    ) {
-      return null;
-    }
-
-    const header = JSON.parse(
-      Buffer.from(encodedHeader, 'base64url').toString('utf8')
-    );
-
-    const claims = JSON.parse(
-      Buffer.from(encodedPayload, 'base64url').toString('utf8')
-    );
-
-    if (
-      header.alg !== 'HS256' ||
-      header.typ !== 'JWT' ||
-      claims.aud !== VOICE_SESSION_AUDIENCE ||
-      typeof claims.sub !== 'string' ||
-      !claims.sub.trim() ||
-      !['informatica', 'groups'].includes(claims.area) ||
-      !Number.isInteger(claims.iat) ||
-      !Number.isInteger(claims.exp) ||
-      typeof claims.jti !== 'string'
-    ) {
-      return null;
-    }
-
-    const now = Math.floor(Date.now() / 1000);
-
-    if (
-      claims.iat > now + 30 ||
-      claims.exp <= now ||
-      claims.exp <= claims.iat ||
-      claims.exp - claims.iat > MAX_VOICE_SESSION_TTL_SECONDS
-    ) {
-      return null;
-    }
-
-    if (claims.area === 'groups') {
-      if (
-        typeof claims.groupId !== 'string' ||
-        !claims.groupId.trim() ||
-        claims.groupId.length > 200
-      ) {
-        return null;
-      }
-    } else if (claims.groupId !== null) {
-      return null;
-    }
-
-    return claims;
-  } catch {
-    return null;
-  }
-}
     .digest('base64url');
 
   return `${unsignedToken}.${signature}`;
