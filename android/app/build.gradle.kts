@@ -52,8 +52,10 @@ dependencies {
     implementation("androidx.compose.animation:animation")
 
     // Sherpa-ONNX Android oficial v2.0.4.
-    // Incluye el motor nativo JNI requerido por OfflineRecognizer.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
+
+    // OpenVoice V2: inferencia ONNX local en Android.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     // Extracción de modelos TAR.BZ2.
     implementation("org.apache.commons:commons-compress:1.27.1")
