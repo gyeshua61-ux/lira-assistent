@@ -133,12 +133,12 @@ class LiraSherpaTts(context: Context) {
                         return@execute
                     }
 
-                    val generationConfig = GenerationConfig().apply {
-                        setSid(SPEAKER_ID)
-                        setSpeed(SPEECH_SPEED)
-                        setNumSteps(NUM_STEPS)
-                        setExtra(mapOf("lang" to "es"))
-                    }
+                    val generationConfig = GenerationConfig(
+                        sid = SPEAKER_ID,
+                        speed = SPEECH_SPEED,
+                        numSteps = NUM_STEPS,
+                        extra = mapOf("lang" to "es")
+                    )
 
                     val generated = engine.generateWithConfig(
                         cleanText,
@@ -230,8 +230,10 @@ class LiraSherpaTts(context: Context) {
             voiceStyle
         )
 
-        if (requiredFiles.any {
-                !it.isFile || it.length() < MIN_MODEL_FILE_BYTES
+        if (
+            requiredFiles.any {
+                !it.isFile ||
+                    it.length() < MIN_MODEL_FILE_BYTES
             }
         ) {
             return null
@@ -284,45 +286,36 @@ class LiraSherpaTts(context: Context) {
             )
 
         val supertonicConfig =
-            OfflineTtsSupertonicModelConfig.builder()
-                .setDurationPredictor(
-                    files.durationPredictor.absolutePath
-                )
-                .setTextEncoder(
-                    files.textEncoder.absolutePath
-                )
-                .setVectorEstimator(
-                    files.vectorEstimator.absolutePath
-                )
-                .setVocoder(
-                    files.vocoder.absolutePath
-                )
-                .setTtsJson(
-                    files.ttsJson.absolutePath
-                )
-                .setUnicodeIndexer(
-                    files.unicodeIndexer.absolutePath
-                )
-                .setVoiceStyle(
+            OfflineTtsSupertonicModelConfig(
+                durationPredictor =
+                    files.durationPredictor.absolutePath,
+                textEncoder =
+                    files.textEncoder.absolutePath,
+                vectorEstimator =
+                    files.vectorEstimator.absolutePath,
+                vocoder =
+                    files.vocoder.absolutePath,
+                ttsJson =
+                    files.ttsJson.absolutePath,
+                unicodeIndexer =
+                    files.unicodeIndexer.absolutePath,
+                voiceStyle =
                     files.voiceStyle.absolutePath
-                )
-                .build()
+            )
 
-        val modelConfig =
-            OfflineTtsModelConfig.builder()
-                .setSupertonic(supertonicConfig)
-                .setNumThreads(NUM_THREADS)
-                .setDebug(false)
-                .setProvider("cpu")
-                .build()
+        val modelConfig = OfflineTtsModelConfig(
+            supertonic = supertonicConfig,
+            numThreads = NUM_THREADS,
+            debug = false,
+            provider = "cpu"
+        )
 
-        val config =
-            OfflineTtsConfig.builder()
-                .setModel(modelConfig)
-                .setMaxNumSentences(1)
-                .build()
+        val config = OfflineTtsConfig(
+            model = modelConfig,
+            maxNumSentences = 1
+        )
 
-        val engine = OfflineTts(config)
+        val engine = OfflineTts(config = config)
 
         tts = engine
 
