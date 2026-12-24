@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.Manifest
@@ -7,6 +8,8 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -15,7 +18,10 @@ import java.util.concurrent.atomic.AtomicReference
  * Entrada de audio en tiempo real para LIRA LIVE.
  *
  * No almacena audio ni crea archivos.
- * Emite fragmentos PCM mono de 16 kHz para el reconocedor streaming.
+ * Emite fragmentos PCM mono de 16 kHz.
+ *
+ * Utiliza cancelación de eco y supresión de ruido
+ * cuando el dispositivo Android las admite.
  */
 class LiraLiveAudioInput(
     context: Context,
@@ -28,23 +34,26 @@ class LiraLiveAudioInput(
         const val CHANNEL_COUNT = 1
         const val FRAME_SAMPLES = 320
 
-        private const val FRAME_DURATION_MS = 20
         private const val BYTES_PER_SAMPLE = 2
     }
 
     private val appContext = context.applicationContext
 
     private val running = AtomicBoolean(false)
-    private val recorderReference = AtomicReference<AudioRecord?>(null)
+    private val recorderReference =
+        AtomicReference<AudioRecord?>(null)
 
     @Volatile
     private var captureThread: Thread? = null
 
+    @Volatile
+    private var echoCanceler: AcousticEchoCanceler? = null
+
+    @Volatile
+    private var noiseSuppressor: NoiseSuppressor? = null
+
     /**
      * Inicia la escucha continua.
-     *
-     * Devuelve true cuando AudioRecord ha iniciado correctamente.
-     * Devuelve false si no puede iniciar la captura.
      */
     @SuppressLint("MissingPermission")
     @Synchronized
@@ -59,7 +68,9 @@ class LiraLiveAudioInput(
                 Manifest.permission.RECORD_AUDIO
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            reportError("LIRA LIVE necesita permiso para utilizar el micrófono.")
+            reportError(
+                "LIRA LIVE necesita permiso para utilizar el micrófono."
+            )
             return false
         }
 
@@ -70,7 +81,9 @@ class LiraLiveAudioInput(
         )
 
         if (minimumBufferSize <= 0) {
-            reportError("El dispositivo no admite la configuración de audio de LIRA LIVE.")
+            reportError(
+                "El dispositivo no admite la configuración de audio de LIRA LIVE."
+            )
             return false
         }
 
@@ -92,16 +105,24 @@ class LiraLiveAudioInput(
             )
 
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                recorder.release()
+                safelyRelease(recorder)
                 reportError("No se pudo inicializar el micrófono.")
                 return false
             }
 
+            initializeAudioEffects(recorder)
+
             recorder.startRecording()
 
-            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                recorder.release()
-                reportError("El micrófono no pudo iniciar la escucha.")
+            if (
+                recorder.recordingState !=
+                AudioRecord.RECORDSTATE_RECORDING
+            ) {
+                releaseAudioEffects()
+                safelyRelease(recorder)
+                reportError(
+                    "El micrófono no pudo iniciar la escucha."
+                )
                 return false
             }
 
@@ -124,23 +145,105 @@ class LiraLiveAudioInput(
         } catch (error: SecurityException) {
             running.set(false)
             recorderReference.set(null)
+            releaseAudioEffects()
             safelyRelease(recorder)
-            reportError("Android no autorizó el acceso al micrófono.")
+
+            reportError(
+                "Android no autorizó el acceso al micrófono."
+            )
             return false
 
         } catch (error: Exception) {
             running.set(false)
             recorderReference.set(null)
+            releaseAudioEffects()
             safelyRelease(recorder)
+
             reportError(
-                error.message ?: "No se pudo iniciar el audio de LIRA LIVE."
+                error.message
+                    ?: "No se pudo iniciar el audio de LIRA LIVE."
             )
             return false
         }
     }
 
     /**
-     * Detiene la escucha sin guardar ni procesar una grabación.
+     * Activa los efectos de audio disponibles.
+     *
+     * Los efectos se asocian al audioSessionId
+     * del AudioRecord activo.
+     */
+    private fun initializeAudioEffects(
+        recorder: AudioRecord
+    ) {
+        releaseAudioEffects()
+
+        val sessionId = recorder.audioSessionId
+
+        if (sessionId <= 0) {
+            return
+        }
+
+        if (AcousticEchoCanceler.isAvailable()) {
+            try {
+                val effect = AcousticEchoCanceler.create(sessionId)
+
+                if (effect != null) {
+                    effect.enabled = true
+
+                    if (effect.enabled) {
+                        echoCanceler = effect
+                    } else {
+                        effect.release()
+                    }
+                }
+            } catch (_: Exception) {
+                // La captura continúa sin cancelación de eco.
+            }
+        }
+
+        if (NoiseSuppressor.isAvailable()) {
+            try {
+                val effect = NoiseSuppressor.create(sessionId)
+
+                if (effect != null) {
+                    effect.enabled = true
+
+                    if (effect.enabled) {
+                        noiseSuppressor = effect
+                    } else {
+                        effect.release()
+                    }
+                }
+            } catch (_: Exception) {
+                // La captura continúa sin supresión de ruido.
+            }
+        }
+    }
+
+    /**
+     * Libera los efectos asociados a la sesión de captura.
+     */
+    private fun releaseAudioEffects() {
+        try {
+            echoCanceler?.release()
+        } catch (_: Exception) {
+            // Liberación defensiva.
+        } finally {
+            echoCanceler = null
+        }
+
+        try {
+            noiseSuppressor?.release()
+        } catch (_: Exception) {
+            // Liberación defensiva.
+        } finally {
+            noiseSuppressor = null
+        }
+    }
+
+    /**
+     * Detiene la escucha sin guardar grabaciones.
      */
     @Synchronized
     fun stop() {
@@ -151,7 +254,8 @@ class LiraLiveAudioInput(
         try {
             if (
                 recorder != null &&
-                recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                recorder.recordingState ==
+                AudioRecord.RECORDSTATE_RECORDING
             ) {
                 recorder.stop()
             }
@@ -176,20 +280,21 @@ class LiraLiveAudioInput(
 
         captureThread = null
 
-        // Si el hilo terminó, su bloque finally ya liberó el dispositivo.
-        // Si continúa activo, no se libera desde otro hilo.
         if (worker == null || !worker.isAlive) {
             recorderReference.set(null)
         }
     }
 
     /**
-     * Indica si la entrada de audio permanece activa.
+     * Indica si la entrada permanece activa.
      */
     fun isRunning(): Boolean {
         return running.get()
     }
 
+    /**
+     * Bucle de captura PCM.
+     */
     private fun captureLoop(recorder: AudioRecord) {
         val pcmBuffer = ShortArray(FRAME_SAMPLES)
 
@@ -224,29 +329,36 @@ class LiraLiveAudioInput(
                     }
 
                     samplesRead == AudioRecord.ERROR_DEAD_OBJECT -> {
-                        reportError("Android cerró inesperadamente el dispositivo de audio.")
+                        reportError(
+                            "Android cerró inesperadamente el dispositivo de audio."
+                        )
                         running.set(false)
                     }
 
                     samplesRead == AudioRecord.ERROR_INVALID_OPERATION -> {
                         if (running.get()) {
-                            reportError("La operación de captura de audio dejó de ser válida.")
+                            reportError(
+                                "La operación de captura de audio dejó de ser válida."
+                            )
                         }
                         running.set(false)
                     }
 
                     samplesRead == AudioRecord.ERROR_BAD_VALUE -> {
-                        reportError("Android rechazó el bloque de audio solicitado.")
+                        reportError(
+                            "Android rechazó el bloque de audio solicitado."
+                        )
                         running.set(false)
                     }
 
                     samplesRead < 0 -> {
-                        reportError("Error de lectura del micrófono: $samplesRead")
+                        reportError(
+                            "Error de lectura del micrófono: $samplesRead"
+                        )
                         running.set(false)
                     }
 
                     else -> {
-                        // Una lectura vacía no finaliza la sesión.
                         Thread.yield()
                     }
                 }
@@ -255,24 +367,32 @@ class LiraLiveAudioInput(
         } catch (error: Exception) {
             if (running.get()) {
                 reportError(
-                    error.message ?: "Se interrumpió la captura de LIRA LIVE."
+                    error.message
+                        ?: "Se interrumpió la captura de LIRA LIVE."
                 )
             }
 
         } finally {
             running.set(false)
             recorderReference.compareAndSet(recorder, null)
+            releaseAudioEffects()
             safelyRelease(recorder)
         }
     }
 
+    /**
+     * Libera AudioRecord de forma segura.
+     */
     private fun safelyRelease(recorder: AudioRecord?) {
         if (recorder == null) {
             return
         }
 
         try {
-            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+            if (
+                recorder.recordingState ==
+                AudioRecord.RECORDSTATE_RECORDING
+            ) {
                 recorder.stop()
             }
         } catch (_: Exception) {
@@ -282,7 +402,7 @@ class LiraLiveAudioInput(
         try {
             recorder.release()
         } catch (_: Exception) {
-            // El recurso pudo haber sido liberado anteriormente.
+            // El recurso pudo haberse liberado anteriormente.
         }
     }
 
@@ -290,7 +410,7 @@ class LiraLiveAudioInput(
         try {
             onError(message)
         } catch (_: Exception) {
-            // Los errores del observador no deben bloquear el motor de audio.
+            // Los errores del observador no bloquean el motor.
         }
     }
 }
