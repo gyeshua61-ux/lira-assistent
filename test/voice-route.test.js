@@ -5,10 +5,6 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const { once } = require('node:events');
 
-/*
- * Autenticación simulada exclusivamente para estas pruebas.
- * La aplicación real continúa utilizando Firebase.
- */
 const authPath = require.resolve('../api/auth');
 
 require.cache[authPath] = {
@@ -26,10 +22,7 @@ require.cache[authPath] = {
         });
       }
 
-      req.user = {
-        uid: uid.trim()
-      };
-
+      req.user = { uid: uid.trim() };
       return next();
     }
   }
@@ -155,7 +148,8 @@ async function createSession(
 async function sendLiveRequest(
   baseUrl,
   body,
-  uid = 'user-live-123'
+  uid = 'user-live-123',
+  signal
 ) {
   return fetch(`${baseUrl}/live`, {
     method: 'POST',
@@ -163,7 +157,8 @@ async function sendLiveRequest(
       'Content-Type': 'application/json',
       'x-test-uid': uid
     },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal
   });
 }
 
@@ -173,12 +168,10 @@ function createLiveBody(overrides = {}) {
   return {
     area: 'informatica',
     text,
-    messages: [
-      {
-        role: 'user',
-        content: text
-      }
-    ],
+    messages: [{
+      role: 'user',
+      content: text
+    }],
     ...overrides
   };
 }
@@ -440,8 +433,6 @@ test('/live rechaza usuarios no autenticados', async () => {
 });
 
 test('/live transmite audio PCM de 24 kHz en mono', async () => {
-  const receivedChunks = [];
-
   const voiceService = createVoiceService({
     async respondLive({ onAudioChunk }) {
       await onAudioChunk(Buffer.from([1, 2, 3, 4]));
@@ -678,7 +669,6 @@ test('/live rechaza Grupos sin groupId', async () => {
   const voiceService = createVoiceService({
     async respondLive() {
       called = true;
-
       throw new Error('No debería ejecutarse.');
     }
   });
@@ -706,7 +696,6 @@ test('/live rechaza áreas desconocidas', async () => {
   const voiceService = createVoiceService({
     async respondLive() {
       called = true;
-
       throw new Error('No debería ejecutarse.');
     }
   });
@@ -733,7 +722,6 @@ test('/live rechaza mensajes vacíos', async () => {
   const voiceService = createVoiceService({
     async respondLive() {
       called = true;
-
       throw new Error('No debería ejecutarse.');
     }
   });
@@ -764,7 +752,6 @@ test('/live rechaza historial cuyo último mensaje no coincide con text', async 
   const voiceService = createVoiceService({
     async respondLive() {
       called = true;
-
       throw new Error('No debería ejecutarse.');
     }
   });
@@ -795,7 +782,6 @@ test('/live rechaza roles no permitidos en el historial', async () => {
   const voiceService = createVoiceService({
     async respondLive() {
       called = true;
-
       throw new Error('No debería ejecutarse.');
     }
   });
@@ -831,7 +817,6 @@ test('/live rechaza historiales que no sean arrays', async () => {
   const voiceService = createVoiceService({
     async respondLive() {
       called = true;
-
       throw new Error('No debería ejecutarse.');
     }
   });
@@ -878,17 +863,35 @@ test('/live devuelve error controlado si el servicio vocal falla', async () => {
 
 test('/live cancela la generación cuando el cliente se desconecta', async () => {
   let receivedSignal = null;
-  let clientDisconnected = false;
+  let resolveAbortObserved;
+
+  const abortObserved = new Promise(resolve => {
+    resolveAbortObserved = resolve;
+  });
 
   const voiceService = createVoiceService({
     async respondLive({ signal, onAudioChunk }) {
       receivedSignal = signal;
 
+      assert.equal(signal.aborted, false);
+
+      /*
+       * Fuerza el inicio de la respuesta HTTP para que fetch
+       * reciba los encabezados antes de cancelar el cliente.
+       */
+      await onAudioChunk(Buffer.from([1, 2, 3, 4]));
+
       await new Promise(resolve => {
+        if (signal.aborted) {
+          resolve();
+          resolveAbortObserved();
+          return;
+        }
+
         signal.addEventListener(
           'abort',
           () => {
-            clientDisconnected = true;
+            resolveAbortObserved();
             resolve();
           },
           { once: true }
@@ -896,14 +899,14 @@ test('/live cancela la generación cuando el cliente se desconecta', async () =>
       });
 
       return {
-        text: '',
+        text: 'Generación cancelada.',
         model: 'lira',
         audio: {
           contentType: 'audio/pcm',
           outputFormat: 'pcm_24000',
           sampleRate: 24000,
           channels: 1,
-          bytesSent: 0
+          bytesSent: 4
         }
       };
     }
@@ -914,42 +917,43 @@ test('/live cancela la generación cuando el cliente se desconecta', async () =>
     async baseUrl => {
       const controller = new AbortController();
 
-      const requestPromise = sendLiveRequest(
+      const response = await sendLiveRequest(
         baseUrl,
         createLiveBody(),
-        'usuario-desconexion'
-      ).catch(() => null);
-
-      await new Promise(resolve =>
-        setTimeout(resolve, 100)
+        'usuario-desconexion',
+        controller.signal
       );
 
-      controller.abort();
+      assert.equal(response.status, 200);
+      assert.equal(receivedSignal.aborted, false);
 
       /*
-       * La desconexión se comprueba directamente mediante
-       * una petición cuya señal puede cancelarse.
+       * Simula la interrupción real de la conexión del teléfono.
+       * Express debe detectar el cierre y abortar su generación.
        */
-      assert.equal(
-        typeof receivedSignal === 'undefined' ||
-        receivedSignal === null ||
-        typeof receivedSignal.aborted === 'boolean',
-        true
-      );
+      controller.abort();
 
-      await requestPromise;
+      await Promise.race([
+        abortObserved,
+        new Promise((_, reject) => {
+          setTimeout(
+            () => reject(
+              new Error(
+                'El backend no canceló la generación tras la desconexión.'
+              )
+            ),
+            3000
+          );
+        })
+      ]);
 
-      if (receivedSignal) {
-        assert.equal(
-          receivedSignal.aborted,
-          true
-        );
-      }
+      assert.equal(controller.signal.aborted, true);
+      assert.equal(receivedSignal.aborted, true);
 
-      assert.equal(
-        typeof clientDisconnected,
-        'boolean'
-      );
+      /*
+       * El cliente ya se desconectó. No se intenta consumir
+       * el cuerpo PCM restante.
+       */
     }
   );
 });
