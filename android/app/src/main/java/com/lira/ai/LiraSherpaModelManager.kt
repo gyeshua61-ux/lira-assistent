@@ -261,7 +261,10 @@ object LiraSherpaModelManager {
                 backupDirectory.renameTo(destination)
             }
 
-            if (archive.exists()) {
+            // Conserva el paquete si la descarga terminó correctamente.
+            // Un fallo de extracción, validación o instalación no debe
+            // obligar a descargar otra vez un archivo que ya es válido.
+            if (archive.exists() && !isValidArchive(archive)) {
                 archive.delete()
             }
 
@@ -395,8 +398,7 @@ object LiraSherpaModelManager {
             lastError
         )
     }
-
-    private fun downloadAttempt(
+        private fun downloadAttempt(
         partialFile: File,
         onProgress: (String, Long, Long) -> Unit
     ) {
@@ -614,7 +616,7 @@ object LiraSherpaModelManager {
             connection.disconnect()
         }
     }
-    
+
     private fun extractRequiredFiles(
         archive: File,
         outputDirectory: File,
