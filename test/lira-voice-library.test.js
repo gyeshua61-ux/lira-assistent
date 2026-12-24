@@ -110,13 +110,20 @@ test('lista los perfiles sin exponer sus embeddings', async t => {
   const voices = await library.store.list();
 
   assert.equal(voices.length, 2);
-  assert.equal(voices[0].name, 'Primera voz');
-  assert.equal(voices[1].name, 'Segunda voz');
 
-  assert.equal(
-    Object.hasOwn(voices[0], 'embedding'),
-    false
-  );
+  const names = voices.map(voice => voice.name).sort();
+
+  assert.deepEqual(names, [
+    'Primera voz',
+    'Segunda voz'
+  ]);
+
+  for (const voice of voices) {
+    assert.equal(
+      Object.hasOwn(voice, 'embedding'),
+      false
+    );
+  }
 });
 
 test('rechaza embeddings con tamaño incorrecto', async t => {
