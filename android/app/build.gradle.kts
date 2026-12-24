@@ -5,6 +5,17 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val openVoiceAssetsDir =
+    layout.buildDirectory.dir("generated/openvoiceAssets")
+
+val refEncoderFile = openVoiceAssetsDir.map {
+    it.file("lira/voice/clone/openvoice-v2-int8/ref_encoder.onnx")
+}
+
+val converterFile = openVoiceAssetsDir.map {
+    it.file("lira/voice/clone/openvoice-v2-int8/converter.onnx")
+}
+
 android {
     namespace = "com.lira.ai"
     compileSdk = 36
@@ -36,6 +47,13 @@ android {
         jvmTarget = "17"
     }
 
+    // Incluye los modelos OpenVoice descargados durante la compilación.
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(openVoiceAssetsDir)
+        }
+    }
+
     // Sherpa y ONNX Runtime comparten libonnxruntime.so.
     // Se empaqueta una sola copia por arquitectura.
     packaging {
@@ -48,6 +66,124 @@ android {
             )
         }
     }
+}
+
+// Descarga los dos modelos oficiales OpenVoice V2 ONNX.
+val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
+    outputs.files(refEncoderFile, converterFile)
+
+    doLast {
+        val modelDirectory = openVoiceAssetsDir.get()
+            .file("lira/voice/clone/openvoice-v2-int8")
+            .asFile
+
+        if (!modelDirectory.exists() && !modelDirectory.mkdirs()) {
+            throw GradleException(
+                "No se pudo crear el directorio de modelos OpenVoice."
+            )
+        }
+
+        fun downloadModel(
+            address: String,
+            destination: java.io.File,
+            minimumBytes: Long
+        ) {
+            if (destination.isFile &&
+                destination.length() >= minimumBytes
+            ) {
+                println(
+                    "OpenVoice: modelo ya disponible: ${destination.name}"
+                )
+                return
+            }
+
+            val temporaryFile = java.io.File(
+                destination.parentFile,
+                "${destination.name}.part"
+            )
+
+            temporaryFile.delete()
+
+            println("OpenVoice: descargando ${destination.name}...")
+
+            val connection =
+                java.net.URL(address).openConnection()
+                    as java.net.HttpURLConnection
+
+            try {
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 30000
+                connection.readTimeout = 180000
+                connection.requestMethod = "GET"
+                connection.setRequestProperty(
+                    "User-Agent",
+                    "LIRA-Android-Build"
+                )
+
+                val status = connection.responseCode
+
+                if (status !in 200..299) {
+                    throw GradleException(
+                        "Error HTTP $status al descargar ${destination.name}"
+                    )
+                }
+
+                connection.inputStream.use { input ->
+                    temporaryFile.outputStream().buffered().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+
+                if (!temporaryFile.isFile ||
+                    temporaryFile.length() < minimumBytes
+                ) {
+                    throw GradleException(
+                        "El modelo ${destination.name} está incompleto."
+                    )
+                }
+
+                if (destination.exists() && !destination.delete()) {
+                    throw GradleException(
+                        "No se pudo reemplazar ${destination.name}."
+                    )
+                }
+
+                if (!temporaryFile.renameTo(destination)) {
+                    throw GradleException(
+                        "No se pudo guardar ${destination.name}."
+                    )
+                }
+
+                println(
+                    "OpenVoice: ${destination.name} descargado correctamente."
+                )
+            } finally {
+                connection.disconnect()
+                temporaryFile.delete()
+            }
+        }
+
+        downloadModel(
+            "https://huggingface.co/moonbox-dev/OpenVoiceV2-ONNX/resolve/main/int8/ref_encoder.onnx?download=true",
+            refEncoderFile.get().asFile,
+            500_000L
+        )
+
+        downloadModel(
+            "https://huggingface.co/moonbox-dev/OpenVoiceV2-ONNX/resolve/main/int8/converter.onnx?download=true",
+            converterFile.get().asFile,
+            25_000_000L
+        )
+
+        println("OpenVoice: los dos modelos están preparados para el APK.")
+    }
+}
+
+// Garantiza que los modelos estén disponibles antes de compilar Android.
+tasks.matching {
+    it.name == "preBuild"
+}.configureEach {
+    dependsOn(downloadOpenVoiceModels)
 }
 
 dependencies {
