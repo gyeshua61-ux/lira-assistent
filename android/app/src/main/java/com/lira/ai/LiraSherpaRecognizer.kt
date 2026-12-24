@@ -29,16 +29,11 @@ class LiraSherpaRecognizer(
         private const val MODEL_FILE = "model.int8.onnx"
         private const val TOKENS_FILE = "tokens.txt"
 
-        private const val MIN_MODEL_BYTES =
-            1024L * 1024L
-
-        private const val MAX_MODEL_BYTES =
-            500L * 1024L * 1024L
-
+        private const val MIN_MODEL_BYTES = 1024L * 1024L
+        private const val MAX_MODEL_BYTES = 500L * 1024L * 1024L
         private const val MIN_TOKENS_BYTES = 1024L
 
         private const val MIN_AUDIO_SECONDS = 0.5f
-
         private const val MIN_SIGNAL_PEAK = 0.0005f
         private const val MIN_SIGNAL_RMS = 0.00015
     }
@@ -75,35 +70,30 @@ class LiraSherpaRecognizer(
             "El archivo tokens.txt no es válido."
         }
 
-        val nemoConfig =
-            OfflineNemoEncDecCtcModelConfig.builder()
-                .setModel(modelFile.absolutePath)
-                .build()
+        val nemoConfig = OfflineNemoEncDecCtcModelConfig(
+            model = modelFile.absolutePath
+        )
 
-        val modelConfig =
-            OfflineModelConfig.builder()
-                .setNemo(nemoConfig)
-                .setTokens(tokensFile.absolutePath)
-                .setNumThreads(numThreads)
-                .setProvider("cpu")
-                .setDebug(false)
-                .build()
+        val modelConfig = OfflineModelConfig(
+            nemo = nemoConfig,
+            tokens = tokensFile.absolutePath,
+            numThreads = numThreads,
+            provider = "cpu",
+            debug = false
+        )
 
-        val featureConfig =
-            FeatureConfig.builder()
-                .setSampleRate(sampleRate)
-                .setFeatureDim(80)
-                .setDither(0.0f)
-                .build()
+        val featureConfig = FeatureConfig(
+            sampleRate = sampleRate,
+            featureDim = 80
+        )
 
-        val config =
-            OfflineRecognizerConfig.builder()
-                .setFeatureConfig(featureConfig)
-                .setOfflineModelConfig(modelConfig)
-                .setDecodingMethod("greedy_search")
-                .build()
+        val config = OfflineRecognizerConfig(
+            featConfig = featureConfig,
+            modelConfig = modelConfig,
+            decodingMethod = "greedy_search"
+        )
 
-        recognizer = OfflineRecognizer(config)
+        recognizer = OfflineRecognizer(config = config)
     }
 
     @Synchronized
