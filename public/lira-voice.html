@@ -42,44 +42,99 @@
         <span class="eyebrow">CENTRO DE CONTROL</span>
         <h1>Panel de control</h1>
         <p>
-          Administra, prepara e importa las voces
-          que utilizará LIRA en Android.
+          Crea perfiles vocales, administra tu biblioteca
+          privada y prepara paquetes para LIRA en Android.
         </p>
       </section>
 
       <section class="stats">
         <article class="stat-card">
-          <span>Voz activa</span>
-          <strong id="activeVoice">Supertonic</strong>
-          <small>Motor base de LIRA</small>
+          <span>Motor de voz</span>
+          <strong>OpenVoice V2</strong>
+          <small>Conversión de timbre</small>
         </article>
 
         <article class="stat-card">
           <span>Biblioteca</span>
           <strong id="voiceCount">0</strong>
-          <small>Voces personalizadas</small>
+          <small>Perfiles personalizados</small>
         </article>
       </section>
 
-      <section class="section">
+      <section class="section" id="createVoiceSection">
         <div class="section-heading">
           <span class="number">01</span>
           <div>
             <h2>Crear una voz</h2>
-            <p>Preparar una voz desde grabaciones.</p>
+            <p>Preparar un perfil vocal desde una grabación WAV.</p>
           </div>
         </div>
 
         <article class="action-card">
           <div class="action-icon">♫</div>
-          <h3>Entrenamiento desde audio</h3>
+          <h3>Perfil vocal personalizado</h3>
+
           <p>
-            Incorporar grabaciones WAV para preparar
-            un modelo de voz personalizado.
+            Selecciona una grabación de voz limpia.
+            El procesamiento se realizará en este navegador.
+            El audio original no se enviará ni se guardará en Railway.
           </p>
-          <button id="trainingButton" class="primary" disabled>
-            Motor de entrenamiento pendiente
+
+          <label for="voiceName">Nombre de la voz</label>
+          <input
+            id="voiceName"
+            type="text"
+            maxlength="60"
+            minlength="2"
+            placeholder="Ejemplo: Mi voz"
+            autocomplete="off"
+          >
+
+          <label for="voiceLanguage">Idioma</label>
+          <select id="voiceLanguage">
+            <option value="es">Español</option>
+            <option value="en">Inglés</option>
+            <option value="pt">Portugués</option>
+            <option value="fr">Francés</option>
+            <option value="de">Alemán</option>
+            <option value="it">Italiano</option>
+            <option value="ja">Japonés</option>
+            <option value="zh">Chino</option>
+          </select>
+
+          <label for="voiceWav">Grabación de referencia</label>
+          <input
+            id="voiceWav"
+            type="file"
+            accept=".wav,audio/wav,audio/x-wav"
+          >
+
+          <p class="field-hint">
+            Formato WAV. Grabación clara, sin música de fondo.
+            Límite previsto: 60 segundos.
+          </p>
+
+          <div id="voiceFileInfo" class="message" aria-live="polite">
+            No has seleccionado ninguna grabación.
+          </div>
+
+          <button
+            id="prepareVoiceButton"
+            class="primary"
+            type="button"
+            disabled
+          >
+            Preparar perfil vocal
           </button>
+
+          <div
+            id="voiceProcessingStatus"
+            class="message"
+            role="status"
+            aria-live="polite"
+          >
+            El motor de procesamiento todavía no está conectado.
+          </div>
         </article>
       </section>
 
@@ -88,27 +143,30 @@
           <span class="number">02</span>
           <div>
             <h2>Importar una voz</h2>
-            <p>Incorporar un modelo compatible.</p>
+            <p>Incorporar un paquete compatible.</p>
           </div>
         </div>
 
         <article class="action-card">
           <div class="action-icon">▣</div>
-          <h3>Importar modelo existente</h3>
+          <h3>Importar paquete existente</h3>
           <p>
-            Validar un paquete de voz antes
-            de incorporarlo a la biblioteca.
+            Selecciona un paquete LIRA VOICE ZIP
+            para incorporarlo a la biblioteca privada.
           </p>
+
           <input
             id="voicePackage"
             type="file"
-            accept=".zip"
+            accept=".zip,application/zip"
             hidden
           >
-          <button id="importButton" class="secondary">
+
+          <button id="importButton" class="secondary" type="button">
             Seleccionar paquete ZIP
           </button>
-          <p id="importMessage" class="message"></p>
+
+          <p id="importMessage" class="message" aria-live="polite"></p>
         </article>
       </section>
 
@@ -116,8 +174,8 @@
         <div class="section-heading">
           <span class="number">03</span>
           <div>
-            <h2>Biblioteca de voces</h2>
-            <p>Administración de los modelos privados.</p>
+            <h2>Biblioteca privada</h2>
+            <p>Perfiles guardados en el almacenamiento privado.</p>
           </div>
         </div>
 
@@ -125,7 +183,7 @@
           <div class="empty">
             <span>♫</span>
             <strong>Biblioteca preparada</strong>
-            <p>Las voces importadas aparecerán aquí.</p>
+            <p>Los perfiles guardados aparecerán aquí.</p>
           </div>
         </div>
       </section>
@@ -134,21 +192,19 @@
         <div class="section-heading">
           <span class="number">04</span>
           <div>
-            <h2>Exportar para Android</h2>
-            <p>Preparar voces para la aplicación LIRA.</p>
+            <h2>Paquetes Android</h2>
+            <p>Exportación individual desde la biblioteca.</p>
           </div>
         </div>
 
         <article class="action-card">
           <div class="action-icon">▱</div>
-          <h3>Paquete de voz Android</h3>
+          <h3>Compatibilidad con LIRA Android</h3>
           <p>
-            Validar y preparar los archivos
-            compatibles con el motor local.
+            Cada perfil de la biblioteca podrá descargarse
+            como un paquete ZIP compatible con el importador
+            de voces de LIRA.
           </p>
-          <button id="exportButton" class="secondary" disabled>
-            Exportación pendiente
-          </button>
         </article>
       </section>
 
