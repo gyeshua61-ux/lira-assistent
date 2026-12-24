@@ -11,10 +11,12 @@ on:
       - "memory/**"
       - "voice/**"
       - "test/**"
+      - "public/**"
       - "lira-group-assistant.js"
       - "index.js"
       - "package.json"
       - ".github/workflows/backend.yml"
+
   pull_request:
     branches:
       - main
@@ -25,10 +27,12 @@ on:
       - "memory/**"
       - "voice/**"
       - "test/**"
+      - "public/**"
       - "lira-group-assistant.js"
       - "index.js"
       - "package.json"
       - ".github/workflows/backend.yml"
+
   workflow_dispatch:
 
 jobs:
