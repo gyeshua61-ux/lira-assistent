@@ -48,6 +48,27 @@ object LiraSherpaModelManager {
         )
     }
 
+    private fun getStorageDirectory(context: Context): File {
+        return File(
+            context.filesDir,
+            "lira/voice/asr"
+        )
+    }
+
+    private fun getArchiveFile(context: Context): File {
+        return File(
+            getStorageDirectory(context),
+            "spanish-asr-model.tar.bz2"
+        )
+    }
+
+    private fun getPartialArchiveFile(context: Context): File {
+        return File(
+            getStorageDirectory(context),
+            "spanish-asr-model.tar.bz2.part"
+        )
+    }
+
     fun isModelInstalled(context: Context): Boolean {
         val directory = getModelDirectory(context)
         val model = File(directory, MODEL_FILE)
@@ -76,9 +97,17 @@ object LiraSherpaModelManager {
                         1L,
                         1L
                     )
+
                     Result.success(getModelDirectory(appContext))
                 } else {
                     installModel(appContext, onProgress)
+
+                    if (!isModelInstalled(appContext)) {
+                        throw IOException(
+                            "El modelo no quedó instalado correctamente."
+                        )
+                    }
+
                     Result.success(getModelDirectory(appContext))
                 }
             } catch (error: Exception) {
@@ -111,10 +140,7 @@ object LiraSherpaModelManager {
         context: Context,
         onProgress: (String, Long, Long) -> Unit
     ) {
-        val parent = File(
-            context.filesDir,
-            "lira/voice/asr"
-        )
+        val parent = getStorageDirectory(context)
 
         if (!parent.exists() && !parent.mkdirs()) {
             throw IllegalStateException(
@@ -140,10 +166,7 @@ object LiraSherpaModelManager {
             "es-fastconformer-ctc-int8-backup"
         )
 
-        val archive = File(
-            context.cacheDir,
-            "lira-spanish-asr-model.tar.bz2"
-        )
+        val archive = getArchiveFile(context)
 
         temporaryDirectory.deleteRecursively()
 
@@ -163,9 +186,29 @@ object LiraSherpaModelManager {
 
         var previousModelMoved = false
         var newModelInstalled = false
+        var installationCompleted = false
 
         try {
-            downloadArchive(archive, onProgress)
+            if (!isValidArchive(archive)) {
+                if (archive.exists() && !archive.delete()) {
+                    throw IOException(
+                        "No se pudo eliminar el paquete incompleto."
+                    )
+                }
+
+                downloadArchive(
+                    destination = archive,
+                    partialFile = getPartialArchiveFile(context),
+                    onProgress = onProgress
+                )
+            } else {
+                reportProgress(
+                    onProgress,
+                    "Paquete del modelo recuperado. Preparando instalación...",
+                    archive.length(),
+                    archive.length()
+                )
+            }
 
             reportProgress(
                 onProgress,
@@ -213,6 +256,8 @@ object LiraSherpaModelManager {
                 )
             }
 
+            installationCompleted = true
+
             if (backupDirectory.exists()) {
                 backupDirectory.deleteRecursively()
             }
@@ -237,7 +282,10 @@ object LiraSherpaModelManager {
 
             throw error
         } finally {
-            archive.delete()
+            if (installationCompleted) {
+                archive.delete()
+                getPartialArchiveFile(context).delete()
+            }
 
             if (temporaryDirectory.exists()) {
                 temporaryDirectory.deleteRecursively()
@@ -245,15 +293,16 @@ object LiraSherpaModelManager {
         }
     }
 
+    private fun isValidArchive(archive: File): Boolean {
+        return archive.isFile &&
+            archive.length() in 1L..MAX_ARCHIVE_BYTES
+    }
+
     private fun downloadArchive(
         destination: File,
+        partialFile: File,
         onProgress: (String, Long, Long) -> Unit
     ) {
-        val partialFile = File(
-            destination.parentFile,
-            destination.name + ".part"
-        )
-
         var lastError: Exception? = null
 
         for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
@@ -269,7 +318,10 @@ object LiraSherpaModelManager {
                     0L
                 )
 
-                downloadAttempt(partialFile, onProgress)
+                downloadAttempt(
+                    partialFile = partialFile,
+                    onProgress = onProgress
+                )
 
                 if (
                     !partialFile.isFile ||
@@ -317,6 +369,7 @@ object LiraSherpaModelManager {
                     Thread.sleep(1500L * attempt)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
+
                     throw IOException(
                         "La descarga fue interrumpida.",
                         error
@@ -332,8 +385,7 @@ object LiraSherpaModelManager {
             lastError
         )
     }
-
-    private fun downloadAttempt(
+        private fun downloadAttempt(
         partialFile: File,
         onProgress: (String, Long, Long) -> Unit
     ) {
@@ -345,6 +397,7 @@ object LiraSherpaModelManager {
 
         if (existingBytes > MAX_ARCHIVE_BYTES) {
             partialFile.delete()
+
             throw IOException(
                 "La descarga parcial supera el tamaño permitido."
             )
@@ -419,7 +472,10 @@ object LiraSherpaModelManager {
                 val rangeEnd = match.groupValues[2].toLong()
                 val totalText = match.groupValues[3]
 
-                if (rangeStart != existingBytes || rangeEnd < rangeStart) {
+                if (
+                    rangeStart != existingBytes ||
+                    rangeEnd < rangeStart
+                ) {
                     throw IOException(
                         "El rango recibido no coincide con la descarga anterior."
                     )
@@ -465,7 +521,7 @@ object LiraSherpaModelManager {
                 initialSize + contentLength > MAX_ARCHIVE_BYTES
             ) {
                 throw IOException(
-                    "La descarga superaría el tamaño permitido."
+                    "La descarga superaría el límite permitido."
                 )
             }
 
@@ -534,7 +590,8 @@ object LiraSherpaModelManager {
                 )
             }
 
-            val contentRange = connection.getHeaderField("Content-Range")
+            val contentRange =
+                connection.getHeaderField("Content-Range")
 
             if (append && contentRange != null) {
                 val match = Regex(
@@ -566,7 +623,8 @@ object LiraSherpaModelManager {
             connection.disconnect()
         }
     }
-        private fun extractRequiredFiles(
+
+    private fun extractRequiredFiles(
         archive: File,
         outputDirectory: File,
         onProgress: (String, Long, Long) -> Unit
