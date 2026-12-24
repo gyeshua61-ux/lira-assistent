@@ -1,6 +1,7 @@
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -200,7 +201,7 @@ tasks.named("assembleDebug") {
             "No se encontró el APK para verificar OpenVoice."
         }
 
-        java.util.zip.ZipFile(apkFile).use { apk ->
+        ZipFile(apkFile).use { apk ->
             val expectedModels = listOf(
                 "assets/lira/voice/clone/openvoice-v2-int8/ref_encoder.onnx" to 500_000L,
                 "assets/lira/voice/clone/openvoice-v2-int8/converter.onnx" to 25_000_000L
