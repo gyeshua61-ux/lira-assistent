@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.os.Handler
@@ -98,7 +97,7 @@ object LiraLiveApi {
         history: List<LiraLiveMessage> = emptyList(),
         area: String = "informatica",
         groupId: String? = null,
-        onAssistantText: (String) -> Unit,
+        onAssistantText: (String) -> Unit = {},
         onAudioChunk: (ByteArray) -> Unit,
         onComplete: () -> Unit,
         onError: (String) -> Unit
@@ -309,9 +308,6 @@ object LiraLiveApi {
 
             stream.use { input ->
 
-                // La parte 2 continúa aquí: lectura del marco
-                // de metadatos y recepción progresiva del audio.
-                
                 val metadata = readMetadataFrame(input)
 
                 if (request.isCancelled()) {
@@ -341,8 +337,7 @@ object LiraLiveApi {
 
                 val buffer = ByteArray(AUDIO_BUFFER_SIZE)
                 var pendingByte = -1
-
-                while (!request.isCancelled()) {
+                                while (!request.isCancelled()) {
                     val count = input.read(buffer)
 
                     if (count < 0) {
@@ -656,4 +651,3 @@ object LiraLiveApi {
         }
     }
 }
-
