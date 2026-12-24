@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.os.Process
 import androidx.core.content.ContextCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -192,8 +191,6 @@ class LiraLiveAudioInput(
     }
 
     private fun captureLoop(recorder: AudioRecord) {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-
         val pcmBuffer = ShortArray(FRAME_SAMPLES)
 
         try {
