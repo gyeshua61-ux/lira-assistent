@@ -33,21 +33,11 @@ const { processMessage } = require('./brain/chat');
 const { createGroupAssistant } = require('./lira-group-assistant');
 const groupsStore = require('./memory/groups');
 
-// Sistema vocal compartido de LIRA.
+// Servicio compartido de LIRA LIVE.
+// Railway procesa las consultas y devuelve texto.
+// El reconocimiento y la síntesis se ejecutan en Android.
 const { readVoiceConfig } = require('./voice/config');
 const { createVoiceService } = require('./voice/voice-service');
-const groqWhisper = require('./voice/providers/groq-whisper-stt');
-const elevenLabs = require('./voice/providers/elevenlabs-tts');
-
-// Proveedor de voz progresiva PCM para LIRA LIVE.
-const elevenLabsStreaming = require(
-  './voice/providers/elevenlabs-streaming-tts'
-);
-
-const {
-  createConversationToken: createElevenLabsConversationToken
-} = require('./voice/providers/elevenlabs-conversation');
-
 const { createVoiceRouter } = require('./api/voice-route');
 
 const {
@@ -90,18 +80,15 @@ const voiceGroupAssistant = createGroupAssistant({
 });
 
 /*
- * Crear un único servicio vocal conectado a las dos áreas
- * de LIRA.
+ * Crear un único servicio de conversación para LIRA LIVE.
+ *
+ * No se inicializan proveedores remotos de reconocimiento
+ * ni de síntesis de voz. Android utiliza Sherpa localmente.
+ *
+ * Este servicio conserva la conexión con Informática y Grupos.
  */
 const voiceService = createVoiceService({
   config: voiceConfig,
-  speechToTextProvider: groqWhisper,
-
-  // Voz tradicional: se conserva para las funciones existentes.
-  textToSpeechProvider: elevenLabs,
-
-  // Voz progresiva PCM: utilizada por LIRA LIVE.
-  streamingTextToSpeechProvider: elevenLabsStreaming,
 
   // LIRA Informática utiliza el cerebro principal existente.
   processInformaticaMessage: (
@@ -131,24 +118,18 @@ const voiceService = createVoiceService({
 });
 
 // Crear el router vocal.
+// Android utiliza /live con Accept: application/json.
+// Railway devuelve únicamente la respuesta textual.
 const voiceRoute = createVoiceRouter({
   voiceService,
   maxAudioBytes: voiceConfig.speechToText.maxAudioBytes,
 
-  // Generar el token real de ElevenLabs en el servidor.
-  // La clave API nunca se envía a Android.
-  createConversationToken: () => {
-    return createElevenLabsConversationToken({
-      apiKey: process.env.ELEVENLABS_API_KEY,
-      agentId: process.env.ELEVENLABS_AGENT_ID
-    });
-  },
-
-  // Secreto exclusivo para autenticar las peticiones de ElevenLabs.
+  // Se conserva el puente heredado de compatibilidad.
+  // No participa en el flujo textual de LIRA LIVE.
   customLlmApiToken:
     process.env.LIRA_ELEVENLABS_CUSTOM_LLM_TOKEN || null,
 
-  // Clave privada para firmar las sesiones temporales de voz.
+  // Secreto de compatibilidad para sesiones heredadas.
   voiceSessionSecret:
     process.env.LIRA_VOICE_SESSION_SECRET || null
 });
