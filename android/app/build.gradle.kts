@@ -1,3 +1,7 @@
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -47,7 +51,6 @@ android {
         jvmTarget = "17"
     }
 
-    // Incluye los modelos OpenVoice descargados durante la compilación.
     sourceSets {
         getByName("main") {
             assets.srcDir(openVoiceAssetsDir)
@@ -55,7 +58,6 @@ android {
     }
 
     // Sherpa y ONNX Runtime comparten libonnxruntime.so.
-    // Se empaqueta una sola copia por arquitectura.
     packaging {
         jniLibs {
             pickFirsts += setOf(
@@ -68,7 +70,6 @@ android {
     }
 }
 
-// Descarga los dos modelos oficiales OpenVoice V2 ONNX.
 val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
     outputs.files(refEncoderFile, converterFile)
 
@@ -85,7 +86,7 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
 
         fun downloadModel(
             address: String,
-            destination: java.io.File,
+            destination: File,
             minimumBytes: Long
         ) {
             if (destination.isFile &&
@@ -97,7 +98,7 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
                 return
             }
 
-            val temporaryFile = java.io.File(
+            val temporaryFile = File(
                 destination.parentFile,
                 "${destination.name}.part"
             )
@@ -107,8 +108,7 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
             println("OpenVoice: descargando ${destination.name}...")
 
             val connection =
-                java.net.URL(address).openConnection()
-                    as java.net.HttpURLConnection
+                URL(address).openConnection() as HttpURLConnection
 
             try {
                 connection.instanceFollowRedirects = true
@@ -179,7 +179,6 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
     }
 }
 
-// Garantiza que los modelos estén disponibles antes de compilar Android.
 tasks.matching {
     it.name == "preBuild"
 }.configureEach {
@@ -200,10 +199,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
-    // Sherpa-ONNX.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
-
-    // ONNX Runtime para OpenVoice V2.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     implementation("org.apache.commons:commons-compress:1.27.1")
