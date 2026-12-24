@@ -57,7 +57,6 @@ android {
         }
     }
 
-    // Sherpa y ONNX Runtime comparten libonnxruntime.so.
     packaging {
         jniLibs {
             pickFirsts += setOf(
@@ -89,7 +88,8 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
             destination: File,
             minimumBytes: Long
         ) {
-            if (destination.isFile &&
+            if (
+                destination.isFile &&
                 destination.length() >= minimumBytes
             ) {
                 println(
@@ -134,7 +134,8 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
                     }
                 }
 
-                if (!temporaryFile.isFile ||
+                if (
+                    !temporaryFile.isFile ||
                     temporaryFile.length() < minimumBytes
                 ) {
                     throw GradleException(
@@ -142,7 +143,10 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
                     )
                 }
 
-                if (destination.exists() && !destination.delete()) {
+                if (
+                    destination.exists() &&
+                    !destination.delete()
+                ) {
                     throw GradleException(
                         "No se pudo reemplazar ${destination.name}."
                     )
@@ -183,6 +187,43 @@ tasks.matching {
     it.name == "preBuild"
 }.configureEach {
     dependsOn(downloadOpenVoiceModels)
+}
+
+tasks.named("assembleDebug") {
+    doLast {
+        val apkFile = layout.buildDirectory
+            .file("outputs/apk/debug/app-debug.apk")
+            .get()
+            .asFile
+
+        check(apkFile.isFile) {
+            "No se encontró el APK para verificar OpenVoice."
+        }
+
+        java.util.zip.ZipFile(apkFile).use { apk ->
+            val expectedModels = listOf(
+                "assets/lira/voice/clone/openvoice-v2-int8/ref_encoder.onnx" to 500_000L,
+                "assets/lira/voice/clone/openvoice-v2-int8/converter.onnx" to 25_000_000L
+            )
+
+            expectedModels.forEach { (entryName, minimumBytes) ->
+                val entry = apk.getEntry(entryName)
+
+                check(
+                    entry != null &&
+                    entry.size >= minimumBytes
+                ) {
+                    "FALLO: falta el modelo OpenVoice dentro del APK: $entryName"
+                }
+
+                println(
+                    "VERIFICADO EN APK: $entryName (${entry.size} bytes)"
+                )
+            }
+        }
+
+        println("LIRA: los dos modelos OpenVoice están dentro del APK.")
+    }
 }
 
 dependencies {
