@@ -238,11 +238,23 @@ function createVoiceRouter({
 
       let responseStarted = false;
       let clientDisconnected = false;
-      let audioBytesSent = 0;
+      let audioBytesReceived = 0;
+      let audioBytesWritten = 0;
+      const liveRequestId = crypto.randomUUID();
 
       const useBinaryProtocol = String(
         req.headers.accept || ''
       ).includes('application/vnd.lira.live');
+
+      const logLive = (event, details = {}) => {
+        console.info('[LIRA LIVE]', JSON.stringify({
+          requestId: liveRequestId,
+          event,
+          area: req.body?.area || 'informatica',
+          protocol: useBinaryProtocol ? 'binary' : 'legacy',
+          ...details
+        }));
+      };
 
       const cancelGeneration = () => {
         if (!controller.signal.aborted) {
@@ -355,8 +367,7 @@ function createVoiceRouter({
         }
 
         let groupId = null;
-
-        if (area === 'groups') {
+                if (area === 'groups') {
           if (
             typeof body.groupId !== 'string' ||
             !body.groupId.trim() ||
@@ -445,7 +456,12 @@ function createVoiceRouter({
         if (clientDisconnected || controller.signal.aborted) {
           return;
         }
-                if (useBinaryProtocol) {
+
+        if (useBinaryProtocol) {
+          logLive('brain_request_started', {
+            messageCount: messages.length
+          });
+
           const completion = await voiceService.completeCustomLlm({
             messages,
             user: {
@@ -474,6 +490,11 @@ function createVoiceRouter({
           }
 
           const normalizedReply = reply.trim();
+
+          logLive('brain_reply_ready', {
+            replyCharacters: normalizedReply.length
+          });
+
           const metadata = Buffer.from(
             JSON.stringify({
               text: normalizedReply
@@ -503,6 +524,10 @@ function createVoiceRouter({
             return;
           }
 
+          logLive('tts_stream_started', {
+            textCharacters: normalizedReply.length
+          });
+
           const audioResult = await voiceService.streamSpeech({
             text: normalizedReply,
             signal: controller.signal,
@@ -521,11 +546,13 @@ function createVoiceRouter({
                 );
               }
 
-              audioBytesSent += chunk.length;
+              audioBytesReceived += chunk.length;
 
               const written = await writeWithBackpressure(chunk);
 
-              if (!written && !controller.signal.aborted) {
+              if (written) {
+                audioBytesWritten += chunk.length;
+              } else if (!controller.signal.aborted) {
                 cancelGeneration();
               }
             }
@@ -546,8 +573,18 @@ function createVoiceRouter({
             audioResult.outputFormat !== 'pcm_24000' ||
             !Number.isSafeInteger(audioResult.bytesSent) ||
             audioResult.bytesSent <= 0 ||
-            audioBytesSent <= 0
+            audioBytesReceived <= 0 ||
+            audioBytesWritten <= 0
           ) {
+            logLive('tts_stream_invalid_result', {
+              providerBytesSent: audioResult?.bytesSent ?? null,
+              pcmBytesReceived: audioBytesReceived,
+              pcmBytesWritten: audioBytesWritten,
+              sampleRate: audioResult?.sampleRate ?? null,
+              channels: audioResult?.channels ?? null,
+              outputFormat: audioResult?.outputFormat ?? null
+            });
+
             throw Object.assign(
               new Error(
                 'El formato de audio generado no es compatible con LIRA LIVE.'
@@ -555,6 +592,15 @@ function createVoiceRouter({
               { statusCode: 502 }
             );
           }
+
+          logLive('tts_stream_completed', {
+            providerBytesSent: audioResult.bytesSent,
+            pcmBytesReceived: audioBytesReceived,
+            pcmBytesWritten: audioBytesWritten,
+            sampleRate: audioResult.sampleRate,
+            channels: audioResult.channels,
+            outputFormat: audioResult.outputFormat
+          });
 
           return res.end();
         }
@@ -646,8 +692,27 @@ function createVoiceRouter({
           controller.signal.aborted ||
           res.destroyed
         ) {
+          logLive('request_cancelled', {
+            clientDisconnected,
+            responseDestroyed: res.destroyed,
+            errorName: error.name || 'Error',
+            errorCode: error.code || null,
+            pcmBytesReceived: audioBytesReceived,
+            pcmBytesWritten: audioBytesWritten
+          });
           return;
         }
+
+        logLive('request_failed', {
+          stage: responseStarted ? 'after_response_started' : 'before_response_started',
+          responseHeadersSent: res.headersSent,
+          httpStatus: Number.isInteger(error.statusCode) ? error.statusCode : null,
+          errorName: error.name || 'Error',
+          errorCode: error.code || null,
+          errorMessage: String(error.message || 'Unknown error').slice(0, 500),
+          pcmBytesReceived: audioBytesReceived,
+          pcmBytesWritten: audioBytesWritten
+        });
 
         if (responseStarted || res.headersSent) {
           return res.destroy(error);
@@ -832,8 +897,7 @@ function createVoiceRouter({
       }
     }
   );
-
-  router.use((error, req, res, next) => {
+    router.use((error, req, res, next) => {
     if (res.headersSent) {
       return next(error);
     }
