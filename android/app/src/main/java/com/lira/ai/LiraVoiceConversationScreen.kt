@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.Manifest
@@ -143,8 +144,10 @@ fun LiraVoiceConversationScreen(
             context = context,
             onFocusLost = {
                 activePlaybackId.set(-1L)
+                activeRequest.getAndSet(null)?.cancel()
                 playback.interruptForUserSpeech()
                 isSpeaking = false
+                isProcessing = false
                 statusText = "Audio interrumpido por el sistema"
             },
             onFocusGained = {
@@ -154,6 +157,15 @@ fun LiraVoiceConversationScreen(
             },
             onFocusDucked = { ducked ->
                 // La salida mantiene el volumen del sistema.
+            },
+            onFocusTransientLost = {
+                activePlaybackId.set(-1L)
+                activeRequest.getAndSet(null)?.cancel()
+                playback.interruptForUserSpeech()
+                isSpeaking = false
+                isProcessing = false
+                statusText =
+                    "Audio pausado temporalmente; esperando al sistema..."
             }
         )
     }
@@ -399,8 +411,8 @@ fun LiraVoiceConversationScreen(
             LiraLiveForegroundService.stop(context)
         }
     }
-        // La interfaz continúa en la parte 2.
-        Surface(
+    
+    Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
     ) {
