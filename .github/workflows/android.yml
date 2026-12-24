@@ -39,6 +39,33 @@ jobs:
       - name: Compilar APK
         run: gradle -p android assembleDebug
 
+      - name: Verificar motor nativo Sherpa
+        shell: bash
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: No se encontro el APK."
+            exit 1
+          fi
+
+          unzip -Z1 "$APK" > /tmp/lira-apk-entries.txt
+
+          for ABI in arm64-v8a armeabi-v7a; do
+            for LIB in libsherpa-onnx-jni.so libonnxruntime.so; do
+              ENTRY="lib/$ABI/$LIB"
+
+              if ! grep -Fxq "$ENTRY" /tmp/lira-apk-entries.txt; then
+                echo "ERROR: Falta la biblioteca nativa $ENTRY"
+                exit 1
+              fi
+
+              echo "VERIFICADO: $ENTRY"
+            done
+          done
+
+          echo "Motor nativo Sherpa incluido correctamente."
+
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
