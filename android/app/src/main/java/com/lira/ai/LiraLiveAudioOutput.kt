@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -12,13 +13,10 @@ import java.util.concurrent.atomic.AtomicReference
  * Reproduce fragmentos PCM sin esperar a recibir
  * la respuesta de voz completa.
  *
- * Formato predeterminado:
+ * Formato:
  * - PCM signed 16-bit little-endian.
  * - 24 kHz.
  * - Mono.
- *
- * No crea archivos temporales ni utiliza reproductores
- * de audio basados en archivos.
  */
 class LiraLiveAudioOutput(
     private val sampleRate: Int = DEFAULT_SAMPLE_RATE
@@ -29,7 +27,6 @@ class LiraLiveAudioOutput(
 
         private const val CHANNEL_COUNT = 1
         private const val BYTES_PER_SAMPLE = 2
-
         private const val BUFFER_MULTIPLIER = 2
     }
 
@@ -38,15 +35,12 @@ class LiraLiveAudioOutput(
     private val trackReference =
         AtomicReference<AudioTrack?>(null)
 
+    private val framesWritten = AtomicLong(0L)
+
     private val startLock = Any()
 
     /**
      * Inicia una nueva reproducción progresiva.
-     *
-     * Si ya existe una salida activa, la conserva.
-     *
-     * Devuelve false si Android no puede inicializar
-     * el dispositivo de salida.
      */
     fun start(): Boolean {
         if (closed.get()) {
@@ -118,6 +112,7 @@ class LiraLiveAudioOutput(
                     return false
                 }
 
+                framesWritten.set(0L)
                 trackReference.set(track)
                 track = null
 
@@ -132,17 +127,6 @@ class LiraLiveAudioOutput(
 
     /**
      * Escribe un fragmento PCM en la salida activa.
-     *
-     * Puede llamarse repetidamente mientras llegan
-     * fragmentos de audio desde Railway.
-     *
-     * Los fragmentos deben contener muestras PCM16
-     * little-endian y tener una longitud par.
-     *
-     * La escritura continúa hasta completar el bloque
-     * o hasta que la reproducción sea interrumpida.
-     *
-     * Devuelve la cantidad de bytes escritos.
      */
     fun writePcm16(
         audio: ByteArray,
@@ -196,6 +180,10 @@ class LiraLiveAudioOutput(
             }
 
             totalWritten += written
+
+            framesWritten.addAndGet(
+                written.toLong() / BYTES_PER_SAMPLE
+            )
         }
 
         return totalWritten
@@ -212,13 +200,63 @@ class LiraLiveAudioOutput(
     }
 
     /**
-     * Interrumpe inmediatamente la reproducción actual.
+     * Finaliza una respuesta sin descartar el audio pendiente.
      *
-     * Descarta los fragmentos que permanezcan
-     * pendientes en el búfer y libera AudioTrack.
+     * Espera en segundo plano hasta que AudioTrack
+     * haya reproducido los fotogramas escritos.
      *
-     * El componente puede iniciarse nuevamente
-     * mientras no se haya llamado a close().
+     * Si ocurre una interrupción mientras espera,
+     * stop() toma el control y cancela este drenaje.
+     */
+    fun finish() {
+        if (closed.get()) {
+            return
+        }
+
+        val track = trackReference.get() ?: return
+        val targetFrames = framesWritten.get()
+
+        Thread({
+            try {
+                while (
+                    !closed.get() &&
+                    trackReference.get() === track &&
+                    track.playState == AudioTrack.PLAYSTATE_PLAYING
+                ) {
+                    val playedFrames = Integer.toUnsignedLong(
+                        track.playbackHeadPosition
+                    )
+
+                    if (playedFrames >= targetFrames) {
+                        break
+                    }
+
+                    Thread.sleep(10L)
+                }
+
+                if (
+                    trackReference.compareAndSet(track, null)
+                ) {
+                    safelyReleaseAfterDrain(track)
+                }
+
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (_: Exception) {
+                if (trackReference.compareAndSet(track, null)) {
+                    safelyReleaseAfterDrain(track)
+                }
+            }
+        }, "LIRA-LIVE-AUDIO-DRAIN").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /**
+     * Interrumpe inmediatamente la reproducción.
+     *
+     * Descarta el audio pendiente y libera AudioTrack.
      */
     fun stop() {
         val track = trackReference.getAndSet(null)
@@ -229,9 +267,6 @@ class LiraLiveAudioOutput(
 
     /**
      * Libera definitivamente el componente.
-     *
-     * Después de close(), no se puede iniciar
-     * otra reproducción con esta instancia.
      */
     override fun close() {
         if (!closed.compareAndSet(false, true)) {
@@ -244,7 +279,34 @@ class LiraLiveAudioOutput(
     }
 
     /**
-     * Detiene y libera AudioTrack de forma defensiva.
+     * Libera AudioTrack después de terminar la reproducción.
+     *
+     * No ejecuta flush ni pause: el audio ya fue drenado.
+     */
+    private fun safelyReleaseAfterDrain(track: AudioTrack?) {
+        if (track == null) {
+            return
+        }
+
+        try {
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                track.stop()
+            }
+        } catch (_: Exception) {
+            // El dispositivo puede haberse detenido.
+        }
+
+        try {
+            track.release()
+        } catch (_: Exception) {
+            // Liberación defensiva.
+        }
+    }
+
+    /**
+     * Detiene y libera AudioTrack descartando el búfer.
+     *
+     * Se reserva para interrupciones y cierre inmediato.
      */
     private fun safelyRelease(track: AudioTrack?) {
         if (track == null) {
