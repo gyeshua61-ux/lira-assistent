@@ -1,6 +1,4 @@
-import {
-  initializeApp
-} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 
 import {
   getAuth,
@@ -29,14 +27,38 @@ const studio = $("studio");
 const loginButton = $("loginButton");
 const logoutButton = $("logoutButton");
 const accessMessage = $("accessMessage");
-const importButton = $("importButton");
+
+const voiceName = $("voiceName");
+const voiceLanguage = $("voiceLanguage");
+const voiceWav = $("voiceWav");
+const voiceFileInfo = $("voiceFileInfo");
+const prepareVoiceButton = $("prepareVoiceButton");
+const voiceProcessingStatus = $("voiceProcessingStatus");
+
 const voicePackage = $("voicePackage");
+const importButton = $("importButton");
 const importMessage = $("importMessage");
+
 const voiceLibrary = $("voiceLibrary");
 const voiceCount = $("voiceCount");
 
+const MODEL_URL =
+  "https://huggingface.co/moonbox-dev/OpenVoiceV2-ONNX/resolve/main/int8/ref_encoder.onnx";
+
+const MODEL_PATH =
+  "/vendor/onnxruntime-web/";
+
+const MAX_AUDIO_SECONDS = 60;
+const TARGET_SAMPLE_RATE = 22050;
+const FFT_SIZE = 1024;
+const HOP_SIZE = 256;
+const EMBEDDING_SIZE = 256;
+
 let checkingAccess = false;
 let loadingLibrary = false;
+let ortModule = null;
+let encoderSession = null;
+let encoderPromise = null;
 
 function createLoginFields() {
   const card = document.querySelector(".access-card");
@@ -81,9 +103,7 @@ function showAccess(message) {
   accessScreen.classList.remove("hidden");
   studio.classList.add("hidden");
 
-  if (message) {
-    accessMessage.textContent = message;
-  }
+  if (message) accessMessage.textContent = message;
 }
 
 function showStudio() {
@@ -95,7 +115,9 @@ async function getAuthorizationHeaders() {
   const user = auth.currentUser;
 
   if (!user) {
-    throw new Error("La sesión ha caducado. Inicia sesión nuevamente.");
+    throw new Error(
+      "La sesión ha caducado. Inicia sesión nuevamente."
+    );
   }
 
   const token = await user.getIdToken();
@@ -189,7 +211,9 @@ function createLibraryHeader() {
   `;
 
   const description = document.createElement("p");
-  description.textContent = "Perfiles guardados de forma privada.";
+  description.textContent =
+    "Perfiles guardados de forma privada.";
+
   description.style.cssText = `
     margin:0;
     color:#9299a2;
@@ -241,6 +265,7 @@ function renderVoice(voice) {
 
   const title = document.createElement("strong");
   title.textContent = voice.name || "Voz sin nombre";
+
   title.style.cssText = `
     display:block;
     font-size:16px;
@@ -251,6 +276,7 @@ function renderVoice(voice) {
   details.textContent =
     `Idioma: ${(voice.language || "es").toUpperCase()} · ` +
     "Motor: OpenVoice V2";
+
   details.style.cssText = `
     margin:8px 0;
     color:#9299a2;
@@ -307,7 +333,9 @@ async function loadVoiceLibrary() {
     const result = await response.json();
 
     if (!result.success || !Array.isArray(result.voices)) {
-      throw new Error("La respuesta de la biblioteca no es válida.");
+      throw new Error(
+        "La respuesta de la biblioteca no es válida."
+      );
     }
 
     voiceLibrary.replaceChildren();
@@ -366,11 +394,13 @@ async function exportVoice(id, button) {
 
     link.href = objectUrl;
     link.download = `lira-voice-${id}.zip`;
+
     document.body.append(link);
     link.click();
     link.remove();
 
     setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+
     button.textContent = "ZIP descargado";
   } catch (error) {
     button.textContent = "Error al exportar";
@@ -408,6 +438,472 @@ async function deleteVoice(voice, button) {
     button.textContent = "Error";
     alert(error.message);
   }
+}
+
+function resampleAudio(input, inputRate, outputRate) {
+  if (inputRate === outputRate) {
+    return new Float32Array(input);
+  }
+
+  const ratio = inputRate / outputRate;
+  const outputLength = Math.floor(input.length / ratio);
+  const output = new Float32Array(outputLength);
+
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+
+    output[i] =
+      input[left] * (1 - fraction) +
+      input[right] * fraction;
+  }
+
+  return output;
+}
+
+function fftReal(input) {
+  const n = input.length;
+  const real = new Float64Array(input);
+  const imaginary = new Float64Array(n);
+
+  let j = 0;
+
+  for (let i = 1; i < n; i++) {
+    let bit = n >> 1;
+
+    while (j & bit) {
+      j ^= bit;
+      bit >>= 1;
+    }
+
+    j ^= bit;
+
+    if (i < j) {
+      [real[i], real[j]] = [real[j], real[i]];
+    }
+  }
+
+  for (let size = 2; size <= n; size <<= 1) {
+    const half = size >> 1;
+    const angle = -2 * Math.PI / size;
+
+    const stepReal = Math.cos(angle);
+    const stepImaginary = Math.sin(angle);
+
+    for (let start = 0; start < n; start += size) {
+      let wr = 1;
+      let wi = 0;
+
+      for (let k = 0; k < half; k++) {
+        const even = start + k;
+        const odd = even + half;
+
+        const tr =
+          wr * real[odd] - wi * imaginary[odd];
+
+        const ti =
+          wr * imaginary[odd] + wi * real[odd];
+
+        real[odd] = real[even] - tr;
+        imaginary[odd] = imaginary[even] - ti;
+
+        real[even] += tr;
+        imaginary[even] += ti;
+
+        const nextWr = wr * stepReal - wi * stepImaginary;
+        wi = wr * stepImaginary + wi * stepReal;
+        wr = nextWr;
+      }
+    }
+  }
+
+  return { real, imaginary };
+}
+
+function createSpectrogram(audio) {
+  if (audio.length < FFT_SIZE) {
+    throw new Error(
+      "La grabación es demasiado corta para crear el perfil."
+    );
+  }
+
+  const frameCount =
+    1 + Math.floor((audio.length - FFT_SIZE) / HOP_SIZE);
+
+  const bins = FFT_SIZE / 2 + 1;
+  const output = new Float32Array(frameCount * bins);
+
+  const window = new Float32Array(FFT_SIZE);
+
+  for (let i = 0; i < FFT_SIZE; i++) {
+    window[i] =
+      0.5 - 0.5 * Math.cos(
+        (2 * Math.PI * i) / FFT_SIZE
+      );
+  }
+
+  const frame = new Float32Array(FFT_SIZE);
+
+  for (let t = 0; t < frameCount; t++) {
+    const offset = t * HOP_SIZE;
+
+    for (let i = 0; i < FFT_SIZE; i++) {
+      frame[i] = audio[offset + i] * window[i];
+    }
+
+    const spectrum = fftReal(frame);
+
+    for (let k = 0; k < bins; k++) {
+      const real = spectrum.real[k];
+      const imaginary = spectrum.imaginary[k];
+
+      output[t * bins + k] =
+        Math.sqrt(real * real + imaginary * imaginary + 1e-6);
+    }
+  }
+
+  return {
+    data: output,
+    frames: frameCount,
+    bins
+  };
+}
+async function loadOnnxRuntime() {
+  if (ortModule) return ortModule;
+
+  const moduleUrl =
+    `${MODEL_PATH}ort.wasm.min.mjs`;
+
+  try {
+    ortModule = await import(moduleUrl);
+  } catch (error) {
+    throw new Error(
+      "No se pudo cargar ONNX Runtime Web. " +
+      "Comprueba la ruta del motor en Railway."
+    );
+  }
+
+  ortModule.env.wasm.wasmPaths = MODEL_PATH;
+  ortModule.env.wasm.numThreads = 1;
+  ortModule.env.wasm.proxy = false;
+
+  return ortModule;
+}
+
+async function loadEncoder() {
+  if (encoderSession) return encoderSession;
+  if (encoderPromise) return encoderPromise;
+
+  encoderPromise = (async () => {
+    const ort = await loadOnnxRuntime();
+
+    voiceProcessingStatus.textContent =
+      "Descargando el modelo de extracción vocal...";
+
+    const response = await fetch(MODEL_URL, {
+      cache: "force-cache"
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        "No se pudo descargar el modelo de OpenVoice V2."
+      );
+    }
+
+    const modelBuffer = await response.arrayBuffer();
+
+    encoderSession = await ort.InferenceSession.create(
+      modelBuffer,
+      {
+        executionProviders: ["wasm"],
+        graphOptimizationLevel: "all"
+      }
+    );
+
+    return encoderSession;
+  })();
+
+  try {
+    return await encoderPromise;
+  } catch (error) {
+    encoderPromise = null;
+    encoderSession = null;
+    throw error;
+  }
+}
+
+async function readWavFile(file) {
+  if (!file) {
+    throw new Error("Selecciona una grabación WAV.");
+  }
+
+  if (!/\.wav$/i.test(file.name)) {
+    throw new Error("El archivo debe tener extensión WAV.");
+  }
+
+  if (file.size > 25 * 1024 * 1024) {
+    throw new Error("El archivo supera el límite permitido.");
+  }
+
+  const AudioContextClass =
+    window.AudioContext || window.webkitAudioContext;
+
+  if (!AudioContextClass) {
+    throw new Error(
+      "Este navegador no admite procesamiento de audio."
+    );
+  }
+
+  const context = new AudioContextClass();
+
+  try {
+    const buffer = await file.arrayBuffer();
+
+    const decoded = await context.decodeAudioData(buffer);
+
+    if (decoded.duration > MAX_AUDIO_SECONDS) {
+      throw new Error(
+        "La grabación no puede superar los 60 segundos."
+      );
+    }
+
+    if (decoded.duration < 3) {
+      throw new Error(
+        "La grabación debe durar al menos 3 segundos."
+      );
+    }
+
+    let mono;
+
+    if (decoded.numberOfChannels === 1) {
+      mono = decoded.getChannelData(0);
+    } else {
+      mono = new Float32Array(decoded.length);
+
+      for (
+        let channel = 0;
+        channel < decoded.numberOfChannels;
+        channel++
+      ) {
+        const channelData = decoded.getChannelData(channel);
+
+        for (let i = 0; i < decoded.length; i++) {
+          mono[i] +=
+            channelData[i] / decoded.numberOfChannels;
+        }
+      }
+    }
+
+    return {
+      samples: resampleAudio(
+        mono,
+        decoded.sampleRate,
+        TARGET_SAMPLE_RATE
+      ),
+      duration: decoded.duration
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+function normalizeEmbedding(values) {
+  if (!values || values.length !== EMBEDDING_SIZE) {
+    throw new Error(
+      "El modelo no devolvió un embedding de 256 valores."
+    );
+  }
+
+  const output = new Float32Array(EMBEDDING_SIZE);
+  let norm = 0;
+
+  for (let i = 0; i < EMBEDDING_SIZE; i++) {
+    const value = Number(values[i]);
+
+    if (!Number.isFinite(value)) {
+      throw new Error(
+        "El modelo produjo valores vocales inválidos."
+      );
+    }
+
+    output[i] = value;
+    norm += value * value;
+  }
+
+  norm = Math.sqrt(norm);
+
+  if (!Number.isFinite(norm) || norm < 1e-8) {
+    throw new Error(
+      "El perfil vocal está vacío o no es válido."
+    );
+  }
+
+  for (let i = 0; i < output.length; i++) {
+    output[i] /= norm;
+  }
+
+  return output;
+}
+
+function embeddingToBase64(embedding) {
+  const bytes = new Uint8Array(
+    embedding.buffer,
+    embedding.byteOffset,
+    embedding.byteLength
+  );
+
+  let binary = "";
+
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(i, i + 0x8000)
+    );
+  }
+
+  return btoa(binary);
+}
+
+async function extractVoiceEmbedding(audio) {
+  const session = await loadEncoder();
+  const ort = await loadOnnxRuntime();
+
+  voiceProcessingStatus.textContent =
+    "Analizando características de la voz...";
+
+  const spectrogram = createSpectrogram(audio);
+
+  const inputName = session.inputNames[0];
+
+  if (!inputName) {
+    throw new Error(
+      "El modelo no contiene una entrada válida."
+    );
+  }
+
+  const inputTensor = new ort.Tensor(
+    "float32",
+    spectrogram.data,
+    [
+      1,
+      spectrogram.bins,
+      spectrogram.frames
+    ]
+  );
+
+  const result = await session.run({
+    [inputName]: inputTensor
+  });
+
+  const outputName = session.outputNames[0];
+  const outputTensor = result[outputName];
+
+  if (!outputTensor || !outputTensor.data) {
+    throw new Error(
+      "El modelo no produjo un perfil vocal."
+    );
+  }
+
+  return normalizeEmbedding(outputTensor.data);
+}
+
+async function saveVoiceProfile(embedding) {
+  const name = voiceName.value.trim();
+  const language = voiceLanguage.value || "es";
+
+  if (name.length < 2 || name.length > 60) {
+    throw new Error(
+      "El nombre debe tener entre 2 y 60 caracteres."
+    );
+  }
+
+  voiceProcessingStatus.textContent =
+    "Guardando el perfil en la biblioteca privada...";
+
+  const response = await apiRequest(
+    "/api/lira-voice/library",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        name,
+        language,
+        embeddingBase64: embeddingToBase64(embedding)
+      })
+    }
+  );
+
+  const result = await response.json();
+
+  if (!result.success || !result.voice) {
+    throw new Error(
+      "El servidor no confirmó el guardado del perfil."
+    );
+  }
+
+  return result.voice;
+}
+
+async function prepareVoiceProfile() {
+  const file = voiceWav.files?.[0];
+
+  if (!file) {
+    voiceProcessingStatus.textContent =
+      "Selecciona primero un archivo WAV.";
+    return;
+  }
+
+  prepareVoiceButton.disabled = true;
+  prepareVoiceButton.textContent = "Procesando...";
+
+  try {
+    voiceProcessingStatus.textContent =
+      "Leyendo la grabación localmente...";
+
+    const audio = await readWavFile(file);
+
+    const embedding = await extractVoiceEmbedding(
+      audio.samples
+    );
+
+    const voice = await saveVoiceProfile(embedding);
+
+    voiceProcessingStatus.textContent =
+      `Perfil "${voice.name}" guardado en la biblioteca.`;
+
+    voiceWav.value = "";
+    voiceFileInfo.textContent =
+      "No has seleccionado ninguna grabación.";
+
+    await loadVoiceLibrary();
+  } catch (error) {
+    voiceProcessingStatus.textContent =
+      error.message || "No se pudo preparar el perfil vocal.";
+  } finally {
+    prepareVoiceButton.disabled = false;
+    prepareVoiceButton.textContent = "Preparar perfil vocal";
+  }
+}
+
+function handleVoiceFileChange() {
+  const file = voiceWav.files?.[0];
+
+  if (!file) {
+    voiceFileInfo.textContent =
+      "No has seleccionado ninguna grabación.";
+    prepareVoiceButton.disabled = true;
+    return;
+  }
+
+  voiceFileInfo.textContent =
+    `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
+
+  prepareVoiceButton.disabled = false;
+  voiceProcessingStatus.textContent =
+    "Archivo seleccionado. Listo para procesar.";
 }
 
 loginButton.addEventListener("click", async () => {
@@ -478,6 +974,16 @@ onAuthStateChanged(auth, async user => {
   }
 });
 
+prepareVoiceButton.addEventListener(
+  "click",
+  prepareVoiceProfile
+);
+
+voiceWav.addEventListener(
+  "change",
+  handleVoiceFileChange
+);
+
 importButton.addEventListener("click", () => {
   voicePackage.click();
 });
@@ -488,7 +994,7 @@ voicePackage.addEventListener("change", () => {
   if (!file) return;
 
   importMessage.textContent =
-    "El importador de paquetes está pendiente de integración.";
+    "El importador de paquetes ZIP todavía no está integrado.";
 
   voicePackage.value = "";
 });
