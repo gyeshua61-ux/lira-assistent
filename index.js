@@ -9,6 +9,7 @@ const path = require('node:path');
 
 const { createChatRouter } = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
+const liraVoiceLibraryRoute = require('./api/lira-voice-library-route');
 const githubConnectRoute = require('./api/github-connect-route');
 const groupsRoute = require('./api/groups-route');
 const groupGitHubRoute = require('./api/group-github-route');
@@ -34,8 +35,6 @@ const { createGroupAssistant } = require('./lira-group-assistant');
 const groupsStore = require('./memory/groups');
 
 // Servicio compartido de LIRA LIVE.
-// Railway procesa las consultas y devuelve texto.
-// El reconocimiento y la síntesis se ejecutan en Android.
 const { readVoiceConfig } = require('./voice/config');
 const { createVoiceService } = require('./voice/voice-service');
 const { createVoiceRouter } = require('./api/voice-route');
@@ -118,18 +117,13 @@ const voiceService = createVoiceService({
 });
 
 // Crear el router vocal.
-// Android utiliza /live con Accept: application/json.
-// Railway devuelve únicamente la respuesta textual.
 const voiceRoute = createVoiceRouter({
   voiceService,
   maxAudioBytes: voiceConfig.speechToText.maxAudioBytes,
 
-  // Se conserva el puente heredado de compatibilidad.
-  // No participa en el flujo textual de LIRA LIVE.
   customLlmApiToken:
     process.env.LIRA_ELEVENLABS_CUSTOM_LLM_TOKEN || null,
 
-  // Secreto de compatibilidad para sesiones heredadas.
   voiceSessionSecret:
     process.env.LIRA_VOICE_SESSION_SECRET || null
 });
@@ -143,6 +137,7 @@ const chatRoute = createChatRouter({
 });
 
 app.set('trust proxy', 1);
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -208,7 +203,6 @@ app.use('/api', chatRoute);
 app.use('/api/voice', voiceRoute);
 
 // Conexión individual de GitHub.
-// Debe estar antes de las rutas que exigen autenticación.
 app.use('/api', githubConnectRoute);
 
 // API de conversaciones privadas.
@@ -222,9 +216,12 @@ app.use('/api', privateChatMediaRoute);
 
 // API de inspección y moderación de stickers.
 app.use('/api', stickersRoute);
-
 // API privada del administrador.
 app.use('/api', adminRoute);
+
+// Biblioteca privada LIRA VOICE.
+// Requiere Firebase Auth y autorización de administrador.
+app.use('/api', liraVoiceLibraryRoute);
 
 // API de comunidades y grupos.
 app.use('/api', groupsRoute);
@@ -254,7 +251,7 @@ app.use('/api', storiesRoute);
 // API de proyectos personales.
 app.use('/api', projectsRoute);
 
-// API de portadas de perfil: imagen o video.
+// API de portadas de perfil: imagen o vídeo.
 app.use('/api', profileCoverRoute);
 
 // Sistema de aprendizaje de LIRA.
