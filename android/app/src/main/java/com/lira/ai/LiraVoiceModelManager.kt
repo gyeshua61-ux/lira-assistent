@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.content.Context
@@ -31,13 +32,12 @@ class LiraVoiceModelManager(context: Context) {
 
         private const val MANIFEST_FILE = "lira-voice.json"
         private const val VOICE_FILE = "voice.bin"
+        private const val ACTIVE_FILE = "active_voice.txt"
 
         private const val MAX_ENTRIES = 8
         private const val MAX_MANIFEST_BYTES = 64L * 1024L
         private const val MAX_VOICE_BYTES = 256L * 1024L * 1024L
         private const val MIN_VOICE_BYTES = 1024L
-
-        private const val ACTIVE_FILE = "active_voice.txt"
     }
 
     private val appContext = context.applicationContext
@@ -87,9 +87,7 @@ class LiraVoiceModelManager(context: Context) {
             return null
         }
 
-        val directory = File(voicesDirectory, id)
-
-        return readProfile(directory)
+        return readProfile(File(voicesDirectory, id))
     }
 
     @Synchronized
@@ -108,8 +106,10 @@ class LiraVoiceModelManager(context: Context) {
         ) ?: return false
 
         return try {
-            if (!voicesDirectory.exists()) {
-                voicesDirectory.mkdirs()
+            if (!voicesDirectory.exists() &&
+                !voicesDirectory.mkdirs()
+            ) {
+                return false
             }
 
             val temporary = File(
@@ -160,7 +160,10 @@ class LiraVoiceModelManager(context: Context) {
         }
 
         try {
-            val manifestBytes: ByteArray
+            // FIX: nullable mutable variable. The ZIP reader assigns it
+            // inside the use block, so it cannot be declared as val.
+            var manifestBytes: ByteArray? = null
+
             val voiceDestination = File(
                 temporaryDirectory,
                 VOICE_FILE
@@ -218,9 +221,7 @@ class LiraVoiceModelManager(context: Context) {
                                     )
                                 }
 
-                                val output =
-                                    ByteArrayOutputStream()
-
+                                val output = ByteArrayOutputStream()
                                 val buffer = ByteArray(8192)
 
                                 while (true) {
@@ -230,9 +231,7 @@ class LiraVoiceModelManager(context: Context) {
 
                                     totalBytes += count
 
-                                    if (totalBytes >
-                                        MAX_MANIFEST_BYTES
-                                    ) {
+                                    if (totalBytes > MAX_MANIFEST_BYTES) {
                                         throw IOException(
                                             "El manifiesto supera el tamaño permitido."
                                         )
@@ -302,6 +301,13 @@ class LiraVoiceModelManager(context: Context) {
                 )
             }
 
+            // FIX: obtain a non-null value only after verifying that
+            // the manifest was actually found in the ZIP.
+            val manifestData = manifestBytes
+                ?: throw IOException(
+                    "No se encontró el manifiesto de voz."
+                )
+
             if (!voiceDestination.isFile ||
                 voiceDestination.length() < MIN_VOICE_BYTES ||
                 voiceDestination.length() > MAX_VOICE_BYTES
@@ -313,7 +319,7 @@ class LiraVoiceModelManager(context: Context) {
 
             val manifest = try {
                 JSONObject(
-                    String(manifestBytes, Charsets.UTF_8)
+                    String(manifestData, Charsets.UTF_8)
                 )
             } catch (error: Exception) {
                 throw IOException(
@@ -343,7 +349,7 @@ class LiraVoiceModelManager(context: Context) {
             val finalId = if (
                 File(voicesDirectory, id).exists()
             ) {
-                "${id}-${UUID.randomUUID().toString().take(8)}"
+                "$id-${UUID.randomUUID().toString().take(8)}"
             } else {
                 id
             }
@@ -377,6 +383,7 @@ class LiraVoiceModelManager(context: Context) {
                 voiceFile = File(finalDirectory, VOICE_FILE),
                 directory = finalDirectory
             )
+
         } catch (error: Exception) {
             temporaryDirectory.deleteRecursively()
 
@@ -518,6 +525,7 @@ class LiraVoiceModelManager(context: Context) {
                 voiceFile = voiceFile,
                 directory = directory
             )
+
         } catch (_: Exception) {
             null
         }
