@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.content.Context
@@ -9,6 +8,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
@@ -19,7 +20,10 @@ data class LiraVoiceProfile(
     val language: String,
     val voiceFile: File,
     val directory: File
-)
+) {
+    val isOpenVoice: Boolean
+        get() = engine == LiraVoiceModelManager.ENGINE_OPENVOICE
+}
 
 class LiraVoiceModelManager(context: Context) {
 
@@ -29,6 +33,13 @@ class LiraVoiceModelManager(context: Context) {
 
         const val ENGINE_SUPERTONIC =
             "sherpa-onnx-supertonic-3"
+
+        const val ENGINE_OPENVOICE =
+            "lira-openvoice-v2-onnx"
+
+        const val OPENVOICE_EMBEDDING_SIZE = 256
+        const val OPENVOICE_EMBEDDING_BYTES =
+            OPENVOICE_EMBEDDING_SIZE * 4
 
         private const val MANIFEST_FILE = "lira-voice.json"
         private const val VOICE_FILE = "voice.bin"
@@ -87,12 +98,163 @@ class LiraVoiceModelManager(context: Context) {
             return null
         }
 
-        return readProfile(File(voicesDirectory, id))
+        return readProfile(
+            File(voicesDirectory, id)
+        )
     }
 
     @Synchronized
     fun getActiveVoiceStyleFile(): File? {
-        return getActiveVoice()?.voiceFile
+        val profile = getActiveVoice() ?: return null
+
+        if (profile.engine != ENGINE_SUPERTONIC) {
+            return null
+        }
+
+        return profile.voiceFile
+    }
+
+    @Synchronized
+    fun getActiveVoiceEmbedding(): FloatArray? {
+        val profile = getActiveVoice() ?: return null
+
+        if (profile.engine != ENGINE_OPENVOICE) {
+            return null
+        }
+
+        return readEmbedding(profile.voiceFile)
+    }
+
+    @Synchronized
+    fun getVoiceEmbedding(
+        profile: LiraVoiceProfile
+    ): FloatArray? {
+        if (profile.engine != ENGINE_OPENVOICE) {
+            return null
+        }
+
+        return readEmbedding(profile.voiceFile)
+    }
+
+    @Synchronized
+    @Throws(IOException::class)
+    fun createClonedVoiceProfile(
+        name: String,
+        language: String,
+        embedding: FloatArray
+    ): LiraVoiceProfile {
+
+        val cleanName = name.trim().take(60)
+
+        if (cleanName.isBlank()) {
+            throw IOException(
+                "Escribe un nombre para la voz."
+            )
+        }
+
+        validateEmbedding(embedding)
+
+        if (!voicesDirectory.exists() &&
+            !voicesDirectory.mkdirs()
+        ) {
+            throw IOException(
+                "No se pudo preparar el almacenamiento de voces."
+            )
+        }
+
+        val cleanLanguage = language.trim()
+            .take(12)
+            .ifBlank { "es" }
+
+        val baseId = cleanName
+            .lowercase()
+            .replace(Regex("[^a-z0-9_-]"), "-")
+            .replace(Regex("-+"), "-")
+            .trim('-')
+            .take(32)
+            .ifBlank { "voz" }
+
+        val id = "$baseId-${UUID.randomUUID().toString().take(8)}"
+
+        val temporaryDirectory = File(
+            voicesDirectory,
+            "clone-${UUID.randomUUID()}.tmp"
+        )
+
+        if (!temporaryDirectory.mkdirs()) {
+            throw IOException(
+                "No se pudo crear la carpeta de la voz."
+            )
+        }
+
+        try {
+            val voiceFile = File(
+                temporaryDirectory,
+                VOICE_FILE
+            )
+
+            val byteBuffer = ByteBuffer
+                .allocate(OPENVOICE_EMBEDDING_BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN)
+
+            embedding.forEach { value ->
+                byteBuffer.putFloat(value)
+            }
+
+            FileOutputStream(voiceFile).use { output ->
+                output.write(byteBuffer.array())
+                output.flush()
+                output.fd.sync()
+            }
+
+            val manifest = JSONObject().apply {
+                put("format", PACKAGE_FORMAT)
+                put("formatVersion", PACKAGE_VERSION)
+                put("id", id)
+                put("name", cleanName)
+                put("engine", ENGINE_OPENVOICE)
+                put("language", cleanLanguage)
+                put("voiceFile", VOICE_FILE)
+            }
+
+            File(
+                temporaryDirectory,
+                MANIFEST_FILE
+            ).writeText(manifest.toString(2))
+
+            val finalDirectory = File(
+                voicesDirectory,
+                id
+            )
+
+            if (!temporaryDirectory.renameTo(finalDirectory)) {
+                throw IOException(
+                    "No se pudo guardar el perfil clonado."
+                )
+            }
+
+            return LiraVoiceProfile(
+                id = id,
+                name = cleanName,
+                engine = ENGINE_OPENVOICE,
+                language = cleanLanguage,
+                voiceFile = File(finalDirectory, VOICE_FILE),
+                directory = finalDirectory
+            )
+
+        } catch (error: Exception) {
+            temporaryDirectory.deleteRecursively()
+
+            if (error is IOException) {
+                throw error
+            }
+
+            throw IOException(
+                error.localizedMessage
+                    ?: "No se pudo crear el perfil vocal.",
+                error
+            )
+        }
     }
 
     @Synchronized
@@ -136,8 +298,7 @@ class LiraVoiceModelManager(context: Context) {
             false
         }
     }
-
-    @Synchronized
+        @Synchronized
     @Throws(IOException::class)
     fun importVoicePackage(uri: Uri): LiraVoiceProfile {
         if (!voicesDirectory.exists() &&
@@ -160,8 +321,6 @@ class LiraVoiceModelManager(context: Context) {
         }
 
         try {
-            // FIX: nullable mutable variable. The ZIP reader assigns it
-            // inside the use block, so it cannot be declared as val.
             var manifestBytes: ByteArray? = null
 
             val voiceDestination = File(
@@ -301,21 +460,10 @@ class LiraVoiceModelManager(context: Context) {
                 )
             }
 
-            // FIX: obtain a non-null value only after verifying that
-            // the manifest was actually found in the ZIP.
             val manifestData = manifestBytes
                 ?: throw IOException(
                     "No se encontró el manifiesto de voz."
                 )
-
-            if (!voiceDestination.isFile ||
-                voiceDestination.length() < MIN_VOICE_BYTES ||
-                voiceDestination.length() > MAX_VOICE_BYTES
-            ) {
-                throw IOException(
-                    "El archivo de voz no superó la validación de tamaño."
-                )
-            }
 
             val manifest = try {
                 JSONObject(
@@ -330,6 +478,13 @@ class LiraVoiceModelManager(context: Context) {
 
             validateManifest(manifest)
 
+            val engine = manifest.optString("engine").trim()
+
+            validateVoiceFile(
+                engine,
+                voiceDestination
+            )
+
             val id = sanitizeId(
                 manifest.optString("id")
             )
@@ -342,9 +497,6 @@ class LiraVoiceModelManager(context: Context) {
                 "language",
                 "es"
             ).trim().take(12)
-
-            val engine = manifest.optString("engine")
-                .trim()
 
             val finalId = if (
                 File(voicesDirectory, id).exists()
@@ -447,9 +599,11 @@ class LiraVoiceModelManager(context: Context) {
             )
         }
 
-        if (engine != ENGINE_SUPERTONIC) {
+        if (engine != ENGINE_SUPERTONIC &&
+            engine != ENGINE_OPENVOICE
+        ) {
             throw IOException(
-                "El motor de voz del paquete no es compatible con este importador."
+                "El motor de voz del paquete no es compatible."
             )
         }
 
@@ -476,6 +630,101 @@ class LiraVoiceModelManager(context: Context) {
         }
     }
 
+    private fun validateVoiceFile(
+        engine: String,
+        file: File
+    ) {
+        if (!file.isFile) {
+            throw IOException(
+                "No se encontró el archivo de voz."
+            )
+        }
+
+        if (file.length() > MAX_VOICE_BYTES) {
+            throw IOException(
+                "El archivo de voz supera el tamaño permitido."
+            )
+        }
+
+        when (engine) {
+            ENGINE_SUPERTONIC -> {
+                if (file.length() < MIN_VOICE_BYTES) {
+                    throw IOException(
+                        "El archivo de estilo Supertonic es demasiado pequeño."
+                    )
+                }
+            }
+
+            ENGINE_OPENVOICE -> {
+                if (file.length() != OPENVOICE_EMBEDDING_BYTES.toLong()) {
+                    throw IOException(
+                        "El embedding OpenVoice debe contener exactamente 256 valores."
+                    )
+                }
+
+                readEmbedding(file)
+                    ?: throw IOException(
+                        "El embedding OpenVoice contiene datos inválidos."
+                    )
+            }
+
+            else -> {
+                throw IOException(
+                    "El motor de voz no es compatible."
+                )
+            }
+        }
+    }
+
+    private fun validateEmbedding(
+        embedding: FloatArray
+    ) {
+        if (embedding.size != OPENVOICE_EMBEDDING_SIZE) {
+            throw IOException(
+                "El embedding debe contener exactamente 256 valores."
+            )
+        }
+
+        if (embedding.any { !it.isFinite() }) {
+            throw IOException(
+                "El embedding contiene valores no válidos."
+            )
+        }
+    }
+
+    private fun readEmbedding(
+        file: File
+    ): FloatArray? {
+        return try {
+            if (!file.isFile ||
+                file.length() != OPENVOICE_EMBEDDING_BYTES.toLong()
+            ) {
+                return null
+            }
+
+            val bytes = file.readBytes()
+
+            if (bytes.size != OPENVOICE_EMBEDDING_BYTES) {
+                return null
+            }
+
+            val buffer = ByteBuffer.wrap(bytes)
+                .order(ByteOrder.LITTLE_ENDIAN)
+
+            val embedding = FloatArray(OPENVOICE_EMBEDDING_SIZE) {
+                buffer.getFloat()
+            }
+
+            if (embedding.any { !it.isFinite() }) {
+                return null
+            }
+
+            embedding
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun readProfile(
         directory: File
     ): LiraVoiceProfile? {
@@ -494,11 +743,11 @@ class LiraVoiceModelManager(context: Context) {
                 VOICE_FILE
             )
 
-            if (!manifestFile.isFile ||
-                !voiceFile.isFile ||
-                voiceFile.length() < MIN_VOICE_BYTES ||
-                voiceFile.length() > MAX_VOICE_BYTES
-            ) {
+            if (!manifestFile.isFile || !voiceFile.isFile) {
+                return null
+            }
+
+            if (manifestFile.length() > MAX_MANIFEST_BYTES) {
                 return null
             }
 
@@ -507,6 +756,13 @@ class LiraVoiceModelManager(context: Context) {
             )
 
             validateManifest(manifest)
+
+            val engine = manifest.optString("engine")
+
+            validateVoiceFile(
+                engine,
+                voiceFile
+            )
 
             val id = manifest.optString("id")
 
@@ -517,7 +773,7 @@ class LiraVoiceModelManager(context: Context) {
             LiraVoiceProfile(
                 id = id,
                 name = manifest.optString("name"),
-                engine = manifest.optString("engine"),
+                engine = engine,
                 language = manifest.optString(
                     "language",
                     "es"
