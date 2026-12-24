@@ -64,6 +64,9 @@ jobs:
           node --check memory/groups.js
           node --check api/voice-route.js
           node --check voice/providers/elevenlabs-conversation.js
+          node --check voice/lira-voice-library-store.js
+          node --check api/lira-voice-library-route.js
+          node --check test/lira-voice-library.test.js
 
       - name: Ejecutar pruebas de chat de LIRA
         run: node --test test/chat.test.js
@@ -73,3 +76,6 @@ jobs:
 
       - name: Ejecutar pruebas del sistema vocal de LIRA
         run: npm run test:voice
+
+      - name: Ejecutar pruebas de biblioteca privada LIRA VOICE
+        run: node --test test/lira-voice-library.test.js
