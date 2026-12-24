@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.content.Context
@@ -63,8 +64,14 @@ class LiraSherpaTts(context: Context) {
         "lira/voice/tts/$MODEL_DIRECTORY_NAME"
     )
 
+    private val voiceModelManager =
+        LiraVoiceModelManager(appContext)
+
     @Volatile
     private var tts: OfflineTts? = null
+
+    @Volatile
+    private var loadedVoicePath: String? = null
 
     @Volatile
     private var activeTrack: AudioTrack? = null
@@ -194,7 +201,8 @@ class LiraSherpaTts(context: Context) {
         val unicodeIndexer: File,
         val voiceStyle: File
     )
-        private fun findModelFiles(root: File): ModelFiles? {
+
+    private fun findModelFiles(root: File): ModelFiles? {
         if (!root.isDirectory) return null
 
         val durationPredictor =
@@ -228,12 +236,9 @@ class LiraSherpaTts(context: Context) {
             voiceStyle
         )
 
-        if (
-            requiredFiles.any {
-                !it.isFile ||
-                    it.length() < MIN_MODEL_FILE_BYTES
-            }
-        ) {
+        if (requiredFiles.any {
+            !it.isFile || it.length() < MIN_MODEL_FILE_BYTES
+        }) {
             return null
         }
 
@@ -247,7 +252,7 @@ class LiraSherpaTts(context: Context) {
             voiceStyle = voiceStyle
         )
     }
-
+    
     private fun findFile(
         root: File,
         name: String
@@ -272,7 +277,11 @@ class LiraSherpaTts(context: Context) {
     }
 
     private fun getOrCreateEngine(): OfflineTts {
-        tts?.let { return it }
+        if (released) {
+            throw IllegalStateException(
+                "El motor de voz ya fue cerrado."
+            )
+        }
 
         if (!isModelInstalled()) {
             installModelFromAssets()
@@ -282,6 +291,38 @@ class LiraSherpaTts(context: Context) {
             ?: throw IllegalStateException(
                 "El modelo Supertonic 3 no está instalado correctamente."
             )
+
+        val selectedVoice = voiceModelManager
+            .getActiveVoiceStyleFile()
+
+        val voiceFile = selectedVoice
+            ?.takeIf {
+                it.isFile &&
+                    it.length() >= MIN_MODEL_FILE_BYTES
+            }
+            ?: files.voiceStyle
+
+        val voicePath = voiceFile.canonicalPath
+
+        val currentEngine = tts
+
+        if (
+            currentEngine != null &&
+            loadedVoicePath == voicePath
+        ) {
+            return currentEngine
+        }
+
+        if (currentEngine != null) {
+            try {
+                currentEngine.release()
+            } catch (_: Exception) {
+                // Se recreará el motor con el nuevo estilo.
+            }
+
+            tts = null
+            loadedVoicePath = null
+        }
 
         val supertonicConfig =
             OfflineTtsSupertonicModelConfig(
@@ -298,7 +339,7 @@ class LiraSherpaTts(context: Context) {
                 unicodeIndexer =
                     files.unicodeIndexer.absolutePath,
                 voiceStyle =
-                    files.voiceStyle.absolutePath
+                    voicePath
             )
 
         val modelConfig = OfflineTtsModelConfig(
@@ -316,6 +357,7 @@ class LiraSherpaTts(context: Context) {
         val engine = OfflineTts(config = config)
 
         tts = engine
+        loadedVoicePath = voicePath
 
         return engine
     }
@@ -512,7 +554,8 @@ class LiraSherpaTts(context: Context) {
             )
         }
     }
-        private fun playAudio(
+    
+    private fun playAudio(
         samples: FloatArray,
         sampleRate: Int,
         onStarted: () -> Unit,
@@ -542,14 +585,20 @@ class LiraSherpaTts(context: Context) {
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setContentType(
+                        AudioAttributes.CONTENT_TYPE_SPEECH
+                    )
                     .build()
             )
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setSampleRate(sampleRate)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    .setChannelMask(
+                        AudioFormat.CHANNEL_OUT_MONO
+                    )
                     .build()
             )
             .setBufferSizeInBytes(bufferSize)
@@ -559,9 +608,7 @@ class LiraSherpaTts(context: Context) {
         activeTrack = track
 
         try {
-            if (
-                track.state != AudioTrack.STATE_INITIALIZED
-            ) {
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
                 throw IllegalStateException(
                     "No se pudo inicializar la salida de audio."
                 )
@@ -589,8 +636,9 @@ class LiraSherpaTts(context: Context) {
                 )
 
                 for (index in 0 until count) {
-                    val normalized = samples[sampleIndex + index]
-                        .coerceIn(-1.0f, 1.0f)
+                    val normalized =
+                        samples[sampleIndex + index]
+                            .coerceIn(-1.0f, 1.0f)
 
                     pcmBuffer[index] =
                         (normalized * Short.MAX_VALUE)
@@ -654,7 +702,10 @@ class LiraSherpaTts(context: Context) {
 
         try {
             activeTrack?.let { track ->
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                if (
+                    track.playState ==
+                    AudioTrack.PLAYSTATE_PLAYING
+                ) {
                     track.pause()
                     track.flush()
                 }
@@ -688,6 +739,7 @@ class LiraSherpaTts(context: Context) {
             // El motor puede haberse cerrado previamente.
         } finally {
             tts = null
+            loadedVoicePath = null
         }
 
         executor.shutdownNow()
