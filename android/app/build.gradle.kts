@@ -35,6 +35,19 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // Sherpa y ONNX Runtime comparten libonnxruntime.so.
+    // Se empaqueta una sola copia por arquitectura.
+    packaging {
+        jniLibs {
+            pickFirsts += setOf(
+                "lib/arm64-v8a/libonnxruntime.so",
+                "lib/armeabi-v7a/libonnxruntime.so",
+                "lib/x86/libonnxruntime.so",
+                "lib/x86_64/libonnxruntime.so"
+            )
+        }
+    }
 }
 
 dependencies {
@@ -51,30 +64,22 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.animation:animation")
 
-    // Sherpa-ONNX Android oficial v2.0.4.
+    // Sherpa-ONNX.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
 
-    // OpenVoice V2: inferencia ONNX local en Android.
+    // ONNX Runtime para OpenVoice V2.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
-    // Extracción de modelos TAR.BZ2.
     implementation("org.apache.commons:commons-compress:1.27.1")
-
-    // ElevenLabs.
     implementation("io.elevenlabs:elevenlabs-android:0.15.0")
 
-    // Media3.
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-transformer:$media3Version")
 
-    // LiveKit.
     implementation("io.livekit:livekit-android:2.32.0")
-
-    // Android Core-Telecom.
     implementation("androidx.core:core-telecom:1.0.0")
 
-    // Firebase.
     implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
