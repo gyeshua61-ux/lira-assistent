@@ -190,7 +190,9 @@ tasks.matching {
     dependsOn(downloadOpenVoiceModels)
 }
 
-tasks.named("assembleDebug") {
+tasks.matching {
+    it.name == "assembleDebug"
+}.configureEach {
     doLast {
         val apkFile = layout.buildDirectory
             .file("outputs/apk/debug/app-debug.apk")
