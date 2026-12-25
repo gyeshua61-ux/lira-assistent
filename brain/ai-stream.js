@@ -1,4 +1,3 @@
-
 'use strict';
 
 const { readConfig } = require('../api/config');
@@ -444,6 +443,15 @@ async function askAIStream(
     : [config.provider];
 
   const errors = [];
+  let emittedAnyChunk = false;
+
+  const guardedOnChunk = async chunk => {
+    if (typeof chunk === 'string' && chunk.length > 0) {
+      emittedAnyChunk = true;
+    }
+
+    await onChunk(chunk);
+  };
 
   for (const provider of providers) {
     checkCancellation(options.signal);
@@ -453,7 +461,7 @@ async function askAIStream(
         provider,
         config,
         messages,
-        onChunk,
+        guardedOnChunk,
         {
           userId: userId.trim(),
           allowedTools,
@@ -465,7 +473,8 @@ async function askAIStream(
     } catch (error) {
       if (
         error.name === 'AbortError' ||
-        options.signal?.aborted
+        options.signal?.aborted ||
+        emittedAnyChunk
       ) {
         throw error;
       }
