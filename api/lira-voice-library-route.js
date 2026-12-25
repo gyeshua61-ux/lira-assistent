@@ -245,7 +245,6 @@ function createZip(files) {
     end
   ]);
 }
-
 router.get('/lira-voice/library', async (req, res) => {
   try {
     const voices = await store.list();
@@ -301,7 +300,7 @@ router.get('/lira-voice/library/:id/export', async (req, res) => {
 
     const zip = createZip([
       {
-        name: 'manifest.json',
+        name: 'lira-voice.json',
         data: JSON.stringify(manifest, null, 2)
       },
       {
