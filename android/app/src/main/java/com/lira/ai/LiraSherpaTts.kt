@@ -15,6 +15,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 class LiraSherpaTts(context: Context) {
 
@@ -86,6 +87,8 @@ class LiraSherpaTts(context: Context) {
     @Volatile
     private var released = false
 
+    private val playbackGeneration = AtomicLong(0L)
+
     fun isModelInstalled(): Boolean {
         return try {
             findModelFiles(modelDirectory) != null
@@ -123,14 +126,17 @@ class LiraSherpaTts(context: Context) {
             return
         }
 
+        val generation = playbackGeneration.get()
+        stopRequested = false
+
         try {
             executor.execute {
-                stopRequested = false
+                if (generation != playbackGeneration.get()) return@execute
 
                 try {
                     val engine = getOrCreateEngine()
 
-                    if (stopRequested || released) {
+                    if (stopRequested || released || generation != playbackGeneration.get()) {
                         return@execute
                     }
 
@@ -158,7 +164,7 @@ class LiraSherpaTts(context: Context) {
                         )
                     }
 
-                    if (stopRequested || released) {
+                    if (stopRequested || released || generation != playbackGeneration.get()) {
                         return@execute
                     }
 
@@ -184,7 +190,7 @@ class LiraSherpaTts(context: Context) {
                         null
                     }
 
-                    if (stopRequested || released) {
+                    if (stopRequested || released || generation != playbackGeneration.get()) {
                         return@execute
                     }
 
@@ -194,7 +200,8 @@ class LiraSherpaTts(context: Context) {
                             sampleRate = playback.sampleRate,
                             onStarted = onStarted,
                             onCompleted = onCompleted,
-                            onError = onError
+                            onError = onError,
+                            generation = generation
                         )
                     } else {
                         playAudio(
@@ -202,11 +209,12 @@ class LiraSherpaTts(context: Context) {
                             sampleRate = generated.sampleRate,
                             onStarted = onStarted,
                             onCompleted = onCompleted,
-                            onError = onError
+                            onError = onError,
+                            generation = generation
                         )
                     }
                 } catch (error: Exception) {
-                    if (!stopRequested && !released) {
+                    if (!stopRequested && !released && generation == playbackGeneration.get()) {
                         postError(
                             onError,
                             error.localizedMessage
@@ -274,7 +282,7 @@ class LiraSherpaTts(context: Context) {
         val durationPredictor: File,
         val textEncoder: File,
         val vectorEstimator: File,
-        val vocoder: File,
+                val vocoder: File,
         val ttsJson: File,
         val unicodeIndexer: File,
         val voiceStyle: File
@@ -550,7 +558,8 @@ class LiraSherpaTts(context: Context) {
             throw error
         }
     }
-        private fun copyAssetDirectory(
+
+    private fun copyAssetDirectory(
         assetPath: String,
         destination: File
     ) {
@@ -636,15 +645,15 @@ class LiraSherpaTts(context: Context) {
             )
         }
     }
-
-    private fun playAudio(
+        private fun playAudio(
         samples: FloatArray,
         sampleRate: Int,
         onStarted: () -> Unit,
         onCompleted: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        generation: Long
     ) {
-        if (stopRequested || released) return
+        if (stopRequested || released || generation != playbackGeneration.get()) return
 
         val minBufferSize = AudioTrack.getMinBufferSize(
             sampleRate,
@@ -699,7 +708,7 @@ class LiraSherpaTts(context: Context) {
             track.play()
 
             mainHandler.post {
-                if (!stopRequested && !released) {
+                if (!stopRequested && !released && generation == playbackGeneration.get()) {
                     onStarted()
                 }
             }
@@ -710,7 +719,8 @@ class LiraSherpaTts(context: Context) {
             while (
                 sampleIndex < samples.size &&
                 !stopRequested &&
-                !released
+                !released &&
+                generation == playbackGeneration.get()
             ) {
                 val count = minOf(
                     pcmBuffer.size,
@@ -733,7 +743,8 @@ class LiraSherpaTts(context: Context) {
                 while (
                     written < count &&
                     !stopRequested &&
-                    !released
+                    !released &&
+                    generation == playbackGeneration.get()
                 ) {
                     val result = track.write(
                         pcmBuffer,
@@ -757,11 +768,11 @@ class LiraSherpaTts(context: Context) {
                 sampleIndex += count
             }
 
-            if (!stopRequested && !released) {
+            if (!stopRequested && !released && generation == playbackGeneration.get()) {
                 track.stop()
 
                 mainHandler.post {
-                    if (!stopRequested && !released) {
+                    if (!stopRequested && !released && generation == playbackGeneration.get()) {
                         onCompleted()
                     }
                 }
@@ -780,6 +791,7 @@ class LiraSherpaTts(context: Context) {
     }
 
     fun stop() {
+        playbackGeneration.incrementAndGet()
         stopRequested = true
 
         try {
@@ -801,6 +813,7 @@ class LiraSherpaTts(context: Context) {
         if (released) return
 
         released = true
+        playbackGeneration.incrementAndGet()
         stopRequested = true
 
         try {
