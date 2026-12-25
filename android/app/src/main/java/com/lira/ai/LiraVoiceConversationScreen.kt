@@ -250,8 +250,15 @@ fun LiraVoiceConversationScreen(
     }
 
     fun flushReadySpeechSegments(turnId: Long, flushRemainder: Boolean = false) {
+        /*
+         * Evita enviar cada oración corta como una llamada TTS independiente.
+         * Se agrupan frases para reducir los silencios artificiales entre ellas.
+         */
+        val minimumSegmentCharacters = 55
+
         while (speechChunkBuffer.isNotEmpty()) {
             var boundary = -1
+
             for (index in 0 until speechChunkBuffer.length) {
                 val character = speechChunkBuffer[index]
                 val isSentenceEnd = character == '.' ||
@@ -262,8 +269,15 @@ fun LiraVoiceConversationScreen(
                     speechChunkBuffer[index + 1].isWhitespace()
 
                 if (isSentenceEnd && hasBoundary) {
-                    boundary = index + 1
-                    break
+                    val candidateLength = index + 1
+
+                    if (
+                        candidateLength >= minimumSegmentCharacters ||
+                        flushRemainder
+                    ) {
+                        boundary = candidateLength
+                        break
+                    }
                 }
             }
 
@@ -279,7 +293,8 @@ fun LiraVoiceConversationScreen(
                 enqueueSpeechSegment(segment, turnId)
             }
 
-            while (speechChunkBuffer.isNotEmpty() &&
+            while (
+                speechChunkBuffer.isNotEmpty() &&
                 speechChunkBuffer[0].isWhitespace()
             ) {
                 speechChunkBuffer.deleteCharAt(0)
@@ -592,8 +607,7 @@ fun LiraVoiceConversationScreen(
                     }
                 }
             }
-
-            Box(
+                        Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -704,7 +718,8 @@ fun LiraVoiceConversationScreen(
                     }
                 }
             }
-                        Column(
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 26.dp),
@@ -790,4 +805,3 @@ fun LiraVoiceConversationScreen(
         }
     }
 }
-    
