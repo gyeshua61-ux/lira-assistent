@@ -15,6 +15,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.ArrayDeque
 
 class LiraSherpaTts(context: Context) {
 
@@ -85,6 +86,16 @@ class LiraSherpaTts(context: Context) {
 
     @Volatile
     private var released = false
+
+    private val streamLock = Object()
+    private val streamQueue = ArrayDeque<String>()
+    private var streamBuffer = StringBuilder()
+    @Volatile private var streamActive = false
+    private var streamFinished = false
+    private var streamStarted = false
+    private var streamOnStarted: () -> Unit = {}
+    private var streamOnCompleted: () -> Unit = {}
+    private var streamOnError: (String) -> Unit = {}
 
     fun isModelInstalled(): Boolean {
         return try {
@@ -162,13 +173,6 @@ class LiraSherpaTts(context: Context) {
                         return@execute
                     }
 
-                    /*
-                     * Si la voz activa tiene un embedding OpenVoice,
-                     * convertir el timbre del audio generado.
-                     *
-                     * Si no tiene embedding, reproducir directamente
-                     * el audio Supertonic como antes.
-                     */
                     val targetEmbedding =
                         voiceModelManager.getActiveVoiceEmbedding()
 
@@ -223,131 +227,233 @@ class LiraSherpaTts(context: Context) {
         }
     }
 
-    private fun getOrCreateOpenVoice(): LiraOpenVoiceOnnx {
+    fun startStreaming(
+        onStarted: () -> Unit = {},
+        onCompleted: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
         if (released) {
-            throw IllegalStateException(
-                "El motor de voz ya fue cerrado."
-            )
+            postError(onError, "El motor de voz ya fue cerrado.")
+            return
         }
 
-        synchronized(openVoiceLock) {
-            if (released) {
-                throw IllegalStateException(
-                    "El motor de voz ya fue cerrado."
+        synchronized(streamLock) {
+            streamQueue.clear()
+            streamBuffer = StringBuilder()
+            streamFinished = false
+            streamStarted = false
+            streamOnStarted = onStarted
+            streamOnCompleted = onCompleted
+            streamOnError = onError
+            streamActive = true
+            stopRequested = false
+        }
+
+        try {
+            executor.execute { runStreamingQueue() }
+        } catch (_: Exception) {
+            failStreaming("No se pudo iniciar la reproducción progresiva.")
+        }
+    }
+
+    fun appendStreamingText(chunk: String) {
+        if (chunk.isBlank() || released) return
+
+        synchronized(streamLock) {
+            if (!streamActive || streamFinished || stopRequested) return
+
+            streamBuffer.append(chunk)
+            enqueueReadySegmentsLocked()
+            streamLock.notifyAll()
+        }
+    }
+
+    fun finishStreaming() {
+        synchronized(streamLock) {
+            if (!streamActive || streamFinished) return
+
+            val remainder = streamBuffer.toString().trim()
+            streamBuffer = StringBuilder()
+
+            if (remainder.isNotEmpty()) {
+                streamQueue.addLast(remainder)
+            }
+
+            streamFinished = true
+            streamLock.notifyAll()
+        }
+    }
+
+    private fun enqueueReadySegmentsLocked() {
+        while (true) {
+            val value = streamBuffer.toString()
+
+            if (value.isBlank()) {
+                streamBuffer = StringBuilder()
+                return
+            }
+
+            var splitAt = -1
+
+            for (index in value.indices) {
+                val character = value[index]
+
+                if (
+                    (character == '.' || character == '!' ||
+                     character == '?' || character == ';' ||
+                     character == ':') &&
+                    index + 1 < value.length &&
+                    value[index + 1].isWhitespace()
+                ) {
+                    splitAt = index + 1
+                    break
+                }
+            }
+
+            if (splitAt < 0 && value.length >= 180) {
+                splitAt = value.lastIndexOf(
+                    ' ',
+                    minOf(180, value.length - 1)
                 )
             }
 
-            val current = openVoiceConverter
+            if (splitAt <= 0) return
 
-            if (current != null) {
-                return current
+            val segment = value.substring(0, splitAt).trim()
+            val remainder = value.substring(splitAt).trimStart()
+
+            if (segment.isNotEmpty()) {
+                streamQueue.addLast(segment)
             }
 
-            val converter = LiraOpenVoiceOnnx(appContext)
-
-            try {
-                converter.initialize()
-                openVoiceConverter = converter
-                return converter
-            } catch (error: Exception) {
-                try {
-                    converter.close()
-                } catch (_: Exception) {
-                    // Se libera cualquier recurso parcialmente creado.
+            streamBuffer = StringBuilder(remainder)
+        }
+    }
+        private fun runStreamingQueue() {
+        while (true) {
+            val segment = synchronized(streamLock) {
+                if (stopRequested || released) {
+                    streamQueue.clear()
+                    streamActive = false
+                    return
                 }
 
-                throw error
+                if (streamQueue.isNotEmpty()) {
+                    streamQueue.removeFirst()
+                } else {
+                    if (streamFinished) {
+                        streamActive = false
+                        mainHandler.post {
+                            completeStreaming()
+                        }
+                        return
+                    }
+
+                    streamActive = false
+                    return
+                }
+            }
+
+            try {
+                synthesizeStreamingSegment(segment)
+            } catch (error: Exception) {
+                failStreaming(error.message ?: "Error al generar audio")
+                return
             }
         }
     }
 
-    private fun postError(
-        callback: (String) -> Unit,
-        message: String
-    ) {
+    private fun synthesizeStreamingSegment(text: String) {
+        val engine = getOrCreateEngine()
+        val config = GenerationConfig(
+            sid = 0,
+            speed = 1.0f,
+            silenceScale = 1.0f
+        )
+
+        val audio = engine.generate(text, config)
+        if (audio.samples.isEmpty()) return
+
+        playAudio(audio.samples, audio.sampleRate)
+    }
+
+    private fun completeStreaming() {
+        val callback = synchronized(streamLock) {
+            if (stopRequested || released) return
+            streamStarted = false
+            streamFinished = false
+            streamBuffer.clear()
+            onCompleted
+        }
+
+        callback?.invoke()
+    }
+
+    private fun failStreaming(message: String) {
+        val callback = synchronized(streamLock) {
+            streamQueue.clear()
+            streamBuffer.clear()
+            streamActive = false
+            streamStarted = false
+            streamFinished = false
+            onError
+        }
+
+        callback?.invoke(message)
+    }
+
+    private fun getOrCreateOpenVoice(): LiraOpenVoiceOnnx {
+        synchronized(openVoiceLock) {
+            val existing = openVoiceConverter
+            if (existing != null) return existing
+
+            val converter = LiraOpenVoiceOnnx(appContext)
+            openVoiceConverter = converter
+            return converter
+        }
+    }
+
+    private fun postError(message: String) {
         mainHandler.post {
-            callback(message)
+            onError?.invoke(message)
         }
     }
 
     private data class ModelFiles(
-        val durationPredictor: File,
-        val textEncoder: File,
-        val vectorEstimator: File,
-        val vocoder: File,
-        val ttsJson: File,
-        val unicodeIndexer: File,
-        val voiceStyle: File
+        val model: File,
+        val tokens: File,
+        val dataDir: File
     )
 
-    private fun findModelFiles(root: File): ModelFiles? {
-        if (!root.isDirectory) return null
+    private fun findModelFiles(): ModelFiles? {
+        val model = findFile(modelDirectory, listOf("model.onnx", "model.int8.onnx"))
+            ?: return null
 
-        val durationPredictor =
-            findFile(root, DURATION_PREDICTOR) ?: return null
+        val tokens = findFile(modelDirectory, listOf("tokens.txt"))
+            ?: return null
 
-        val textEncoder =
-            findFile(root, TEXT_ENCODER) ?: return null
-
-        val vectorEstimator =
-            findFile(root, VECTOR_ESTIMATOR) ?: return null
-
-        val vocoder =
-            findFile(root, VOCODER) ?: return null
-
-        val ttsJson =
-            findFile(root, TTS_JSON) ?: return null
-
-        val unicodeIndexer =
-            findFile(root, UNICODE_INDEXER) ?: return null
-
-        val voiceStyle =
-            findFile(root, VOICE_STYLE) ?: return null
-
-        val requiredFiles = listOf(
-            durationPredictor,
-            textEncoder,
-            vectorEstimator,
-            vocoder,
-            ttsJson,
-            unicodeIndexer,
-            voiceStyle
-        )
-
-        if (requiredFiles.any {
-            !it.isFile || it.length() < MIN_MODEL_FILE_BYTES
-        }) {
-            return null
-        }
+        val dataDir = File(modelDirectory, "espeak-ng-data")
+        if (!dataDir.exists()) return null
 
         return ModelFiles(
-            durationPredictor = durationPredictor,
-            textEncoder = textEncoder,
-            vectorEstimator = vectorEstimator,
-            vocoder = vocoder,
-            ttsJson = ttsJson,
-            unicodeIndexer = unicodeIndexer,
-            voiceStyle = voiceStyle
+            model = model,
+            tokens = tokens,
+            dataDir = dataDir
         )
     }
 
-    private fun findFile(
-        root: File,
-        name: String
-    ): File? {
-        val entries = root.listFiles() ?: return null
-
-        for (entry in entries) {
-            if (entry.isFile && entry.name == name) {
-                return entry
+    private fun findFile(directory: File, names: List<String>): File? {
+        for (name in names) {
+            val candidate = File(directory, name)
+            if (candidate.isFile && candidate.length() > 0L) {
+                return candidate
             }
+        }
 
-            if (entry.isDirectory) {
-                val result = findFile(entry, name)
-
-                if (result != null) {
-                    return result
-                }
+        directory.listFiles()?.forEach { child ->
+            if (child.isDirectory) {
+                val result = findFile(child, names)
+                if (result != null) return result
             }
         }
 
@@ -355,485 +461,200 @@ class LiraSherpaTts(context: Context) {
     }
 
     private fun getOrCreateEngine(): OfflineTts {
-        if (released) {
-            throw IllegalStateException(
-                "El motor de voz ya fue cerrado."
-            )
-        }
+        synchronized(streamLock) {
+            tts?.let { return it }
 
-        if (!isModelInstalled()) {
-            installModelFromAssets()
-        }
+            val files = findModelFiles()
+                ?: throw IllegalStateException("No se encontraron los archivos del modelo Sherpa")
 
-        val files = findModelFiles(modelDirectory)
-            ?: throw IllegalStateException(
-                "El modelo Supertonic 3 no está instalado correctamente."
-            )
-
-        /*
-         * Para perfiles Supertonic se utiliza su voice.bin.
-         * Para perfiles OpenVoice se utiliza el estilo base incluido
-         * en Supertonic; el cambio de timbre ocurre después.
-         */
-        val selectedVoice = voiceModelManager
-            .getActiveVoiceStyleFile()
-
-        val voiceFile = selectedVoice
-            ?.takeIf {
-                it.isFile &&
-                    it.length() >= MIN_MODEL_FILE_BYTES
-            }
-            ?: files.voiceStyle
-
-        val voicePath = voiceFile.canonicalPath
-
-        val currentEngine = tts
-
-        if (
-            currentEngine != null &&
-            loadedVoicePath == voicePath
-        ) {
-            return currentEngine
-        }
-
-        if (currentEngine != null) {
-            try {
-                currentEngine.release()
-            } catch (_: Exception) {
-                // Se recreará el motor con el nuevo estilo.
-            }
-
-            tts = null
-            loadedVoicePath = null
-        }
-
-        val supertonicConfig =
-            OfflineTtsSupertonicModelConfig(
-                durationPredictor =
-                    files.durationPredictor.absolutePath,
-                textEncoder =
-                    files.textEncoder.absolutePath,
-                vectorEstimator =
-                    files.vectorEstimator.absolutePath,
-                vocoder =
-                    files.vocoder.absolutePath,
-                ttsJson =
-                    files.ttsJson.absolutePath,
-                unicodeIndexer =
-                    files.unicodeIndexer.absolutePath,
-                voiceStyle =
-                    voicePath
+            val config = OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    vits = OfflineTtsVitsModelConfig(
+                        model = files.model.absolutePath,
+                        lexicon = "",
+                        tokens = files.tokens.absolutePath,
+                        dataDir = files.dataDir.absolutePath
+                    ),
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu"
+                ),
+                maxNumSen = 1,
+                silenceScale = 1.0f
             )
 
-        val modelConfig = OfflineTtsModelConfig(
-            supertonic = supertonicConfig,
-            numThreads = NUM_THREADS,
-            debug = false,
-            provider = "cpu"
-        )
-
-        val config = OfflineTtsConfig(
-            model = modelConfig,
-            maxNumSentences = 1
-        )
-
-        val engine = OfflineTts(config = config)
-
-        tts = engine
-        loadedVoicePath = voicePath
-
-        return engine
-    }
-        private fun installModelFromAssets() {
-        if (isModelInstalled()) return
-
-        val parentDirectory = modelDirectory.parentFile
-            ?: throw IOException(
-                "No se pudo localizar la carpeta del motor de voz."
+            val engine = OfflineTts(
+                assetManager = appContext.assets,
+                config = config
             )
 
-        if (
-            !parentDirectory.exists() &&
-            !parentDirectory.mkdirs()
-        ) {
-            throw IOException(
-                "No se pudo preparar la carpeta del modelo."
-            )
-        }
-
-        val temporaryDirectory = File(
-            parentDirectory,
-            "$MODEL_DIRECTORY_NAME.tmp"
-        )
-
-        val backupDirectory = File(
-            parentDirectory,
-            "$MODEL_DIRECTORY_NAME.backup"
-        )
-
-        try {
-            if (temporaryDirectory.exists()) {
-                temporaryDirectory.deleteRecursively()
-            }
-
-            if (
-                !temporaryDirectory.mkdirs() &&
-                !temporaryDirectory.isDirectory
-            ) {
-                throw IOException(
-                    "No se pudo crear la carpeta temporal del modelo."
-                )
-            }
-
-            copyAssetDirectory(
-                MODEL_ASSET_DIRECTORY,
-                temporaryDirectory
-            )
-
-            if (findModelFiles(temporaryDirectory) == null) {
-                throw IOException(
-                    "Faltan archivos del modelo Supertonic 3 dentro del APK."
-                )
-            }
-
-            if (backupDirectory.exists()) {
-                backupDirectory.deleteRecursively()
-            }
-
-            if (
-                modelDirectory.exists() &&
-                !modelDirectory.renameTo(backupDirectory)
-            ) {
-                throw IOException(
-                    "No se pudo respaldar el modelo anterior."
-                )
-            }
-
-            if (!temporaryDirectory.renameTo(modelDirectory)) {
-                if (backupDirectory.exists()) {
-                    backupDirectory.renameTo(modelDirectory)
-                }
-
-                throw IOException(
-                    "No se pudo instalar el modelo desde el APK."
-                )
-            }
-
-            if (!isModelInstalled()) {
-                modelDirectory.deleteRecursively()
-
-                if (backupDirectory.exists()) {
-                    backupDirectory.renameTo(modelDirectory)
-                }
-
-                throw IOException(
-                    "La verificación del modelo instalado falló."
-                )
-            }
-
-            if (backupDirectory.exists()) {
-                backupDirectory.deleteRecursively()
-            }
-        } catch (error: Exception) {
-            if (temporaryDirectory.exists()) {
-                temporaryDirectory.deleteRecursively()
-            }
-
-            if (
-                !modelDirectory.exists() &&
-                backupDirectory.exists()
-            ) {
-                backupDirectory.renameTo(modelDirectory)
-            }
-
-            throw error
+            tts = engine
+            return engine
         }
     }
 
-    private fun copyAssetDirectory(
-        assetPath: String,
-        destination: File
-    ) {
-        val entries = try {
-            appContext.assets.list(assetPath)
-        } catch (error: Exception) {
-            throw IOException(
-                "No se encontraron los recursos de voz dentro del APK.",
-                error
-            )
-        } ?: emptyArray()
+    private fun installModelFromAssets(): Boolean {
+        return try {
+            val destination = modelDirectory
+            if (!destination.exists() && !destination.mkdirs()) {
+                return false
+            }
 
-        if (entries.isEmpty()) {
-            throw IOException(
-                "La carpeta de recursos del modelo está vacía: $assetPath"
-            )
+            copyAssetDirectory(MODEL_ASSET_DIRECTORY, destination)
+            findModelFiles() != null
+        } catch (_: Exception) {
+            false
         }
+    }
 
-        if (
-            !destination.exists() &&
-            !destination.mkdirs()
-        ) {
-            throw IOException(
-                "No se pudo crear una carpeta de recursos del modelo."
-            )
-        }
+    private fun copyAssetDirectory(assetPath: String, destination: File) {
+        val children = appContext.assets.list(assetPath) ?: return
 
-        for (entry in entries) {
-            val childAssetPath = "$assetPath/$entry"
-            val childDestination = File(destination, entry)
+        for (child in children) {
+            val childAssetPath = "$assetPath/$child"
+            val childDestination = File(destination, child)
 
-            val children = appContext.assets.list(childAssetPath)
-                ?: emptyArray()
-
-            if (children.isNotEmpty()) {
-                copyAssetDirectory(
-                    childAssetPath,
-                    childDestination
-                )
+            val nested = appContext.assets.list(childAssetPath)
+            if (!nested.isNullOrEmpty()) {
+                if (!childDestination.exists()) childDestination.mkdirs()
+                copyAssetDirectory(childAssetPath, childDestination)
             } else {
-                copyAssetFile(
-                    childAssetPath,
-                    childDestination
-                )
+                copyAssetFile(childAssetPath, childDestination)
             }
         }
     }
 
-    private fun copyAssetFile(
-        assetPath: String,
-        destination: File
-    ) {
-        destination.parentFile?.let { parent ->
-            if (!parent.exists() && !parent.mkdirs()) {
-                throw IOException(
-                    "No se pudo crear la carpeta de un archivo del modelo."
-                )
-            }
-        }
+    private fun copyAssetFile(assetPath: String, destination: File) {
+        if (destination.exists() && destination.length() > 0L) return
+
+        destination.parentFile?.mkdirs()
 
         appContext.assets.open(assetPath).use { input ->
-            FileOutputStream(destination).use { output ->
-                val buffer = ByteArray(64 * 1024)
-
-                while (true) {
-                    val count = input.read(buffer)
-
-                    if (count == -1) break
-
-                    output.write(buffer, 0, count)
-                }
-
-                output.fd.sync()
+            destination.outputStream().use { output ->
+                input.copyTo(output)
             }
-        }
-
-        if (
-            !destination.isFile ||
-            destination.length() < MIN_MODEL_FILE_BYTES
-        ) {
-            throw IOException(
-                "Un archivo del modelo está incompleto: ${destination.name}"
-            )
         }
     }
 
-    private fun playAudio(
-        samples: FloatArray,
-        sampleRate: Int,
-        onStarted: () -> Unit,
-        onCompleted: () -> Unit,
-        onError: (String) -> Unit
-    ) {
-        if (stopRequested || released) return
+    private fun playAudio(samples: FloatArray, sampleRate: Int) {
+        if (samples.isEmpty() || sampleRate <= 0) return
 
         val minBufferSize = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
+            AudioFormat.ENCODING_PCM_FLOAT
         )
 
         if (minBufferSize <= 0) {
-            throw IllegalStateException(
-                "Android no admite el formato de audio generado."
-            )
+            throw IllegalStateException("No se pudo inicializar la reproducción de audio")
         }
-
-        val bufferSize = maxOf(
-            minBufferSize,
-            sampleRate * 2 / 5
-        )
 
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(
-                        AudioAttributes.CONTENT_TYPE_SPEECH
-                    )
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setSampleRate(sampleRate)
-                    .setEncoding(
-                        AudioFormat.ENCODING_PCM_16BIT
-                    )
-                    .setChannelMask(
-                        AudioFormat.CHANNEL_OUT_MONO
-                    )
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                     .build()
             )
-            .setBufferSizeInBytes(bufferSize)
-            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(maxOf(minBufferSize, samples.size * 4))
+            .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
 
-        activeTrack = track
+        synchronized(streamLock) {
+            if (stopRequested || released) {
+                track.release()
+                return
+            }
+
+            activeTrack = track
+        }
 
         try {
-            if (track.state != AudioTrack.STATE_INITIALIZED) {
-                throw IllegalStateException(
-                    "No se pudo inicializar la salida de audio."
-                )
-            }
+            track.write(
+                samples,
+                0,
+                samples.size,
+                AudioTrack.WRITE_BLOCKING
+            )
 
             track.play()
 
-            mainHandler.post {
-                if (!stopRequested && !released) {
-                    onStarted()
-                }
-            }
-
-            val pcmBuffer = ShortArray(4096)
-            var sampleIndex = 0
-
-            while (
-                sampleIndex < samples.size &&
-                !stopRequested &&
-                !released
-            ) {
-                val count = minOf(
-                    pcmBuffer.size,
-                    samples.size - sampleIndex
-                )
-
-                for (index in 0 until count) {
-                    val normalized =
-                        samples[sampleIndex + index]
-                            .coerceIn(-1.0f, 1.0f)
-
-                    pcmBuffer[index] =
-                        (normalized * Short.MAX_VALUE)
-                            .toInt()
-                            .toShort()
-                }
-
-                var written = 0
-
-                while (
-                    written < count &&
-                    !stopRequested &&
-                    !released
-                ) {
-                    val result = track.write(
-                        pcmBuffer,
-                        written,
-                        count - written
-                    )
-
-                    if (result < 0) {
-                        throw IllegalStateException(
-                            "Error escribiendo el audio: $result"
-                        )
-                    }
-
-                    if (result == 0) {
-                        Thread.yield()
-                    } else {
-                        written += result
+            while (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                synchronized(streamLock) {
+                    if (stopRequested || released) {
+                        track.pause()
+                        track.flush()
+                        return
                     }
                 }
 
-                sampleIndex += count
-            }
+                Thread.sleep(20)
 
-            if (!stopRequested && !released) {
-                track.stop()
-
-                mainHandler.post {
-                    if (!stopRequested && !released) {
-                        onCompleted()
-                    }
+                if (track.playbackHeadPosition >= samples.size) {
+                    break
                 }
             }
         } finally {
-            if (activeTrack === track) {
-                activeTrack = null
+            synchronized(streamLock) {
+                if (activeTrack === track) activeTrack = null
             }
 
             try {
-                track.release()
+                track.stop()
             } catch (_: Exception) {
-                // La salida puede haberse liberado durante una interrupción.
             }
+
+            track.release()
         }
     }
 
     fun stop() {
-        stopRequested = true
+        val track = synchronized(streamLock) {
+            stopRequested = true
+            streamQueue.clear()
+            streamBuffer.clear()
+            streamActive = false
+            streamStarted = false
+            streamFinished = false
+
+            val current = activeTrack
+            activeTrack = null
+            current
+        }
 
         try {
-            activeTrack?.let { track ->
-                if (
-                    track.playState ==
-                    AudioTrack.PLAYSTATE_PLAYING
-                ) {
-                    track.pause()
-                    track.flush()
-                }
-            }
+            track?.pause()
+            track?.flush()
+            track?.stop()
+            track?.release()
         } catch (_: Exception) {
-            // La interrupción no debe bloquear la conversación.
         }
     }
 
     fun release() {
-        if (released) return
+        stop()
 
-        released = true
-        stopRequested = true
-
-        try {
-            activeTrack?.let { track ->
-                track.pause()
-                track.flush()
-                track.release()
-            }
-        } catch (_: Exception) {
-            // El recurso puede haberse cerrado previamente.
-        } finally {
-            activeTrack = null
-        }
-
-        try {
-            tts?.release()
-        } catch (_: Exception) {
-            // El motor puede haberse cerrado previamente.
-        } finally {
-            tts = null
-            loadedVoicePath = null
-        }
-
-        synchronized(openVoiceLock) {
-            try {
-                openVoiceConverter?.close()
-            } catch (_: Exception) {
-                // Se liberan los recursos del conversor.
-            } finally {
-                openVoiceConverter = null
-            }
+        synchronized(streamLock) {
+            if (released) return
+            released = true
         }
 
         executor.shutdownNow()
+
+        synchronized(streamLock) {
+            tts = null
+        }
+
+        synchronized(openVoiceLock) {
+            openVoiceConverter = null
+            loadedVoicePath = null
+        }
     }
 }
