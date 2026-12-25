@@ -40,7 +40,7 @@ require.cache[chatPath] = {
   filename: chatPath,
   loaded: true,
   exports: {
-    async processMessage(message, history, user) {
+    async processMessage(message) {
       return {
         reply: `Respuesta tradicional: ${message}`
       };
@@ -224,6 +224,21 @@ function parseSSEEvents(content) {
     });
 }
 
+function waitFor(promise, timeoutMs, message) {
+  let timer;
+
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(message));
+      }, timeoutMs);
+    })
+  ]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
 test.beforeEach(() => {
   streamCalls.length = 0;
   monitorEvents.length = 0;
@@ -278,41 +293,17 @@ test('transmite eventos SSE y fragmentos progresivos', async () => {
 
     assert.deepEqual(
       events.map(item => item.event),
-      [
-        'start',
-        'chunk',
-        'chunk',
-        'done'
-      ]
+      ['start', 'chunk', 'chunk', 'done']
     );
 
     assert.equal(events[0].data.success, true);
-
-    assert.equal(
-      events[1].data.text,
-      'Hola '
-    );
-
-    assert.equal(
-      events[2].data.text,
-      'desde LIRA'
-    );
-
-    assert.equal(
-      events[3].data.reply,
-      'Hola desde LIRA'
-    );
+    assert.equal(events[1].data.text, 'Hola ');
+    assert.equal(events[2].data.text, 'desde LIRA');
+    assert.equal(events[3].data.reply, 'Hola desde LIRA');
 
     assert.equal(streamCalls.length, 1);
-    assert.equal(
-      streamCalls[0].message,
-      'Hola LIRA'
-    );
-
-    assert.equal(
-      streamCalls[0].user.uid,
-      'usuario-prueba'
-    );
+    assert.equal(streamCalls[0].message, 'Hola LIRA');
+    assert.equal(streamCalls[0].user.uid, 'usuario-prueba');
 
     assert.ok(
       streamCalls[0].options.signal instanceof AbortSignal
@@ -424,7 +415,6 @@ test('devuelve error SSE si falla el motor de streaming', async () => {
 
     assert.equal(events[0].event, 'start');
     assert.equal(events[1].event, 'error');
-
     assert.equal(
       events[1].data.code,
       'CHAT_STREAM_FAILED'
@@ -473,7 +463,7 @@ test('cancela la generación cuando el cliente se desconecta', async () => {
   await withServer(createRouter(), async baseUrl => {
     const controller = new AbortController();
 
-    const requestPromise = sendStream(
+    const responsePromise = sendStream(
       baseUrl,
       {
         message: 'Interrumpe esta respuesta'
@@ -483,9 +473,15 @@ test('cancela la generación cuando el cliente se desconecta', async () => {
     );
 
     /*
-     * Esperar hasta que el backend haya recibido
-     * la petición y haya iniciado el streaming.
+     * El servidor envía los encabezados SSE
+     * antes de terminar la generación.
+     * Por eso fetch puede resolver normalmente
+     * aunque la respuesta siga abierta.
      */
+    const response = await responsePromise;
+
+    assert.equal(response.status, 200);
+
     for (let i = 0; i < 50 && !receivedSignal; i++) {
       await new Promise(resolve => setTimeout(resolve, 20));
     }
@@ -493,22 +489,18 @@ test('cancela la generación cuando el cliente se desconecta', async () => {
     assert.ok(receivedSignal);
     assert.equal(receivedSignal.aborted, false);
 
+    /*
+     * Simula que Android interrumpe la conexión.
+     * El backend debe propagar la cancelación
+     * hasta el motor de generación.
+     */
     controller.abort();
 
-    await assert.rejects(requestPromise);
-
-    await Promise.race([
+    await waitFor(
       abortObserved,
-      new Promise((_, reject) => {
-        setTimeout(() => {
-          reject(
-            new Error(
-              'El backend no canceló la generación.'
-            )
-          );
-        }, 3000);
-      })
-    ]);
+      3000,
+      'El backend no canceló la generación.'
+    );
 
     assert.equal(receivedSignal.aborted, true);
   });
