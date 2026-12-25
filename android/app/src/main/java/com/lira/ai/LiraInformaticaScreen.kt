@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -159,7 +160,8 @@ fun LiraInformaticaScreen(
 
         LiraApiClient.sendMessage(
             message = cleanMessage,
-            history = history
+            history = history,
+            area = "informatica"
         ) { result ->
             isSending = false
 
@@ -321,7 +323,7 @@ fun LiraInformaticaScreen(
                     )
                 }
             }
-
+            
             else -> {
                 Column(
                     modifier = Modifier
