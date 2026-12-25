@@ -34,9 +34,21 @@ object LiraApiClient {
     fun sendMessage(
         message: String,
         history: List<LiraChatMessage> = emptyList(),
+        area: String = "general",
         callback: (Result<String>) -> Unit
     ) {
         val cleanMessage = message.trim()
+
+        if (area !in setOf("general", "informatica")) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException(
+                        "El área de LIRA no es válida."
+                    )
+                )
+            )
+            return
+        }
 
         if (cleanMessage.isEmpty()) {
             callback(
@@ -134,6 +146,7 @@ object LiraApiClient {
                         val result = executeChatRequest(
                             message = cleanMessage,
                             history = history,
+                            area = area,
                             token = token
                         )
 
@@ -153,6 +166,7 @@ object LiraApiClient {
     private fun executeChatRequest(
         message: String,
         history: List<LiraChatMessage>,
+        area: String,
         token: String
     ): String {
 
@@ -170,6 +184,7 @@ object LiraApiClient {
         val requestBody = JSONObject().apply {
             put("message", message)
             put("history", historyJson)
+            put("area", area)
         }
 
         val connection = (
