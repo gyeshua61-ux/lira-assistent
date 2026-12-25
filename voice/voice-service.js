@@ -10,7 +10,9 @@ function createVoiceService({
   textToSpeechProvider,
   streamingTextToSpeechProvider,
   processInformaticaMessage,
-  processGroupMessage
+  processGroupMessage,
+  processInformaticaMessageStream,
+  processGroupMessageStream
 } = {}) {
   if (!config || typeof config !== 'object') {
     throw new Error('La configuración vocal de LIRA es obligatoria.');
@@ -20,6 +22,20 @@ function createVoiceService({
     const error = new Error(message);
     error.statusCode = statusCode;
     return error;
+  }
+
+  function createAbortError(message) {
+    const error = new Error(message);
+    error.name = 'AbortError';
+    return error;
+  }
+
+  function checkCancellation(signal, message) {
+    if (signal?.aborted) {
+      throw createAbortError(
+        message || 'La conversación de LIRA fue cancelada.'
+      );
+    }
   }
 
   function requireProvider(provider, method, message) {
@@ -85,6 +101,46 @@ function createVoiceService({
     });
   }
 
+  function validateUser(user) {
+    if (
+      !user ||
+      typeof user.uid !== 'string' ||
+      !user.uid.trim()
+    ) {
+      throw createServiceError(
+        'Se necesita un usuario autenticado para consultar LIRA.',
+        401
+      );
+    }
+
+    return user.uid.trim();
+  }
+
+  function getLastUserTurn(messages) {
+    const conversation = validateHistory(messages);
+
+    const lastUserIndex = conversation
+      .map(item => item.role)
+      .lastIndexOf('user');
+
+    if (lastUserIndex < 0) {
+      throw createServiceError(
+        'No se encontró un mensaje del usuario.',
+        400
+      );
+    }
+
+    return {
+      conversation,
+      message: validateMessage(
+        conversation[lastUserIndex].content
+      ),
+      history: conversation
+        .slice(0, lastUserIndex)
+        .slice(-MAX_HISTORY_MESSAGES)
+    };
+  }
+
   async function transcribe({
     audio,
     filename = 'lira-audio.webm',
@@ -112,7 +168,10 @@ function createVoiceService({
       );
     }
 
-    if (audioBuffer.length > settings.maxAudioBytes) {
+    if (
+      Number.isFinite(settings.maxAudioBytes) &&
+      audioBuffer.length > settings.maxAudioBytes
+    ) {
       throw createServiceError(
         'El archivo de audio supera el límite permitido.',
         413
@@ -124,7 +183,10 @@ function createVoiceService({
       (
         !Number.isFinite(durationSeconds) ||
         durationSeconds <= 0 ||
-        durationSeconds > settings.maxAudioDurationSeconds
+        (
+          Number.isFinite(settings.maxAudioDurationSeconds) &&
+          durationSeconds > settings.maxAudioDurationSeconds
+        )
       )
     ) {
       throw createServiceError(
@@ -191,7 +253,10 @@ function createVoiceService({
 
     const normalizedText = text.trim();
 
-    if (normalizedText.length > settings.maxTextCharacters) {
+    if (
+      Number.isFinite(settings.maxTextCharacters) &&
+      normalizedText.length > settings.maxTextCharacters
+    ) {
       throw createServiceError(
         'El texto supera el límite permitido para la voz.',
         400
@@ -235,11 +300,9 @@ function createVoiceService({
   }
 
   /*
-   * Generación de voz progresiva para LIRA LIVE.
-   *
-   * El proveedor recibe el texto completo del cerebro
-   * y transmite el PCM a medida que ElevenLabs lo genera.
-   * No se acumula el audio completo en memoria.
+   * Compatibilidad PCM con clientes anteriores.
+   * LIRA LIVE Android utilizará el streaming textual
+   * y la síntesis local del dispositivo.
    */
   async function streamSpeech({
     text,
@@ -263,21 +326,20 @@ function createVoiceService({
 
     const normalizedText = text.trim();
 
-    if (normalizedText.length > settings.maxTextCharacters) {
+    if (
+      Number.isFinite(settings.maxTextCharacters) &&
+      normalizedText.length > settings.maxTextCharacters
+    ) {
       throw createServiceError(
         'El texto supera el límite permitido para la voz.',
         400
       );
     }
 
-    if (signal && signal.aborted) {
-      const error = new Error(
-        'La generación de voz fue cancelada.'
-      );
-
-      error.name = 'AbortError';
-      throw error;
-    }
+    checkCancellation(
+      signal,
+      'La generación de voz fue cancelada.'
+    );
 
     if (typeof onAudioChunk !== 'function') {
       throw createServiceError(
@@ -303,6 +365,11 @@ function createVoiceService({
       onAudioChunk
     });
 
+    checkCancellation(
+      signal,
+      'La generación de voz fue cancelada.'
+    );
+
     if (
       !result ||
       result.sampleRate !== 24000 ||
@@ -326,41 +393,17 @@ function createVoiceService({
       provider: settings.provider
     };
   }
-    async function completeCustomLlm({
+
+  async function completeCustomLlm({
     messages,
     user,
     area = 'informatica',
     groupId = null,
     adminOnly = false
   } = {}) {
-    if (
-      !user ||
-      typeof user.uid !== 'string' ||
-      !user.uid.trim()
-    ) {
-      throw createServiceError(
-        'Se necesita un usuario autenticado para consultar LIRA.',
-        401
-      );
-    }
+    validateUser(user);
 
-    const conversation = validateHistory(messages);
-
-    const lastUserIndex = conversation
-      .map(item => item.role)
-      .lastIndexOf('user');
-
-    if (lastUserIndex < 0) {
-      throw createServiceError(
-        'No se encontró un mensaje del usuario.',
-        400
-      );
-    }
-
-    const message = validateMessage(
-      conversation[lastUserIndex].content
-    );
-
+    const turn = getLastUserTurn(messages);
     let reply;
 
     if (area === 'informatica') {
@@ -370,13 +413,9 @@ function createVoiceService({
         );
       }
 
-      const history = conversation
-        .slice(0, lastUserIndex)
-        .slice(-MAX_HISTORY_MESSAGES);
-
       const result = await processInformaticaMessage(
-        message,
-        history,
+        turn.message,
+        turn.history,
         user
       );
 
@@ -404,16 +443,13 @@ function createVoiceService({
       const result = await processGroupMessage({
         groupId,
         actorId: user.uid,
-        message,
+        message: turn.message,
         adminOnly: adminOnly === true
       });
 
-      if (!result || result.enabled !== true) {
-        reply = result?.reply ||
-          'LIRA no está disponible en este grupo.';
-      } else {
-        reply = result.reply;
-      }
+      reply = !result || result.enabled !== true
+        ? result?.reply || 'LIRA no está disponible en este grupo.'
+        : result.reply;
 
     } else {
       throw createServiceError(
@@ -436,28 +472,180 @@ function createVoiceService({
       object: 'chat.completion',
       created: now,
       model: 'lira',
-      choices: [
-        {
-          index: 0,
-          message: {
-            role: 'assistant',
-            content: reply.trim()
-          },
-          finish_reason: 'stop'
-        }
-      ]
+      choices: [{
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: reply.trim()
+        },
+        finish_reason: 'stop'
+      }]
+    };
+  }
+    /*
+   * Streaming REAL del cerebro de LIRA.
+   *
+   * Los fragmentos llegan directamente desde el motor
+   * de IA. No se espera a completar la respuesta para
+   * dividirla artificialmente.
+   *
+   * La voz se sintetiza localmente en Android.
+   */
+  async function streamCustomLlm({
+    messages,
+    user,
+    area = 'informatica',
+    groupId = null,
+    signal,
+    onChunk
+  } = {}) {
+    validateUser(user);
+
+    if (typeof onChunk !== 'function') {
+      throw createServiceError(
+        'El receptor de fragmentos de LIRA no es válido.',
+        400
+      );
+    }
+
+    checkCancellation(signal);
+
+    const turn = getLastUserTurn(messages);
+
+    let streamProcessor;
+    let processorArguments;
+
+    if (area === 'informatica') {
+      if (typeof processInformaticaMessageStream !== 'function') {
+        throw createServiceError(
+          'El streaming del cerebro de Informática todavía no está conectado.'
+        );
+      }
+
+      streamProcessor = processInformaticaMessageStream;
+
+      processorArguments = [
+        turn.message,
+        turn.history,
+        user,
+        onChunk,
+        { signal }
+      ];
+
+    } else if (area === 'groups') {
+      if (
+        typeof groupId !== 'string' ||
+        !groupId.trim()
+      ) {
+        throw createServiceError(
+          'No se identificó el grupo de esta conversación.',
+          400
+        );
+      }
+
+      if (typeof processGroupMessageStream !== 'function') {
+        throw createServiceError(
+          'El streaming de LIRA Grupos todavía no está conectado.',
+          503
+        );
+      }
+
+      streamProcessor = processGroupMessageStream;
+
+      processorArguments = [{
+        groupId,
+        actorId: user.uid,
+        message: turn.message,
+        history: turn.history,
+        signal,
+        onChunk
+      }];
+
+    } else {
+      throw createServiceError(
+        'El área solicitada no es válida.',
+        400
+      );
+    }
+
+    let emittedText = '';
+
+    const guardedOnChunk = async chunk => {
+      checkCancellation(signal);
+
+      if (typeof chunk !== 'string' || !chunk) {
+        return;
+      }
+
+      emittedText += chunk;
+
+      if (emittedText.length > MAX_MESSAGE_LENGTH) {
+        throw createServiceError(
+          'La respuesta de LIRA supera el límite permitido.',
+          502
+        );
+      }
+
+      await onChunk(chunk);
+
+      checkCancellation(signal);
+    };
+
+    /*
+     * Sustituimos el callback por el protegido para
+     * comprobar cancelación y longitud de respuesta.
+     */
+    if (area === 'informatica') {
+      processorArguments[3] = guardedOnChunk;
+    } else {
+      processorArguments[0].onChunk = guardedOnChunk;
+    }
+
+    checkCancellation(signal);
+
+    const result = await streamProcessor(...processorArguments);
+
+    checkCancellation(signal);
+
+    const finalText =
+      typeof result === 'string'
+        ? result
+        : typeof result?.reply === 'string'
+          ? result.reply
+          : typeof result?.text === 'string'
+            ? result.text
+            : '';
+
+    const normalizedText = finalText.trim();
+
+    if (!normalizedText) {
+      throw createServiceError(
+        'El streaming del cerebro de LIRA no devolvió una respuesta válida.',
+        502
+      );
+    }
+
+    if (normalizedText.length > MAX_MESSAGE_LENGTH) {
+      throw createServiceError(
+        'La respuesta de LIRA supera el límite permitido.',
+        502
+      );
+    }
+
+    /*
+     * El motor puede devolver el texto completo aunque
+     * sus fragmentos ya hayan sido enviados.
+     * No volvemos a transmitirlo para evitar duplicados.
+     */
+    return {
+      text: normalizedText,
+      model: 'lira',
+      streamed: emittedText.length > 0
     };
   }
 
   /*
-   * Turno completo de LIRA LIVE:
-   *
-   * 1. Consulta el cerebro de Informática o Grupos.
-   * 2. Conserva la respuesta textual original.
-   * 3. Envía esa respuesta a ElevenLabs.
-   * 4. Entrega los fragmentos PCM al router conforme llegan.
-   *
-   * La cancelación detiene la generación de audio.
+   * Compatibilidad con el flujo PCM anterior.
    */
   async function respondLive({
     messages,
@@ -474,14 +662,10 @@ function createVoiceService({
       );
     }
 
-    if (signal && signal.aborted) {
-      const error = new Error(
-        'La conversación LIVE fue cancelada.'
-      );
-
-      error.name = 'AbortError';
-      throw error;
-    }
+    checkCancellation(
+      signal,
+      'La conversación LIVE fue cancelada.'
+    );
 
     const completion = await completeCustomLlm({
       messages,
@@ -500,14 +684,10 @@ function createVoiceService({
       );
     }
 
-    if (signal && signal.aborted) {
-      const error = new Error(
-        'La conversación LIVE fue cancelada.'
-      );
-
-      error.name = 'AbortError';
-      throw error;
-    }
+    checkCancellation(
+      signal,
+      'La conversación LIVE fue cancelada.'
+    );
 
     const audio = await streamSpeech({
       text: reply,
@@ -525,13 +705,22 @@ function createVoiceService({
   function getStatus() {
     return {
       enabled: config.enabled === true,
+
       speechToText: {
         provider: config.speechToText?.provider || null,
         enabled: config.speechToText?.enabled === true
       },
+
       textToSpeech: {
         provider: config.textToSpeech?.provider || null,
         enabled: config.textToSpeech?.enabled === true
+      },
+
+      live: {
+        textStreaming: true,
+        localAndroidTts: true,
+        groupStreaming:
+          typeof processGroupMessageStream === 'function'
       }
     };
   }
@@ -541,6 +730,7 @@ function createVoiceService({
     speak,
     streamSpeech,
     completeCustomLlm,
+    streamCustomLlm,
     respondLive,
     getStatus
   });
