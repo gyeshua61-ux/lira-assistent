@@ -2,47 +2,34 @@ package com.lira.ai
 
 import android.os.Handler
 import android.os.Looper
-import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Mensaje del historial de LIRA LIVE.
- */
 data class LiraLiveMessage(
     val role: String,
     val content: String
 )
 
-/**
- * Solicitud cancelable de LIRA LIVE.
- */
 class LiraLiveApiRequest internal constructor(
     private val cancelled: AtomicBoolean,
     private val connection: AtomicReference<HttpURLConnection?>
 ) {
     fun cancel() {
-        if (!cancelled.compareAndSet(false, true)) {
-            return
-        }
-
+        if (!cancelled.compareAndSet(false, true)) return
         connection.getAndSet(null)?.disconnect()
     }
 
     fun isCancelled(): Boolean = cancelled.get()
 }
 
-/**
- * Comunicación de LIRA LIVE con Railway.
- *
- * Railway devuelve únicamente el texto de respuesta en JSON.
- * La síntesis y reproducción de voz se realizan localmente en Android.
- */
 object LiraLiveApi {
 
     private const val BASE_URL =
@@ -67,11 +54,6 @@ object LiraLiveApi {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /**
-     * Envía una intervención del usuario.
-     *
-     * Recibe el texto de LIRA. Android se encarga de generar la voz.
-     */
     fun sendTurn(
         text: String,
         history: List<LiraLiveMessage> = emptyList(),
@@ -80,7 +62,8 @@ object LiraLiveApi {
         onAssistantText: (String) -> Unit = {},
         onAudioChunk: (ByteArray) -> Unit,
         onComplete: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onAssistantChunk: (String) -> Unit = {}
     ): LiraLiveApiRequest {
 
         val cancelled = AtomicBoolean(false)
@@ -88,8 +71,8 @@ object LiraLiveApi {
             AtomicReference<HttpURLConnection?>(null)
 
         val request = LiraLiveApiRequest(
-            cancelled = cancelled,
-            connection = connectionReference
+            cancelled,
+            connectionReference
         )
 
         val cleanText = text.trim()
@@ -102,26 +85,19 @@ object LiraLiveApi {
         )
 
         if (validationError != null) {
-            notifyError(
-                cancelled = cancelled,
-                callback = onError,
-                message = validationError
-            )
+            notifyError(cancelled, onError, validationError)
             return request
         }
 
         FirebaseTokenProvider.getToken { tokenResult ->
 
-            if (cancelled.get()) {
-                return@getToken
-            }
+            if (cancelled.get()) return@getToken
 
             val token = tokenResult.getOrElse { error ->
                 notifyError(
-                    cancelled = cancelled,
-                    callback = onError,
-                    message = error.message
-                        ?: "No se pudo autenticar LIRA LIVE."
+                    cancelled,
+                    onError,
+                    error.message ?: "No se pudo autenticar LIRA LIVE."
                 )
                 return@getToken
             }
@@ -138,15 +114,15 @@ object LiraLiveApi {
                         groupId = groupId,
                         onAssistantText = onAssistantText,
                         onComplete = onComplete,
-                        onError = onError
+                        onError = onError,
+                        onAssistantChunk = onAssistantChunk
                     )
                 }
             } catch (error: Exception) {
                 notifyError(
-                    cancelled = cancelled,
-                    callback = onError,
-                    message = error.message
-                        ?: "No se pudo iniciar la conexión LIVE."
+                    cancelled,
+                    onError,
+                    error.message ?: "No se pudo iniciar la conexión LIVE."
                 )
             }
         }
@@ -154,9 +130,6 @@ object LiraLiveApi {
         return request
     }
 
-    /**
-     * Construye y ejecuta la solicitud HTTP.
-     */
     private fun executeLiveRequest(
         request: LiraLiveApiRequest,
         connectionReference: AtomicReference<HttpURLConnection?>,
@@ -167,21 +140,20 @@ object LiraLiveApi {
         groupId: String?,
         onAssistantText: (String) -> Unit,
         onComplete: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onAssistantChunk: (String) -> Unit
     ) {
 
-        if (request.isCancelled()) {
-            return
-        }
+        if (request.isCancelled()) return
 
         var connection: HttpURLConnection? = null
 
         try {
             val body = buildRequestBody(
-                text = text,
-                history = history,
-                area = area,
-                groupId = groupId
+                text,
+                history,
+                area,
+                groupId
             )
 
             connection = URL(LIVE_ENDPOINT)
@@ -189,9 +161,7 @@ object LiraLiveApi {
 
             connectionReference.set(connection)
 
-            if (request.isCancelled()) {
-                return
-            }
+            if (request.isCancelled()) return
 
             connection.requestMethod = "POST"
             connection.connectTimeout = CONNECT_TIMEOUT_MS
@@ -211,7 +181,7 @@ object LiraLiveApi {
 
             connection.setRequestProperty(
                 "Accept",
-                "application/json"
+                "text/event-stream"
             )
 
             connection.outputStream.use { output ->
@@ -219,9 +189,7 @@ object LiraLiveApi {
                 output.flush()
             }
 
-            if (request.isCancelled()) {
-                return
-            }
+            if (request.isCancelled()) return
 
             val statusCode = connection.responseCode
 
@@ -232,93 +200,226 @@ object LiraLiveApi {
                     .orEmpty()
 
                 throw Exception(
-                    extractServerError(
-                        statusCode = statusCode,
-                        response = errorText
-                    )
+                    extractServerError(statusCode, errorText)
                 )
             }
 
-            val responseText = connection.inputStream
-                .bufferedReader(Charsets.UTF_8)
-                .use { it.readText() }
+            val contentType = connection.contentType.orEmpty()
 
-            if (request.isCancelled()) {
-                return
-            }
-
-            val responseJson = try {
-                JSONObject(responseText)
-            } catch (_: Exception) {
+            if (!contentType.contains("text/event-stream", true)) {
                 throw Exception(
-                    "Railway devolvió una respuesta JSON no válida para LIRA LIVE."
+                    "El servidor todavía no está entregando el protocolo de streaming de LIRA LIVE."
                 )
             }
 
-            if (!responseJson.optBoolean("success", false)) {
-                throw Exception(
-                    responseJson.optString("error").ifBlank {
-                        "Railway no pudo generar la respuesta de LIRA."
-                    }
-                )
-            }
+            readServerEvents(
+                request = request,
+                connection = connection,
+                onAssistantChunk = onAssistantChunk,
+                onAssistantText = onAssistantText,
+                onComplete = onComplete,
+                onError = onError
+            )
 
-            val assistantText = responseJson.optString("text").trim()
-
-            if (assistantText.isBlank()) {
-                throw Exception(
-                    "Railway no devolvió el texto de respuesta de LIRA."
-                )
-            }
-
-            if (assistantText.length > MAX_TEXT_LENGTH) {
-                throw Exception(
-                    "La respuesta textual de LIRA supera el límite permitido."
-                )
-            }
-
-            mainHandler.post {
-                if (!request.isCancelled()) {
-                    onAssistantText(assistantText)
-                }
-            }
-
-            if (!request.isCancelled()) {
-                mainHandler.post {
-                    if (!request.isCancelled()) {
-                        onComplete()
-                    }
-                }
-            }
-                    } catch (error: Exception) {
+        } catch (error: Exception) {
             if (!request.isCancelled()) {
                 notifyError(
-                    cancelled = AtomicBoolean(false),
+                    cancelled = requestCancellationState(request),
                     callback = onError,
                     message = error.message
                         ?: "Se perdió la conexión con LIRA LIVE."
                 )
             }
-
         } finally {
-            connectionReference.compareAndSet(
-                connection,
-                null
-            )
-
+            connectionReference.compareAndSet(connection, null)
             connection?.disconnect()
         }
     }
 
-    /**
-     * Construye el cuerpo JSON de la conversación.
-     */
+    private fun readServerEvents(
+        request: LiraLiveApiRequest,
+        connection: HttpURLConnection,
+        onAssistantChunk: (String) -> Unit,
+        onAssistantText: (String) -> Unit,
+        onComplete: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+
+        val completeText = StringBuilder()
+        var currentEvent = "message"
+        val dataLines = mutableListOf<String>()
+        var completed = false
+
+        fun dispatchEvent() {
+            if (request.isCancelled() || dataLines.isEmpty()) {
+                dataLines.clear()
+                currentEvent = "message"
+                return
+            }
+
+            val rawData = dataLines.joinToString("\n")
+            dataLines.clear()
+
+            when (currentEvent) {
+                "start" -> Unit
+
+                "chunk" -> {
+                    val chunk = extractChunk(rawData)
+
+                    if (chunk.isNotEmpty()) {
+                        if (
+                            completeText.length + chunk.length >
+                            MAX_TEXT_LENGTH
+                        ) {
+                            throw Exception(
+                                "La respuesta de LIRA supera el límite permitido."
+                            )
+                        }
+
+                        completeText.append(chunk)
+
+                        mainHandler.post {
+                            if (!request.isCancelled()) {
+                                onAssistantChunk(chunk)
+                            }
+                        }
+                    }
+                }
+
+                "done" -> {
+                    val finalText = completeText.toString().trim()
+
+                    if (finalText.isBlank()) {
+                        throw Exception(
+                            "LIRA terminó sin devolver texto."
+                        )
+                    }
+
+                    completed = true
+
+                    mainHandler.post {
+                        if (!request.isCancelled()) {
+                            onAssistantText(finalText)
+                            onComplete()
+                        }
+                    }
+                }
+
+                "error" -> {
+                    throw Exception(extractError(rawData))
+                }
+
+                else -> {
+                    val chunk = extractChunk(rawData)
+
+                    if (chunk.isNotEmpty()) {
+                        if (
+                            completeText.length + chunk.length >
+                            MAX_TEXT_LENGTH
+                        ) {
+                            throw Exception(
+                                "La respuesta de LIRA supera el límite permitido."
+                            )
+                        }
+
+                        completeText.append(chunk)
+
+                        mainHandler.post {
+                            if (!request.isCancelled()) {
+                                onAssistantChunk(chunk)
+                            }
+                        }
+                    }
+                }
+            }
+
+            currentEvent = "message"
+        }
+
+        BufferedReader(
+            InputStreamReader(
+                connection.inputStream,
+                Charsets.UTF_8
+            )
+        ).use { reader ->
+
+            while (!request.isCancelled()) {
+                val line = reader.readLine() ?: break
+
+                if (line.isEmpty()) {
+                    dispatchEvent()
+
+                    if (completed) return
+                    continue
+                }
+
+                if (line.startsWith(":")) continue
+
+                when {
+                    line.startsWith("event:") -> {
+                        currentEvent =
+                            line.substringAfter("event:").trim()
+                    }
+
+                    line.startsWith("data:") -> {
+                        dataLines.add(
+                            line.substringAfter("data:").trimStart()
+                        )
+                    }
+                }
+            }
+
+            if (!request.isCancelled() && !completed) {
+                dispatchEvent()
+            }
+        }
+
+        if (!request.isCancelled() && !completed) {
+            throw Exception(
+                "La conexión terminó antes del evento final de LIRA LIVE."
+            )
+        }
+    }
+
+    private fun extractChunk(rawData: String): String {
+        return try {
+            val json = JSONObject(rawData)
+
+            when {
+                json.has("chunk") -> json.optString("chunk")
+                json.has("text") -> json.optString("text")
+                else -> ""
+            }
+        } catch (_: Exception) {
+            rawData
+        }
+    }
+
+    private fun extractError(rawData: String): String {
+        return try {
+            JSONObject(rawData)
+                .optString("error")
+                .ifBlank { "LIRA no pudo completar la respuesta." }
+        } catch (_: Exception) {
+            rawData.ifBlank {
+                "LIRA no pudo completar la respuesta."
+            }
+        }
+    }
+
+    private fun requestCancellationState(
+        request: LiraLiveApiRequest
+    ): AtomicBoolean {
+        return AtomicBoolean(request.isCancelled())
+    }
+
     private fun buildRequestBody(
         text: String,
         history: List<LiraLiveMessage>,
         area: String,
         groupId: String?
     ): String {
+
         val messages = JSONArray()
 
         history.forEach { item ->
@@ -348,15 +449,13 @@ object LiraLiveApi {
         }.toString()
     }
 
-    /**
-     * Valida los datos antes de abrir una conexión.
-     */
     private fun validateRequest(
         text: String,
         history: List<LiraLiveMessage>,
         area: String,
         groupId: String?
     ): String? {
+
         if (text.isBlank() || text.length > MAX_TEXT_LENGTH) {
             return "La frase reconocida está vacía o supera el límite permitido."
         }
@@ -388,21 +487,18 @@ object LiraLiveApi {
         return null
     }
 
-    /**
-     * Extrae un error legible del servidor.
-     */
     private fun extractServerError(
         statusCode: Int,
         response: String
     ): String {
+
         if (response.isNotBlank()) {
             try {
-                val json = JSONObject(response)
-                val message = json.optString("error").trim()
+                val message = JSONObject(response)
+                    .optString("error")
+                    .trim()
 
-                if (message.isNotBlank()) {
-                    return message
-                }
+                if (message.isNotBlank()) return message
             } catch (_: Exception) {
                 // Se utiliza el mensaje HTTP genérico.
             }
@@ -411,17 +507,12 @@ object LiraLiveApi {
         return "Railway respondió con el código HTTP $statusCode."
     }
 
-    /**
-     * Publica errores en el hilo principal.
-     */
     private fun notifyError(
         cancelled: AtomicBoolean,
         callback: (String) -> Unit,
         message: String
     ) {
-        if (cancelled.get()) {
-            return
-        }
+        if (cancelled.get()) return
 
         mainHandler.post {
             if (!cancelled.get()) {
