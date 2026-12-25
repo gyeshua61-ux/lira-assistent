@@ -97,12 +97,14 @@ const voiceService = createVoiceService({
   processInformaticaMessage: (
     message,
     history,
-    user
+    user,
+    options
   ) => {
     return processMessage(
       message,
       history,
-      user
+      user,
+      options
     );
   },
 
@@ -137,11 +139,11 @@ const voiceService = createVoiceService({
   },
 
   /*
-   * Punto de conexión para el streaming de LIRA Grupos.
-   *
-   * El método processMessageStream se incorporará al
-   * asistente grupal en el archivo 7 de este proyecto.
+   * Streaming de LIRA Grupos.
+   * El asistente grupal valida membresía y permisos
+   * antes de procesar cada conversación.
    */
+  
   processGroupMessageStream: ({
     groupId,
     actorId,
@@ -277,6 +279,7 @@ app.use(
       __dirname,
       'node_modules',
       'onnxruntime-web',
+      
       'dist'
     ),
     {
