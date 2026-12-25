@@ -96,21 +96,23 @@ async function processMessage(
 }
 
 /**
- * Procesa una solicitud de chat y entrega los fragmentos
- * progresivos mediante onChunk.
+ * Procesa mensajes mediante el motor de streaming de LIRA.
  *
- * streamAI debe ser el motor de streaming de LIRA y recibe:
- * mensaje, historial, usuario, receptor de fragmentos y opciones.
+ * Los fragmentos se entregan progresivamente mediante onChunk.
+ * El motor askAIStream se carga bajo demanda para mantener
+ * independiente el flujo tradicional de processMessage.
  *
- * Esta separación permite que Informática y LIVE utilicen
- * el mismo validador sin duplicar las reglas de seguridad.
+ * options permite transmitir:
+ * - signal
+ * - timeoutMs
+ * - systemContext
+ * - allowedTools
  */
 async function processMessageStream(
   message,
   history = [],
   user,
   onChunk,
-  streamAI,
   options = {}
 ) {
   const cleanMessage = validateMessage(message);
@@ -123,19 +125,26 @@ async function processMessageStream(
     );
   }
 
-  if (typeof streamAI !== 'function') {
+  if (
+    !options ||
+    typeof options !== 'object' ||
+    Array.isArray(options)
+  ) {
     throw new Error(
-      'El motor de streaming de LIRA no está disponible.'
+      'Las opciones de streaming de LIRA no son válidas.'
     );
   }
 
   console.info('[CHAT_STREAM_ENTERED]', {
     messageLength: cleanMessage.length,
     historyMessages: cleanHistory.length,
-    hasUser: true
+    hasUser: true,
+    cancellable: Boolean(options.signal)
   });
 
-  const result = await streamAI(
+  const { askAIStream } = require('./ai-stream');
+
+  const reply = await askAIStream(
     cleanMessage,
     cleanHistory,
     userId,
@@ -143,14 +152,14 @@ async function processMessageStream(
     options
   );
 
-  if (typeof result !== 'string' || !result.trim()) {
+  if (typeof reply !== 'string' || !reply.trim()) {
     throw new Error(
       'El streaming de LIRA no devolvió una respuesta válida.'
     );
   }
 
   return {
-    reply: result.trim()
+    reply: reply.trim()
   };
 }
 
