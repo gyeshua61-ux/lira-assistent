@@ -2,7 +2,13 @@
 
 const express = require('express');
 const { requireAuth } = require('./auth');
-const { processMessage } = require('../brain/chat');
+
+const {
+  processMessage,
+  processMessageStream,
+  validateMessage,
+  validateHistory
+} = require('../brain/chat');
 
 function createChatRouter({ appMonitor } = {}) {
   if (
@@ -46,6 +52,211 @@ function createChatRouter({ appMonitor } = {}) {
       });
   }
 
+  /*
+   * LIRA LIVE: streaming de texto.
+   *
+   * Railway genera y transmite texto.
+   * Android recibe los fragmentos y utiliza
+   * su propio motor local para sintetizar la voz.
+   *
+   * La desconexión del teléfono cancela el proceso
+   * mediante AbortController.
+   */
+  router.post(
+    '/chat/stream',
+    requireAuth,
+    async (req, res) => {
+      const startedAt = Date.now();
+      const controller = new AbortController();
+
+      let disconnected = false;
+      let responseStarted = false;
+
+      const markDisconnected = () => {
+        if (
+          !res.writableEnded &&
+          !controller.signal.aborted
+        ) {
+          disconnected = true;
+          controller.abort();
+        }
+      };
+
+      req.on('aborted', markDisconnected);
+      res.on('close', markDisconnected);
+
+      try {
+        const body = req.body || {};
+
+        let cleanMessage;
+        let cleanHistory;
+
+        try {
+          cleanMessage = validateMessage(body.message);
+
+          cleanHistory = validateHistory(
+            body.history === undefined
+              ? []
+              : body.history
+          );
+        } catch (error) {
+          recordMonitorEvent(
+            req.user.uid,
+            'chat_stream_validation_failed',
+            'LIRA LIVE rechazó una solicitud no válida.',
+            {
+              httpStatus: 400,
+              durationMs: Date.now() - startedAt
+            }
+          );
+
+          return res.status(400).json({
+            success: false,
+            error: error.message
+          });
+        }
+
+        res.status(200);
+
+        res.set({
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive',
+          'X-Accel-Buffering': 'no',
+          'X-Content-Type-Options': 'nosniff'
+        });
+
+        res.flushHeaders();
+        responseStarted = true;
+
+        function sendEvent(event, payload) {
+          if (
+            disconnected ||
+            controller.signal.aborted ||
+            res.destroyed ||
+            res.writableEnded
+          ) {
+            return false;
+          }
+
+          res.write(
+            `event: ${event}\n` +
+            `data: ${JSON.stringify(payload)}\n\n`
+          );
+
+          return true;
+        }
+
+        sendEvent('start', {
+          success: true,
+          requestId: `${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 10)}`
+        });
+
+        const result = await processMessageStream(
+          cleanMessage,
+          cleanHistory,
+          req.user,
+          chunk => {
+            if (
+              typeof chunk !== 'string' ||
+              !chunk.length
+            ) {
+              return;
+            }
+
+            sendEvent('chunk', {
+              text: chunk
+            });
+          },
+          {
+            signal: controller.signal
+          }
+        );
+
+        if (
+          disconnected ||
+          controller.signal.aborted ||
+          res.destroyed ||
+          res.writableEnded
+        ) {
+          return;
+        }
+
+        sendEvent('done', {
+          success: true,
+          reply: result.reply
+        });
+
+        recordMonitorEvent(
+          req.user.uid,
+          'chat_stream_completed',
+          'LIRA LIVE completó una respuesta de texto.',
+          {
+            httpStatus: 200,
+            durationMs: Date.now() - startedAt
+          }
+        );
+
+        return res.end();
+
+      } catch (error) {
+        if (
+          disconnected ||
+          controller.signal.aborted ||
+          res.destroyed ||
+          res.writableEnded
+        ) {
+          console.info('[CHAT_STREAM_CANCELLED]', {
+            userId: req.user.uid
+          });
+
+          return;
+        }
+
+        console.error(
+          '[CHAT_STREAM_FAILED]',
+          error && error.message
+            ? error.message
+            : 'UnknownError'
+        );
+
+        recordMonitorEvent(
+          req.user.uid,
+          'chat_stream_failed',
+          'LIRA LIVE no pudo completar la respuesta.',
+          {
+            httpStatus: 502,
+            durationMs: Date.now() - startedAt
+          }
+        );
+
+        if (responseStarted && !res.destroyed) {
+          sendStreamError(res, {
+            code: 'CHAT_STREAM_FAILED',
+            error: 'No se pudo completar la respuesta de LIRA.'
+          });
+
+          return res.end();
+        }
+
+        return res.status(502).json({
+          success: false,
+          error: 'No se pudo procesar el mensaje.'
+        });
+
+      } finally {
+        req.removeListener('aborted', markDisconnected);
+        res.removeListener('close', markDisconnected);
+      }
+    }
+  );
+
+  /*
+   * Chat tradicional.
+   * Se conserva para los clientes actuales.
+   */
   router.post('/chat', requireAuth, async (req, res) => {
     const startedAt = Date.now();
 
@@ -162,6 +373,20 @@ function createChatRouter({ appMonitor } = {}) {
   });
 
   return router;
+}
+
+function sendStreamError(res, payload) {
+  if (
+    res.destroyed ||
+    res.writableEnded
+  ) {
+    return;
+  }
+
+  res.write(
+    `event: error\n` +
+    `data: ${JSON.stringify(payload)}\n\n`
+  );
 }
 
 module.exports = {
