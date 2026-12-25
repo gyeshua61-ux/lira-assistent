@@ -28,7 +28,10 @@ const notificationsRoute = require('./api/notifications-route');
 const projectsRoute = require('./api/projects-route');
 
 // Cerebro principal de LIRA Informática.
-const { processMessage } = require('./brain/chat');
+const {
+  processMessage,
+  processMessageStream
+} = require('./brain/chat');
 
 // Cerebro de LIRA Grupos.
 const { createGroupAssistant } = require('./lira-group-assistant');
@@ -81,15 +84,16 @@ const voiceGroupAssistant = createGroupAssistant({
 /*
  * Crear un único servicio de conversación para LIRA LIVE.
  *
- * No se inicializan proveedores remotos de reconocimiento
- * ni de síntesis de voz. Android utiliza Sherpa localmente.
+ * Railway conserva el cerebro, la memoria y las herramientas.
+ * Android utiliza Sherpa localmente para sintetizar la voz.
  *
- * Este servicio conserva la conexión con Informática y Grupos.
+ * El texto se transmite progresivamente desde el cerebro
+ * hasta Android, sin esperar a completar toda la respuesta.
  */
 const voiceService = createVoiceService({
   config: voiceConfig,
 
-  // LIRA Informática utiliza el cerebro principal existente.
+  // Compatibilidad con las respuestas tradicionales.
   processInformaticaMessage: (
     message,
     history,
@@ -102,7 +106,24 @@ const voiceService = createVoiceService({
     );
   },
 
-  // LIRA Grupos utiliza su memoria y autorización por grupo.
+  // Streaming real del cerebro de Informática.
+  processInformaticaMessageStream: (
+    message,
+    history,
+    user,
+    onChunk,
+    options
+  ) => {
+    return processMessageStream(
+      message,
+      history,
+      user,
+      onChunk,
+      options
+    );
+  },
+
+  // Compatibilidad con las respuestas tradicionales de Grupos.
   processGroupMessage: ({
     groupId,
     actorId,
@@ -112,6 +133,38 @@ const voiceService = createVoiceService({
       groupId,
       actorId,
       message
+    });
+  },
+
+  /*
+   * Punto de conexión para el streaming de LIRA Grupos.
+   *
+   * El método processMessageStream se incorporará al
+   * asistente grupal en el archivo 7 de este proyecto.
+   */
+  processGroupMessageStream: ({
+    groupId,
+    actorId,
+    message,
+    history,
+    signal,
+    onChunk
+  }) => {
+    if (
+      typeof voiceGroupAssistant.processMessageStream !== 'function'
+    ) {
+      throw new Error(
+        'El streaming de LIRA Grupos todavía no está disponible.'
+      );
+    }
+
+    return voiceGroupAssistant.processMessageStream({
+      groupId,
+      actorId,
+      message,
+      history,
+      signal,
+      onChunk
     });
   }
 });
