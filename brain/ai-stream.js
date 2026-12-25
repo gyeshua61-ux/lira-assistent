@@ -1,3 +1,4 @@
+
 'use strict';
 
 const { readConfig } = require('../api/config');
@@ -398,7 +399,7 @@ async function askAIStream(
     (allowedTools === null || allowedTools.includes('saveMemory'));
 
   const config = readConfig().ai;
-
+  
   if (
     !config ||
     !config.provider ||
@@ -414,7 +415,14 @@ async function askAIStream(
   );
 
   const baseSystemPrompt =
-    buildSystemPrompt({ uid: userId }) + memoryContext;
+    buildSystemPrompt(
+      { uid: userId },
+      {
+        area: options.area,
+        message: cleanMessage,
+        history: cleanHistory
+      }
+    ) + memoryContext;
 
   const additionalContext = systemContext
     ? [
@@ -503,3 +511,6 @@ async function askAIStream(
 module.exports = {
   askAIStream
 };
+
+
+  
