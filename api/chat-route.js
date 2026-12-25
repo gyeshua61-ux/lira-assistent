@@ -10,6 +10,28 @@ const {
   validateHistory
 } = require('../brain/chat');
 
+function normalizeChatArea(value) {
+  if (
+    value === undefined ||
+    value === null ||
+    value === ''
+  ) {
+    return 'general';
+  }
+
+  if (typeof value !== 'string') {
+    throw new Error('El área de LIRA no es válida.');
+  }
+
+  const area = value.trim().toLowerCase();
+
+  if (!['general', 'informatica'].includes(area)) {
+    throw new Error('El área de LIRA no es válida.');
+  }
+
+  return area;
+}
+
 function createChatRouter({ appMonitor } = {}) {
   if (
     !appMonitor ||
@@ -90,6 +112,7 @@ function createChatRouter({ appMonitor } = {}) {
 
         let cleanMessage;
         let cleanHistory;
+        let area;
 
         try {
           cleanMessage = validateMessage(body.message);
@@ -99,6 +122,8 @@ function createChatRouter({ appMonitor } = {}) {
               ? []
               : body.history
           );
+
+          area = normalizeChatArea(body.area);
         } catch (error) {
           recordMonitorEvent(
             req.user.uid,
@@ -171,7 +196,8 @@ function createChatRouter({ appMonitor } = {}) {
             });
           },
           {
-            signal: controller.signal
+            signal: controller.signal,
+            area
           }
         );
 
@@ -282,10 +308,15 @@ function createChatRouter({ appMonitor } = {}) {
         });
       }
 
+      const area = normalizeChatArea(body.area);
+
       const result = await processMessage(
         body.message,
         body.history || [],
-        req.user
+        req.user,
+        {
+          area
+        }
       );
 
       if (
@@ -336,7 +367,8 @@ function createChatRouter({ appMonitor } = {}) {
         'El mensaje debe ser texto.',
         'El mensaje no puede estar vacío.',
         'El mensaje es demasiado largo.',
-        'El historial debe ser una lista de mensajes.'
+        'El historial debe ser una lista de mensajes.',
+        'El área de LIRA no es válida.'
       ];
 
       const isValidationError = validationErrors.includes(
