@@ -1,4 +1,3 @@
-
 'use strict';
 
 const { readConfig } = require('../api/config');
@@ -378,7 +377,6 @@ function sanitizeProviderError(body, apiKey) {
 
   return detail.trim().slice(0, MAX_PROVIDER_ERROR_LENGTH);
 }
-
 async function requestAI(provider, config, messages, options = {}) {
   const {
     enableTools = true,
@@ -423,7 +421,6 @@ async function requestAI(provider, config, messages, options = {}) {
   };
 
   if (enableTools) {
-    
     const availableTools = getToolDefinitions().filter(item =>
       !allowedToolSet ||
       allowedToolSet.has(item.function?.name)
@@ -443,11 +440,9 @@ async function requestAI(provider, config, messages, options = {}) {
       requestBody.tools = selectedTool;
       requestBody.tool_choice = 'required';
 
-    } else {
-      if (availableTools.length > 0) {
-        requestBody.tools = availableTools;
-        requestBody.tool_choice = 'auto';
-      }
+    } else if (availableTools.length > 0) {
+      requestBody.tools = availableTools;
+      requestBody.tool_choice = 'auto';
     }
   }
 
@@ -502,6 +497,287 @@ async function requestAI(provider, config, messages, options = {}) {
   }
 }
 
+/**
+ * Solicita una respuesta en streaming mediante Server-Sent Events.
+ *
+ * Emite cada fragmento de texto a onChunk conforme llega del proveedor.
+ * Esta función está destinada al flujo de voz: no ejecuta herramientas.
+ * Las solicitudes que necesitan herramientas deben resolverse primero
+ * mediante runProvider.
+ */
+async function requestAIStream(
+  provider,
+  config,
+  messages,
+  onChunk,
+  options = {}
+) {
+  if (typeof onChunk !== 'function') {
+    throw new Error('El receptor de fragmentos de LIRA no es válido.');
+  }
+
+  const providerConfig = config[provider];
+
+  if (!providerConfig) {
+    throw new Error('Configuración del proveedor no disponible.');
+  }
+
+  const apiKey = providerConfig.apiKey;
+  const model = providerConfig.model;
+  const url = PROVIDER_URLS[provider];
+
+  if (!url || !apiKey || !model) {
+    throw new Error(`El proveedor ${provider} no está configurado.`);
+  }
+
+  const timeoutMs = Number.isFinite(options.timeoutMs)
+    ? Math.max(1000, options.timeoutMs)
+    : 60000;
+
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+
+  let externalAbortHandler = null;
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalAbortHandler = () => controller.abort();
+
+      externalSignal.addEventListener(
+        'abort',
+        externalAbortHandler,
+        { once: true }
+      );
+    }
+  }
+
+  const timeout = setTimeout(
+    () => controller.abort(),
+    timeoutMs
+  );
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${apiKey}`,
+    'Accept': 'text/event-stream'
+  };
+
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] =
+      'https://github.com/gyeshua61-ux/lira-assistent';
+
+    headers['X-Title'] = 'LIRA AI';
+  }
+
+  const requestBody = {
+    model,
+    messages,
+    temperature: 0.7,
+    stream: true
+  };
+
+  let emittedText = '';
+  let finishReason = null;
+  let usage = null;
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify(requestBody)
+    });
+
+    if (!response.ok) {
+      let responseBody = '';
+
+      try {
+        responseBody = await response.text();
+      } catch {
+        responseBody = 'No se pudo leer el cuerpo de la respuesta.';
+      }
+
+      const detail = sanitizeProviderError(responseBody, apiKey);
+      const suffix = detail
+        ? ` Detalle del proveedor: ${detail}`
+        : '';
+
+      throw new Error(
+        `El proveedor ${provider} respondió con error HTTP ${response.status}.${suffix}`
+      );
+    }
+
+    if (!response.body || typeof response.body.getReader !== 'function') {
+      throw new Error(
+        `El proveedor ${provider} no entregó un flujo de respuesta compatible.`
+      );
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let streamFinished = false;
+
+    const processEvent = async eventText => {
+      const lines = eventText.split(/\r?\n/);
+      const dataLines = [];
+
+      for (const line of lines) {
+        if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+
+      if (dataLines.length === 0) {
+        return false;
+      }
+
+      const payload = dataLines.join('\n').trim();
+
+      if (!payload) {
+        return false;
+      }
+
+      if (payload === '[DONE]') {
+        return true;
+      }
+
+      let event;
+
+      try {
+        event = JSON.parse(payload);
+      } catch {
+        throw new Error(
+          `El proveedor ${provider} envió un fragmento SSE inválido.`
+        );
+      }
+
+      if (event.error) {
+        const detail = sanitizeProviderError(
+          event.error.message || event.error,
+          apiKey
+        );
+
+        throw new Error(
+          detail || `El proveedor ${provider} interrumpió el streaming.`
+        );
+      }
+
+      const choice = event.choices?.[0];
+
+      if (!choice) {
+        if (event.usage) {
+          usage = event.usage;
+        }
+
+        return false;
+      }
+
+      if (choice.finish_reason) {
+        finishReason = choice.finish_reason;
+      }
+
+      const delta = choice.delta || {};
+
+      if (delta.tool_calls?.length) {
+        throw new Error(
+          'El proveedor intentó ejecutar herramientas durante el streaming de voz. La solicitud debe resolverse antes de transmitir audio.'
+        );
+      }
+
+      if (delta.function_call) {
+        throw new Error(
+          'El proveedor intentó solicitar una función durante el streaming de voz.'
+        );
+      }
+
+      if (typeof delta.content === 'string' && delta.content.length > 0) {
+        emittedText += delta.content;
+        await onChunk(delta.content);
+      }
+
+      if (event.usage) {
+        usage = event.usage;
+      }
+
+      return false;
+    };
+
+    while (!streamFinished) {
+      if (controller.signal.aborted) {
+        throw new Error('AbortError');
+      }
+
+      const { value, done } = await reader.read();
+
+      if (done) {
+        buffer += decoder.decode();
+        streamFinished = true;
+      } else {
+        buffer += decoder.decode(value, { stream: true });
+      }
+
+      let separatorIndex;
+
+      while (
+        (separatorIndex = buffer.search(/\r?\n\r?\n/)) !== -1
+      ) {
+        const eventText = buffer.slice(0, separatorIndex);
+        const separator = buffer.slice(separatorIndex).match(/^\r?\n\r?\n/)[0];
+
+        buffer = buffer.slice(separatorIndex + separator.length);
+
+        if (await processEvent(eventText)) {
+          streamFinished = true;
+          break;
+        }
+      }
+
+      if (streamFinished && buffer.trim()) {
+        await processEvent(buffer);
+        buffer = '';
+      }
+    }
+
+    if (!emittedText.trim()) {
+      throw new Error(`El proveedor ${provider} devolvió una respuesta vacía.`);
+    }
+
+    return {
+      text: emittedText.trim(),
+      finishReason,
+      usage
+    };
+
+  } catch (error) {
+    if (
+      error.name === 'AbortError' ||
+      error.message === 'AbortError' ||
+      controller.signal.aborted
+    ) {
+      const aborted = new Error(
+        `Streaming cancelado o tiempo de espera agotado con ${provider}.`
+      );
+
+      aborted.name = 'AbortError';
+      throw aborted;
+    }
+
+    throw error;
+
+  } finally {
+    clearTimeout(timeout);
+
+    if (externalSignal && externalAbortHandler) {
+      externalSignal.removeEventListener(
+        'abort',
+        externalAbortHandler
+      );
+    }
+  }
+}
 async function runProvider(
   provider,
   config,
@@ -561,8 +837,6 @@ async function runProvider(
       );
     }
 
-    // En una orden explícita de guardado solo aceptamos una llamada.
-    // Así evitamos ejecutar varias escrituras en la misma respuesta.
     if (
       forceMemorySave &&
       round === 0 &&
@@ -805,11 +1079,8 @@ async function askAI(message, history = [], userId, options = {}) {
 module.exports = {
   askAI,
   requestAI,
+  requestAIStream,
   runProvider,
   buildMemoryContext,
   isExplicitMemorySaveRequest
 };
-
-    
-
-    
