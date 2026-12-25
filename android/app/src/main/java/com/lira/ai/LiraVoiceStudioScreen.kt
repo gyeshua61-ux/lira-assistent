@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.net.Uri
@@ -117,6 +116,13 @@ fun LiraVoiceStudioScreen(
         Thread {
             try {
                 val imported = manager.importVoicePackage(uri)
+
+                if (!manager.setActiveVoice(imported.id)) {
+                    throw IllegalStateException(
+                        "La voz se importó, pero no se pudo activar."
+                    )
+                }
+
                 val loaded = manager.listVoices()
                 val active = manager.getActiveVoice()
 
@@ -126,7 +132,7 @@ fun LiraVoiceStudioScreen(
                     isImporting = false
 
                     showStatus(
-                        "Voz importada correctamente: ${imported.name}"
+                        "Voz importada y activada: ${imported.name}"
                     )
                 }
             } catch (error: Exception) {
@@ -296,7 +302,7 @@ fun LiraVoiceStudioScreen(
 
                 Spacer(Modifier.height(22.dp))
             }
-            
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -474,8 +480,7 @@ fun LiraVoiceStudioScreen(
                                         }
                                     }
                                 }
-
-                                Spacer(Modifier.height(16.dp))
+                                                                Spacer(Modifier.height(16.dp))
 
                                 if (!isActive) {
                                     Button(
@@ -646,4 +651,3 @@ fun LiraVoiceStudioScreen(
         )
     }
 }
-
