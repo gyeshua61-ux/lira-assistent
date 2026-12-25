@@ -1,3 +1,4 @@
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 
 import {
@@ -42,9 +43,7 @@ const importMessage = $("importMessage");
 const voiceLibrary = $("voiceLibrary");
 const voiceCount = $("voiceCount");
 
-const MODEL_URL =
-  "https://huggingface.co/moonbox-dev/OpenVoiceV2-ONNX/resolve/main/int8/ref_encoder.onnx";
-
+const MODEL_URL = "/api/lira-voice/model";
 const MODEL_PATH = "/vendor/onnxruntime-web/";
 
 const MAX_AUDIO_SECONDS = 60;
@@ -651,6 +650,7 @@ function readWavSamples(buffer) {
     duration: frames / sampleRate
   };
 }
+
 function fftReal(input) {
   const n = input.length;
   const real = new Float64Array(input);
@@ -838,9 +838,7 @@ async function loadEncoder() {
     voiceProcessingStatus.textContent =
       "Descargando el modelo de extracción vocal...";
 
-    const response = await fetch(MODEL_URL, {
-      cache: "force-cache"
-    });
+    const response = await apiRequest(MODEL_URL);
 
     if (!response.ok) {
       throw new Error(
