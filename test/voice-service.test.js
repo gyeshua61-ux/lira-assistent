@@ -816,6 +816,11 @@ test('el estado informa los proveedores configurados', () => {
     textToSpeech: {
       provider: 'elevenlabs',
       enabled: true
+    },
+    live: {
+      textStreaming: true,
+      localAndroidTts: true,
+      groupStreaming: false
     }
   });
 });
