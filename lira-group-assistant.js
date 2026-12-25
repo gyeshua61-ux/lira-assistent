@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { askAI } = require('./brain/ai-client');
+const { askAIStream } = require('./brain/ai-stream');
 const { runWithToolContext } = require('./brain/tool-manager');
 const groupMessages = require('./memory/group-messages');
 const {
@@ -297,7 +298,7 @@ async function writeStateFile(file, state) {
     );
 
     await fs.promises.rename(temporary, file);
-  } catch (error) {
+      } catch (error) {
     await fs.promises.rm(temporary, {
       force: true
     }).catch(() => {});
@@ -314,6 +315,11 @@ async function writeStateFile(file, state) {
 }
 function createGroupAssistant(options = {}) {
   const authorize = options.authorize;
+  const streamAI = options.streamAI || askAIStream;
+
+  if (typeof streamAI !== 'function') {
+    throw new Error('El motor de streaming de LIRA Grupos no es válido.');
+  }
 
   if (typeof authorize !== 'function') {
     throw new Error(
@@ -592,7 +598,7 @@ function createGroupAssistant(options = {}) {
 
     if (!candidateRole.isMember) {
       throw new Error(
-        'La persona que quieres autorizar debe pertenecer al grupo.'
+               'La persona que quieres autorizar debe pertenecer al grupo.'
       );
     }
 
@@ -697,7 +703,9 @@ function createGroupAssistant(options = {}) {
     groupId,
     actorId,
     message,
-    adminOnly = false
+    adminOnly = false,
+    onChunk = null,
+    signal
   }) {
     groupId = requireText(
       groupId,
@@ -716,6 +724,24 @@ function createGroupAssistant(options = {}) {
       'message',
       MAX_MESSAGE_LENGTH
     );
+
+    if (onChunk !== null && typeof onChunk !== 'function') {
+      throw new Error('El receptor de fragmentos de LIRA no es válido.');
+    }
+
+    if (
+      signal !== undefined &&
+      (!signal || typeof signal.aborted !== 'boolean' ||
+        typeof signal.addEventListener !== 'function')
+    ) {
+      throw new Error('La señal de cancelación de LIRA no es válida.');
+    }
+
+    if (signal?.aborted) {
+      const error = new Error('La solicitud de LIRA fue cancelada.');
+      error.name = 'AbortError';
+      throw error;
+    }
 
     const role = await getRole(groupId, actorId);
 
@@ -816,15 +842,31 @@ function createGroupAssistant(options = {}) {
       allowedTools.push('publishGroupMessage');
     }
 
-    const runAssistant = () => askAI(
-      message,
-      snapshot.history,
-      groupMemoryId,
-      {
-        allowedTools,
-        systemContext: groupContext
+    const runAssistant = () => {
+      if (typeof onChunk === 'function') {
+        return streamAI(
+          message,
+          snapshot.history,
+          groupMemoryId,
+          onChunk,
+          {
+            allowedTools,
+            systemContext: groupContext,
+            signal
+          }
+        );
       }
-    );
+
+      return askAI(
+        message,
+        snapshot.history,
+        groupMemoryId,
+        {
+          allowedTools,
+          systemContext: groupContext
+        }
+      );
+    };
 
     let reply;
 
@@ -856,9 +898,15 @@ function createGroupAssistant(options = {}) {
           }
         },
         runAssistant
-      );
+              );
     } else {
       reply = await runAssistant();
+    }
+
+    if (signal?.aborted) {
+      const error = new Error('La solicitud de LIRA fue cancelada.');
+      error.name = 'AbortError';
+      throw error;
     }
 
     return withGroupLock(groupId, async file => {
@@ -934,6 +982,34 @@ function createGroupAssistant(options = {}) {
       actorId,
       message,
       adminOnly: true
+    });
+  }
+
+  /*
+   * Streaming exclusivo del canal público #lira.
+   * El historial se obtiene del estado persistente del grupo;
+   * nunca se acepta historial enviado por el cliente, evitando
+   * mezclar conversaciones privadas o de otras comunidades.
+   * No se expone streaming administrativo por esta ruta.
+   */
+  async function processMessageStream({
+    groupId,
+    actorId,
+    message,
+    signal,
+    onChunk
+  }) {
+    if (typeof onChunk !== 'function') {
+      throw new Error('El receptor de fragmentos de LIRA no es válido.');
+    }
+
+    return processConversation({
+      groupId,
+      actorId,
+      message,
+      adminOnly: false,
+      onChunk,
+      signal
     });
   }
 
@@ -1122,7 +1198,7 @@ function createGroupAssistant(options = {}) {
     );
 
     if (!state || !state.enabled) {
-      throw new Error(
+           throw new Error(
         'El asistente no está activo en este grupo.'
       );
     }
@@ -1168,6 +1244,7 @@ function createGroupAssistant(options = {}) {
     removeGroupAdmin,
     getGroupAdminHistory,
     processMessage,
+    processMessageStream,
     processAdminMessage,
     createGroupTask,
     completeGroupTask,
@@ -1180,4 +1257,4 @@ module.exports = {
   createGroupAssistant,
   getGroupMemoryId,
   GROUP_ALLOWED_TOOLS
-};
+}; 
