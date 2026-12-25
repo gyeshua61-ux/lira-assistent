@@ -52,6 +52,20 @@ function validateHistory(history) {
   });
 }
 
+function validateUser(user) {
+  if (
+    !user ||
+    typeof user.uid !== 'string' ||
+    !user.uid.trim()
+  ) {
+    throw new Error(
+      'Se necesita un usuario autenticado para consultar LIRA.'
+    );
+  }
+
+  return user.uid.trim();
+}
+
 async function processMessage(
   message,
   history = [],
@@ -67,25 +81,12 @@ async function processMessage(
 
   const cleanMessage = validateMessage(message);
   const cleanHistory = validateHistory(history);
-
-  if (
-    !user ||
-    typeof user.uid !== 'string' ||
-    !user.uid.trim()
-  ) {
-    console.error('[CHAT_PROCESS_FAILED]', {
-      reason: 'Usuario autenticado no disponible'
-    });
-
-    throw new Error(
-      'Se necesita un usuario autenticado para consultar LIRA.'
-    );
-  }
+  const userId = validateUser(user);
 
   const reply = await askAI(
     cleanMessage,
     cleanHistory,
-    user.uid,
+    userId,
     options
   );
 
@@ -94,6 +95,68 @@ async function processMessage(
   };
 }
 
+/**
+ * Procesa una solicitud de chat y entrega los fragmentos
+ * progresivos mediante onChunk.
+ *
+ * streamAI debe ser el motor de streaming de LIRA y recibe:
+ * mensaje, historial, usuario, receptor de fragmentos y opciones.
+ *
+ * Esta separación permite que Informática y LIVE utilicen
+ * el mismo validador sin duplicar las reglas de seguridad.
+ */
+async function processMessageStream(
+  message,
+  history = [],
+  user,
+  onChunk,
+  streamAI,
+  options = {}
+) {
+  const cleanMessage = validateMessage(message);
+  const cleanHistory = validateHistory(history);
+  const userId = validateUser(user);
+
+  if (typeof onChunk !== 'function') {
+    throw new Error(
+      'El receptor de fragmentos de LIRA no es válido.'
+    );
+  }
+
+  if (typeof streamAI !== 'function') {
+    throw new Error(
+      'El motor de streaming de LIRA no está disponible.'
+    );
+  }
+
+  console.info('[CHAT_STREAM_ENTERED]', {
+    messageLength: cleanMessage.length,
+    historyMessages: cleanHistory.length,
+    hasUser: true
+  });
+
+  const result = await streamAI(
+    cleanMessage,
+    cleanHistory,
+    userId,
+    onChunk,
+    options
+  );
+
+  if (typeof result !== 'string' || !result.trim()) {
+    throw new Error(
+      'El streaming de LIRA no devolvió una respuesta válida.'
+    );
+  }
+
+  return {
+    reply: result.trim()
+  };
+}
+
 module.exports = {
-  processMessage
+  processMessage,
+  processMessageStream,
+  validateMessage,
+  validateHistory
 };
