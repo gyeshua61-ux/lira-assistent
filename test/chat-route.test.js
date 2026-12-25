@@ -1,3 +1,4 @@
+
 'use strict';
 
 const test = require('node:test');
@@ -9,6 +10,7 @@ const authPath = require.resolve('../api/auth');
 const chatPath = require.resolve('../brain/chat');
 
 const streamCalls = [];
+const traditionalCalls = [];
 let streamBehavior;
 
 require.cache[authPath] = {
@@ -40,7 +42,8 @@ require.cache[chatPath] = {
   filename: chatPath,
   loaded: true,
   exports: {
-    async processMessage(message) {
+    async processMessage(message, history, user, options) {
+      traditionalCalls.push({ message, history, user, options });
       return {
         reply: `Respuesta tradicional: ${message}`
       };
@@ -241,6 +244,7 @@ function waitFor(promise, timeoutMs, message) {
 
 test.beforeEach(() => {
   streamCalls.length = 0;
+  traditionalCalls.length = 0;
   monitorEvents.length = 0;
   streamBehavior = null;
 });
@@ -308,6 +312,37 @@ test('transmite eventos SSE y fragmentos progresivos', async () => {
     assert.ok(
       streamCalls[0].options.signal instanceof AbortSignal
     );
+    assert.equal(streamCalls[0].options.area, 'general');
+  });
+});
+
+
+test('transmite el área informática al motor de streaming', async () => {
+  await withServer(createRouter(), async baseUrl => {
+    const response = await sendStream(baseUrl, {
+      message: 'Revisa este proyecto',
+      history: [],
+      area: 'informatica'
+    });
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.equal(streamCalls.length, 1);
+    assert.equal(streamCalls[0].options.area, 'informatica');
+  });
+  
+});
+
+test('rechaza áreas no permitidas antes de iniciar streaming', async () => {
+  await withServer(createRouter(), async baseUrl => {
+    const response = await sendStream(baseUrl, {
+      message: 'Hola LIRA',
+      area: 'grupos'
+    });
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.equal(body.success, false);
+    assert.match(body.error, /área de LIRA/);
+    assert.equal(streamCalls.length, 0);
   });
 });
 
@@ -503,6 +538,61 @@ test('cancela la generación cuando el cliente se desconecta', async () => {
     );
 
     assert.equal(receivedSignal.aborted, true);
+  });
+});
+
+
+test('transmite el área informática al motor tradicional', async () => {
+  await withServer(createRouter(), async baseUrl => {
+    const response = await fetch(`${baseUrl}/chat`, {
+      method: 'POST',
+      headers: requestHeaders(),
+      body: JSON.stringify({
+        message: 'Analiza este repositorio',
+        history: [],
+        area: 'informatica'
+      })
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.reply, 'Respuesta tradicional: Analiza este repositorio');
+    assert.equal(traditionalCalls.length, 1);
+    assert.equal(traditionalCalls[0].options.area, 'informatica');
+  });
+});
+
+test('el chat tradicional usa general cuando no se indica área', async () => {
+  await withServer(createRouter(), async baseUrl => {
+    const response = await fetch(`${baseUrl}/chat`, {
+      method: 'POST',
+      headers: requestHeaders(),
+      body: JSON.stringify({
+        message: 'Hola LIRA',
+        history: []
+      })
+    });
+    assert.equal(response.status, 200);
+    await response.json();
+    assert.equal(traditionalCalls.length, 1);
+    assert.equal(traditionalCalls[0].options.area, 'general');
+  });
+});
+
+test('rechaza áreas no permitidas en el chat tradicional', async () => {
+  await withServer(createRouter(), async baseUrl => {
+    const response = await fetch(`${baseUrl}/chat`, {
+      method: 'POST',
+      headers: requestHeaders(),
+      body: JSON.stringify({
+        message: 'Hola LIRA',
+        history: [],
+        area: 'grupos'
+      })
+    });
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.match(body.error, /área de LIRA/);
+    assert.equal(traditionalCalls.length, 0);
   });
 });
 
