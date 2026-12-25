@@ -303,6 +303,11 @@ test('separa instrucciones, memoria e historial entre grupos', async () => {
 
   assert.notEqual(callA1.memoryId, callB.memoryId);
 
+  // Todas las conversaciones deben utilizar el matiz de Grupos.
+  assert.equal(callA1.options.area, 'grupos');
+  assert.equal(callB.options.area, 'grupos');
+  assert.equal(callA2.options.area, 'grupos');
+
   assert.match(
     callA1.options.systemContext,
     /Instrucciones privadas del Grupo A/
@@ -346,8 +351,73 @@ test('separa instrucciones, memoria e historial entre grupos', async () => {
     false
   );
 });
+
 // ============================================================
-// 5. AISLAMIENTO DE TAREAS Y PROYECTOS
+// 5. CONTEXTO DEL PANEL ADMINISTRATIVO
+// ============================================================
+
+test('mantiene el matiz de Grupos y permisos en el panel administrativo', async () => {
+  const assistant = createAssistant();
+
+  await assistant.initializeGroup({
+    groupId: 'grupo-a',
+    groupName: 'Grupo A',
+    actorId: 'owner-a'
+  });
+
+  await assistant.updateGroupSettings({
+    groupId: 'grupo-a',
+    actorId: 'owner-a',
+    changes: {
+      instructions: 'Priorizar la organización de la comunidad.'
+    }
+  });
+
+  await assistant.processAdminMessage({
+    groupId: 'grupo-a',
+    actorId: 'admin-a',
+    message: 'Prepara un anuncio para el grupo.'
+  });
+
+  assert.equal(aiCalls.length, 1);
+
+  const adminCall = aiCalls[0];
+
+  assert.equal(adminCall.options.area, 'grupos');
+
+  assert.match(
+    adminCall.options.systemContext,
+    /PANEL RESERVADO DE ADMINISTRACIÓN/
+  );
+
+  assert.match(
+    adminCall.options.systemContext,
+    /Priorizar la organización de la comunidad/
+  );
+
+  assert.ok(
+    adminCall.options.allowedTools.includes('publishGroupMessage')
+  );
+
+  assert.deepEqual(
+    adminCall.options.allowedTools.filter(tool =>
+      GROUP_ALLOWED_TOOLS.includes(tool)
+    ),
+    [...GROUP_ALLOWED_TOOLS]
+  );
+
+  assert.equal(
+    adminCall.options.allowedTools.includes('getMyRepositories'),
+    false
+  );
+
+  assert.equal(
+    adminCall.options.allowedTools.includes('readTextFile'),
+    false
+  );
+});
+// ============================================================
+// 6. AISLAMIENTO DE TAREAS Y PROYECTOS
 // ============================================================
 
 test('mantiene tareas y proyectos separados por grupo', async () => {
@@ -417,7 +487,7 @@ test('mantiene tareas y proyectos separados por grupo', async () => {
 });
 
 // ============================================================
-// 6. AISLAMIENTO DE IDENTIFICADORES DE MEMORIA
+// 7. AISLAMIENTO DE IDENTIFICADORES DE MEMORIA
 // ============================================================
 
 test('genera identificadores de memoria distintos por grupo', () => {
@@ -431,7 +501,7 @@ test('genera identificadores de memoria distintos por grupo', () => {
 });
 
 // ============================================================
-// 7. MENSAJES SIMULTÁNEOS
+// 8. MENSAJES SIMULTÁNEOS
 // ============================================================
 
 test('conserva los mensajes cuando llegan simultáneamente', async () => {
@@ -458,6 +528,10 @@ test('conserva los mensajes cuando llegan simultáneamente', async () => {
 
   assert.equal(results.length, 2);
   assert.equal(aiCalls.length, 2);
+
+  assert.ok(
+    aiCalls.every(call => call.options.area === 'grupos')
+  );
 
   const settings = await assistant.getGroupSettings({
     groupId: 'grupo-a',
@@ -490,7 +564,7 @@ test('conserva los mensajes cuando llegan simultáneamente', async () => {
 });
 
 // ============================================================
-// 8. PERSISTENCIA TRAS REINICIAR EL PROCESO
+// 9. PERSISTENCIA TRAS REINICIAR EL PROCESO
 // ============================================================
 
 test('conserva configuración, tareas y proyectos tras reiniciar el proceso', async () => {
