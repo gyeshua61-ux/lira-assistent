@@ -8,10 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,11 +30,7 @@ private val VoiceWhite = Color(0xFFF0F1F3)
 private val VoiceSilver = Color(0xFFAEB3BC)
 private val VoiceMuted = Color(0xFF777D87)
 private val VoiceError = Color(0xFFE4777D)
-
-private data class VoiceLine(
-    val role: String,
-    val content: String
-)
+private val VoiceLive = Color(0xFFB8D8C0)
 
 @Composable
 fun LiraVoiceConversationScreen(
@@ -46,6 +40,7 @@ fun LiraVoiceConversationScreen(
     groupName: String? = null
 ) {
     val context = LocalContext.current
+
     val mainHandler = remember {
         Handler(Looper.getMainLooper())
     }
@@ -55,19 +50,11 @@ fun LiraVoiceConversationScreen(
         ignoreCase = true
     )
 
-    val conversation = remember {
-        mutableStateListOf<VoiceLine>()
-    }
-
     var statusText by remember {
         mutableStateOf("Preparando LIRA LIVE...")
     }
 
     var errorMessage by remember {
-        mutableStateOf("")
-    }
-
-    var messageText by remember {
         mutableStateOf("")
     }
 
@@ -108,6 +95,7 @@ fun LiraVoiceConversationScreen(
             context = context,
             onStatus = { message ->
                 statusText = message
+
                 isListening = message.contains(
                     "escuchando",
                     ignoreCase = true
@@ -145,24 +133,30 @@ fun LiraVoiceConversationScreen(
                 activeTurnId.incrementAndGet()
                 activeRequest.getAndSet(null)?.cancel()
                 voiceEngine.stop()
+
                 isSpeaking = false
                 isProcessing = false
                 statusText = "Audio interrumpido por el sistema"
             },
             onFocusGained = {
-                if (isLiveActive && !liveSession.isListening()) {
+                if (
+                    isLiveActive &&
+                    !liveSession.isListening()
+                ) {
                     liveSession.startListening()
                 }
             },
-            onFocusDucked = { ducked ->
-                // La salida mantiene el volumen del sistema.
+            onFocusDucked = { _ ->
+                // Android administra la atenuación del audio.
             },
             onFocusTransientLost = {
                 activeTurnId.incrementAndGet()
                 activeRequest.getAndSet(null)?.cancel()
                 voiceEngine.stop()
+
                 isSpeaking = false
                 isProcessing = false
+
                 statusText =
                     "Audio pausado temporalmente; esperando al sistema..."
             }
@@ -182,9 +176,7 @@ fun LiraVoiceConversationScreen(
         activeRequest.getAndSet(null)?.cancel()
 
         voiceEngine.stop()
-
         liveSession.stopListening()
-
         audioFocus.abandonFocus()
 
         LiraLiveForegroundService.stop(context)
@@ -200,6 +192,7 @@ fun LiraVoiceConversationScreen(
         if (isGroupArea && groupId.isNullOrBlank()) {
             errorMessage =
                 "No se recibió el identificador de la comunidad."
+
             statusText = "No se pudo iniciar LIRA LIVE"
             return
         }
@@ -208,9 +201,13 @@ fun LiraVoiceConversationScreen(
 
         val focusGranted = audioFocus.requestFocus()
 
-        if (!focusGranted && !audioFocus.isFocusRequested()) {
+        if (
+            !focusGranted &&
+            !audioFocus.isFocusRequested()
+        ) {
             errorMessage =
                 "Android no concedió el enfoque de audio."
+
             statusText = "No se pudo iniciar el audio"
             return
         }
@@ -255,32 +252,20 @@ fun LiraVoiceConversationScreen(
         isSpeaking = false
 
         val turnId = activeTurnId.incrementAndGet()
+
         activeRequest.getAndSet(null)?.cancel()
         voiceEngine.stop()
 
-        conversation.add(
-            VoiceLine(
-                role = "user",
-                content = cleanText
-            )
-        )
-
-        val history = conversation
-            .dropLast(1)
-            .map { line ->
-                LiraLiveMessage(
-                    role = line.role,
-                    content = line.content
-                )
-            }
-            .takeLast(30)
-
-        statusText = "LIRA está preparando su respuesta..."
+        statusText = "LIRA está pensando..."
 
         val request = LiraLiveApi.sendTurn(
             text = cleanText,
-            history = history,
-            area = if (isGroupArea) "groups" else "informatica",
+            history = emptyList(),
+            area = if (isGroupArea) {
+                "groups"
+            } else {
+                "informatica"
+            },
             groupId = groupId,
             onAssistantText = { assistantText ->
                 val cleanAssistantText = assistantText.trim()
@@ -290,13 +275,6 @@ fun LiraVoiceConversationScreen(
                     activeTurnId.get() == turnId &&
                     isLiveActive
                 ) {
-                    conversation.add(
-                        VoiceLine(
-                            role = "assistant",
-                            content = cleanAssistantText
-                        )
-                    )
-
                     statusText = "LIRA está preparando la voz..."
 
                     voiceEngine.speak(
@@ -317,7 +295,7 @@ fun LiraVoiceConversationScreen(
                             ) {
                                 isSpeaking = false
                                 isProcessing = false
-                                statusText = "LIRA respondió"
+                                statusText = "Te estoy escuchando..."
                             }
                         },
                         onError = { message ->
@@ -328,14 +306,15 @@ fun LiraVoiceConversationScreen(
                                 isSpeaking = false
                                 isProcessing = false
                                 errorMessage = message
-                                statusText = "No se pudo generar la voz de LIRA"
+                                statusText =
+                                    "No se pudo generar la voz de LIRA"
                             }
                         }
                     )
                 }
             },
             onAudioChunk = { _ ->
-                // Railway entrega texto; la voz se genera localmente en Android.
+                // El audio se genera localmente en Android.
             },
             onComplete = {
                 if (
@@ -352,10 +331,13 @@ fun LiraVoiceConversationScreen(
                         isLiveActive
                     ) {
                         voiceEngine.stop()
+
                         isSpeaking = false
                         isProcessing = false
+
                         errorMessage = message
-                        statusText = "No se pudo completar la respuesta"
+                        statusText =
+                            "No se pudo completar la respuesta"
                     }
                 }
             }
@@ -373,6 +355,7 @@ fun LiraVoiceConversationScreen(
             } else {
                 errorMessage =
                     "LIRA LIVE necesita permiso para utilizar el micrófono."
+
                 statusText = "Permiso de micrófono denegado"
             }
         }
@@ -392,8 +375,10 @@ fun LiraVoiceConversationScreen(
             )
         }
     }
-        LaunchedEffect(pendingTranscript) {
-        val transcript = pendingTranscript ?: return@LaunchedEffect
+
+    LaunchedEffect(pendingTranscript) {
+        val transcript = pendingTranscript
+            ?: return@LaunchedEffect
 
         pendingTranscript = null
         sendLiveTurn(transcript)
@@ -411,22 +396,19 @@ fun LiraVoiceConversationScreen(
             LiraLiveForegroundService.stop(context)
         }
     }
-
-
-    Surface(
+       Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 22.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .padding(top = 14.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
@@ -448,15 +430,15 @@ fun LiraVoiceConversationScreen(
                     Text(
                         "LIRA",
                         color = VoiceWhite,
-                        fontSize = 17.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
 
                     Text(
                         if (isGroupArea) {
-                            "LIRA LIVE · ${groupName ?: "Grupo"}"
+                            "LIVE · ${groupName ?: "Grupo"}"
                         } else {
-                            "LIRA LIVE · Conversación"
+                            "LIVE · Conversación"
                         },
                         color = VoiceMuted,
                         fontSize = 11.sp
@@ -466,109 +448,148 @@ fun LiraVoiceConversationScreen(
                 Spacer(Modifier.weight(1f))
 
                 if (isLiveActive) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(
+                                    VoiceLive,
+                                    CircleShape
+                                )
+                        )
+
+                        Spacer(Modifier.width(6.dp))
+
+                        Text(
+                            "EN VIVO",
+                            color = VoiceLive,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(230.dp)
+                            .background(
+                                VoiceGraphite,
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(
+                                    if (isSpeaking) {
+                                        194.dp
+                                    } else {
+                                        178.dp
+                                    }
+                                )
+                                .background(
+                                    VoiceCharcoal,
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(
+                                        if (isListening) {
+                                            148.dp
+                                        } else {
+                                            132.dp
+                                        }
+                                    )
+                                    .background(
+                                        VoiceGraphite,
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "L",
+                                    color = VoiceWhite,
+                                    fontSize = 76.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(30.dp))
+
                     Text(
-                        "LIVE",
-                        color = Color(0xFFE4777D),
-                        fontSize = 11.sp,
+                        "LIRA",
+                        color = VoiceWhite,
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.Bold
                     )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        statusText,
+                        color = VoiceSilver,
+                        fontSize = 14.sp
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Text(
+                        when {
+                            isSpeaking ->
+                                "Puedes interrumpirme cuando quieras."
+
+                            isListening ->
+                                "Habla con naturalidad. Te estoy escuchando."
+
+                            isProcessing ->
+                                "Estoy preparando una respuesta."
+
+                            isLiveActive ->
+                                "Conversación activa."
+
+                            else ->
+                                "Inicia una conversación por voz."
+                        },
+                        color = VoiceMuted,
+                        fontSize = 12.sp
+                    )
+
+                    if (errorMessage.isNotBlank()) {
+                        Spacer(Modifier.height(18.dp))
+
+                        Text(
+                            errorMessage,
+                            color = VoiceError,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
 
             Column(
                 modifier = Modifier
-                    .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .padding(bottom = 26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(25.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(116.dp)
-                        .background(
-                            VoiceGraphite,
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(88.dp)
-                            .background(
-                                VoiceCharcoal,
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "L",
-                            color = VoiceWhite,
-                            fontSize = 48.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                Text(
-                    "LIRA",
-                    color = VoiceWhite,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(6.dp))
-
-                Text(
-                    statusText,
-                    color = VoiceSilver,
-                    fontSize = 13.sp
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(72.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val bars = listOf(
-                        13, 22, 34, 19, 42, 26,
-                        15, 31, 43, 20, 34, 15,
-                        25, 38, 18, 29, 13
-                    )
-
-                    bars.forEach { height ->
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 3.dp)
-                                .width(4.dp)
-                                .height(
-                                    (if (
-                                        isListening ||
-                                        isProcessing ||
-                                        isSpeaking
-                                    ) {
-                                        height
-                                    } else {
-                                        height / 2
-                                    }).dp
-                                )
-                                .background(
-                                    VoiceMuted,
-                                    RoundedCornerShape(5.dp)
-                                )
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
                 Button(
                     onClick = {
                         if (isLiveActive) {
@@ -579,7 +600,7 @@ fun LiraVoiceConversationScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .height(58.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isLiveActive) {
                             Color(0xFF713B40)
@@ -588,186 +609,61 @@ fun LiraVoiceConversationScreen(
                         },
                         contentColor = VoiceWhite
                     ),
-                    shape = RoundedCornerShape(18.dp)
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(
                         if (isLiveActive) {
-                            "Finalizar conversación LIVE"
+                            "Finalizar conversación"
                         } else {
-                            "Iniciar conversación LIVE"
+                            "Iniciar conversación"
                         },
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
                 OutlinedButton(
                     onClick = {
                         activeTurnId.incrementAndGet()
+
                         activeRequest.getAndSet(null)?.cancel()
                         voiceEngine.stop()
+
                         isSpeaking = false
                         isProcessing = false
-                        statusText = "Respuesta interrumpida"
+
+                        statusText = if (isLiveActive) {
+                            "Respuesta interrumpida. Te escucho..."
+                        } else {
+                            "Respuesta interrumpida"
+                        }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
                     enabled = isSpeaking || isProcessing,
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = VoiceWhite
-                    )
-                ) {
-                    Text("Interrumpir respuesta")
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                if (conversation.isEmpty()) {
-                    Text(
-                        "Cuando inicies LIRA LIVE podrás hablar normalmente.",
-                        color = VoiceMuted,
-                        fontSize = 12.sp
-                    )
-
-                    Spacer(Modifier.height(7.dp))
-
-                    Text(
-                        "LIRA escucha desde el micrófono y responde con voz.",
-                        color = VoiceMuted,
-                        fontSize = 11.sp
-                    )
-                }
-
-                conversation.forEach { line ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 5.dp),
-                        horizontalArrangement = if (
-                            line.role == "user"
-                        ) {
-                            Arrangement.End
-                        } else {
-                            Arrangement.Start
-                        }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth(0.88f)
-                                .background(
-                                    if (line.role == "user") {
-                                        VoiceCharcoal
-                                    } else {
-                                        VoiceGraphite
-                                    },
-                                    RoundedCornerShape(17.dp)
-                                )
-                                .padding(13.dp)
-                        ) {
-                            Text(
-                                if (line.role == "user") {
-                                    "Tú"
-                                } else {
-                                    "LIRA"
-                                },
-                                color = VoiceSilver,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-
-                            Spacer(Modifier.height(5.dp))
-
-                            Text(
-                                line.content,
-                                color = VoiceWhite,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp
-                            )
-                        }
-                    }
-                }
-
-                if (isProcessing) {
-                    Spacer(Modifier.height(12.dp))
-
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = VoiceSilver,
-                        strokeWidth = 2.dp
-                    )
-                }
-
-                if (errorMessage.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-
-                    Text(
-                        errorMessage,
-                        color = VoiceError,
-                        fontSize = 12.sp
-                    )
-                }
-
-                Spacer(Modifier.height(20.dp))
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = messageText,
-                    onValueChange = { value ->
-                        messageText = value
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = isLiveActive && !isProcessing,
-                    placeholder = {
-                        Text(
-                            "Escribir a LIRA...",
-                            color = VoiceMuted
-                        )
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = VoiceWhite,
-                        unfocusedTextColor = VoiceWhite,
-                        focusedBorderColor = VoiceSilver,
-                        unfocusedBorderColor = VoiceCharcoal,
-                        cursorColor = VoiceWhite
+                        contentColor = VoiceWhite,
+                        disabledContentColor = VoiceMuted
                     ),
-                    shape = RoundedCornerShape(16.dp),
-                    maxLines = 3
+                    border = ButtonDefaults.outlinedButtonBorder
+                ) {
+                    Text(
+                        "Interrumpir a LIRA",
+                        fontSize = 13.sp
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    "La voz se procesa localmente en este dispositivo.",
+                    color = VoiceMuted,
+                    fontSize = 10.sp
                 )
-
-                Spacer(Modifier.width(8.dp))
-
-                Button(
-                    onClick = {
-                        val text = messageText.trim()
-
-                        if (text.isNotBlank()) {
-                            messageText = ""
-                            sendLiveTurn(text)
-                        }
-                    },
-                    enabled = isLiveActive &&
-                        !isProcessing &&
-                        messageText.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VoiceCharcoal,
-                        contentColor = VoiceWhite
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(
-                        horizontal = 15.dp,
-                        vertical = 15.dp
-                    )
-                ) {
-                    Text("Enviar")
-                }
             }
         }
     }
-}
+} 
