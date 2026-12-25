@@ -13,6 +13,9 @@ plugins {
 val openVoiceAssetsDir =
     layout.buildDirectory.dir("generated/openvoiceAssets")
 
+val supertonicAssetsDir =
+    layout.buildDirectory.dir("generated/supertonicAssets")
+
 val refEncoderFile = openVoiceAssetsDir.map {
     it.file("lira/voice/clone/openvoice-v2-int8/ref_encoder.onnx")
 }
@@ -20,6 +23,21 @@ val refEncoderFile = openVoiceAssetsDir.map {
 val converterFile = openVoiceAssetsDir.map {
     it.file("lira/voice/clone/openvoice-v2-int8/converter.onnx")
 }
+
+val supertonicModelDirectory =
+    supertonicAssetsDir.map {
+        it.dir("lira/voice/tts/sherpa-onnx-supertonic-3-tts-int8")
+    }
+
+val supertonicFiles = listOf(
+    "duration_predictor.int8.onnx",
+    "text_encoder.int8.onnx",
+    "vector_estimator.int8.onnx",
+    "vocoder.int8.onnx",
+    "tts.json",
+    "unicode_indexer.bin",
+    "voice.bin"
+)
 
 android {
     namespace = "com.lira.ai"
@@ -55,6 +73,7 @@ android {
     sourceSets {
         getByName("main") {
             assets.srcDir(openVoiceAssetsDir)
+            assets.srcDir(supertonicAssetsDir)
         }
     }
 
@@ -184,10 +203,171 @@ val downloadOpenVoiceModels = tasks.register("downloadOpenVoiceModels") {
     }
 }
 
+val downloadSupertonicModel = tasks.register("downloadSupertonicModel") {
+    outputs.dir(supertonicAssetsDir)
+
+    doLast {
+        val destinationDirectory =
+            supertonicModelDirectory.get().asFile
+
+        if (!destinationDirectory.exists() &&
+            !destinationDirectory.mkdirs()
+        ) {
+            throw GradleException(
+                "No se pudo crear el directorio Supertonic."
+            )
+        }
+
+        val allModelsAvailable = supertonicFiles.all { name ->
+            val file = File(destinationDirectory, name)
+            file.isFile && file.length() > 0L
+        }
+
+        if (allModelsAvailable) {
+            println(
+                "Supertonic 3: los siete recursos ya están preparados."
+            )
+        } else {
+            val archiveName =
+                "sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+
+            val archive = File(
+                temporaryDir,
+                archiveName
+            )
+
+            val extractionDirectory = File(
+                temporaryDir,
+                "supertonic-extracted"
+            )
+
+            archive.parentFile.mkdirs()
+            archive.deleteRecursively()
+            extractionDirectory.deleteRecursively()
+
+            if (!extractionDirectory.mkdirs()) {
+                throw GradleException(
+                    "No se pudo crear el directorio temporal Supertonic."
+                )
+            }
+
+            val address =
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$archiveName"
+
+            println("Supertonic 3: descargando paquete oficial INT8...")
+
+            val connection =
+                URL(address).openConnection() as HttpURLConnection
+
+            try {
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 30000
+                connection.readTimeout = 300000
+                connection.requestMethod = "GET"
+                connection.setRequestProperty(
+                    "User-Agent",
+                    "LIRA-Android-Build"
+                )
+
+                val status = connection.responseCode
+
+                if (status !in 200..299) {
+                    throw GradleException(
+                        "Error HTTP $status al descargar Supertonic 3."
+                    )
+                }
+
+                connection.inputStream.use { input ->
+                    archive.outputStream().buffered().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+
+            if (!archive.isFile || archive.length() <= 0L) {
+                throw GradleException(
+                    "El paquete Supertonic 3 está vacío o incompleto."
+                )
+            }
+
+            println("Supertonic 3: extrayendo los recursos...")
+
+            val process = ProcessBuilder(
+                "tar",
+                "-xjf",
+                archive.absolutePath,
+                "-C",
+                extractionDirectory.absolutePath
+            )
+                .redirectErrorStream(true)
+                .start()
+
+            val extractionOutput =
+                process.inputStream.bufferedReader().use {
+                    it.readText()
+                }
+
+            val exitCode = process.waitFor()
+
+            if (exitCode != 0) {
+                throw GradleException(
+                    "No se pudo extraer Supertonic 3: $extractionOutput"
+                )
+            }
+
+            val extractedModelDirectory = File(
+                extractionDirectory,
+                "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
+            )
+
+            if (!extractedModelDirectory.isDirectory) {
+                throw GradleException(
+                    "El paquete no contiene el directorio Supertonic esperado."
+                )
+            }
+
+            supertonicFiles.forEach { name ->
+                val source = File(extractedModelDirectory, name)
+                val destination = File(destinationDirectory, name)
+
+                if (!source.isFile || source.length() <= 0L) {
+                    throw GradleException(
+                        "Falta el recurso Supertonic: $name"
+                    )
+                }
+
+                source.copyTo(destination, overwrite = true)
+
+                println(
+                    "Supertonic preparado: $name (${destination.length()} bytes)"
+                )
+            }
+
+            archive.delete()
+            extractionDirectory.deleteRecursively()
+        }
+
+        supertonicFiles.forEach { name ->
+            val file = File(destinationDirectory, name)
+
+            check(file.isFile && file.length() > 0L) {
+                "FALLO: recurso Supertonic ausente o vacío: $name"
+            }
+        }
+
+        println(
+            "Supertonic 3: los siete recursos están preparados para el APK."
+        )
+    }
+}
+
 tasks.matching {
     it.name == "preBuild"
 }.configureEach {
     dependsOn(downloadOpenVoiceModels)
+    dependsOn(downloadSupertonicModel)
 }
 
 tasks.matching {
@@ -200,16 +380,16 @@ tasks.matching {
             .asFile
 
         check(apkFile.isFile) {
-            "No se encontró el APK para verificar OpenVoice."
+            "No se encontró el APK para verificar los modelos."
         }
 
         ZipFile(apkFile).use { apk ->
-            val expectedModels = listOf(
+            val expectedOpenVoiceModels = listOf(
                 "assets/lira/voice/clone/openvoice-v2-int8/ref_encoder.onnx" to 500_000L,
                 "assets/lira/voice/clone/openvoice-v2-int8/converter.onnx" to 25_000_000L
             )
 
-            expectedModels.forEach { (entryName, minimumBytes) ->
+            expectedOpenVoiceModels.forEach { (entryName, minimumBytes) ->
                 val entry = apk.getEntry(entryName)
 
                 check(
@@ -223,9 +403,29 @@ tasks.matching {
                     "VERIFICADO EN APK: $entryName (${entry.size} bytes)"
                 )
             }
+
+            supertonicFiles.forEach { name ->
+                val entryName =
+                    "assets/lira/voice/tts/sherpa-onnx-supertonic-3-tts-int8/$name"
+
+                val entry = apk.getEntry(entryName)
+
+                check(
+                    entry != null &&
+                    entry.size > 0L
+                ) {
+                    "FALLO: falta Supertonic 3 dentro del APK: $entryName"
+                }
+
+                println(
+                    "VERIFICADO EN APK: $entryName (${entry.size} bytes)"
+                )
+            }
         }
 
-        println("LIRA: los dos modelos OpenVoice están dentro del APK.")
+        println(
+            "LIRA: OpenVoice y los siete recursos Supertonic están dentro del APK."
+        )
     }
 }
 
