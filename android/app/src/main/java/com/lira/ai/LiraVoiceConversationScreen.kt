@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import android.Manifest
@@ -393,12 +392,11 @@ fun LiraVoiceConversationScreen(
             )
         }
     }
-
-    LaunchedEffect(pendingTranscript) {
+        LaunchedEffect(pendingTranscript) {
         val transcript = pendingTranscript ?: return@LaunchedEffect
 
         pendingTranscript = null
-        
+        sendLiveTurn(transcript)
     }
 
     DisposableEffect(Unit) {
@@ -413,8 +411,8 @@ fun LiraVoiceConversationScreen(
             LiraLiveForegroundService.stop(context)
         }
     }
-    
-    
+
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
@@ -773,4 +771,3 @@ fun LiraVoiceConversationScreen(
         }
     }
 }
-
