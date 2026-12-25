@@ -441,28 +441,216 @@ async function deleteVoice(voice, button) {
 }
 
 function resampleAudio(input, inputRate, outputRate) {
+  if (!(input instanceof Float32Array) || !input.length) {
+    throw new Error("No hay muestras válidas para remuestrear.");
+  }
+
   if (inputRate === outputRate) {
     return new Float32Array(input);
   }
 
-  const ratio = inputRate / outputRate;
-  const outputLength = Math.floor(input.length / ratio);
+  if (!(inputRate > 0) || !(outputRate > 0)) {
+    throw new Error("La frecuencia de muestreo del WAV no es válida.");
+  }
+
+  // Remuestreo sinc con ventana Blackman y corte antialias.
+  const ratio = outputRate / inputRate;
+  const outputLength = Math.max(1, Math.round(input.length * ratio));
   const output = new Float32Array(outputLength);
+  const cutoff = Math.min(1, ratio) * 0.94;
+  const radius = 48;
 
-  for (let i = 0; i < outputLength; i++) {
-    const position = i * ratio;
-    const left = Math.floor(position);
-    const right = Math.min(left + 1, input.length - 1);
-    const fraction = position - left;
+  for (let outIndex = 0; outIndex < outputLength; outIndex++) {
+    const sourcePosition = outIndex / ratio;
+    const center = Math.floor(sourcePosition);
+    let weighted = 0;
+    let weightSum = 0;
 
-    output[i] =
-      input[left] * (1 - fraction) +
-      input[right] * fraction;
+    for (let tap = -radius + 1; tap <= radius; tap++) {
+      const sourceIndex = center + tap;
+
+      if (sourceIndex < 0 || sourceIndex >= input.length) {
+        continue;
+      }
+
+      const distance = sourcePosition - sourceIndex;
+      const normalized = distance / radius;
+
+      if (Math.abs(normalized) >= 1) continue;
+
+      const x = Math.PI * distance * cutoff;
+      const sinc = Math.abs(x) < 1e-8
+        ? 1
+        : Math.sin(x) / x;
+
+      const window = 0.42 +
+        0.5 * Math.cos(Math.PI * normalized) +
+        0.08 * Math.cos(2 * Math.PI * normalized);
+
+      const weight = cutoff * sinc * window;
+
+      weighted += input[sourceIndex] * weight;
+      weightSum += weight;
+    }
+
+    output[outIndex] = weightSum
+      ? weighted / weightSum
+      : 0;
   }
 
   return output;
 }
 
+function readWavSamples(buffer) {
+  const view = new DataView(buffer);
+
+  if (
+    view.byteLength < 44 ||
+    view.getUint32(0, false) !== 0x52494646 ||
+    view.getUint32(8, false) !== 0x57415645
+  ) {
+    throw new Error(
+      "El archivo no contiene una estructura WAV RIFF válida."
+    );
+  }
+
+  let offset = 12;
+  let format = null;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  while (offset + 8 <= view.byteLength) {
+    const chunkId = view.getUint32(offset, false);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const start = offset + 8;
+
+    if (start + chunkSize > view.byteLength) {
+      throw new Error("El WAV contiene un bloque truncado.");
+    }
+
+    if (chunkId === 0x666d7420) {
+      if (chunkSize < 16) {
+        throw new Error("El encabezado WAV está incompleto.");
+      }
+
+      let audioFormat = view.getUint16(start, true);
+      const channels = view.getUint16(start + 2, true);
+      const sampleRate = view.getUint32(start + 4, true);
+      const blockAlign = view.getUint16(start + 12, true);
+      const bitsPerSample = view.getUint16(start + 14, true);
+
+      if (audioFormat === 0xfffe && chunkSize >= 40) {
+        audioFormat = view.getUint16(start + 24, true);
+      }
+
+      format = {
+        audioFormat,
+        channels,
+        sampleRate,
+        blockAlign,
+        bitsPerSample
+      };
+    } else if (chunkId === 0x64617461) {
+      dataOffset = start;
+      dataSize = chunkSize;
+    }
+
+    offset = start + chunkSize + (chunkSize & 1);
+  }
+
+  if (!format || dataOffset < 0) {
+    throw new Error("El WAV no contiene formato o datos de audio.");
+  }
+
+  const {
+    audioFormat,
+    channels,
+    sampleRate,
+    blockAlign,
+    bitsPerSample
+  } = format;
+
+  if (!channels || channels > 8 || !sampleRate || !blockAlign) {
+    throw new Error("El WAV declara canales o frecuencia no válidos.");
+  }
+
+  if (![1, 3].includes(audioFormat)) {
+    throw new Error("Formato WAV no compatible: usa PCM o IEEE Float.");
+  }
+
+  if (
+    audioFormat === 1 &&
+    ![8, 16, 24, 32].includes(bitsPerSample)
+  ) {
+    throw new Error("Profundidad PCM no compatible.");
+  }
+
+  if (
+    audioFormat === 3 &&
+    ![32, 64].includes(bitsPerSample)
+  ) {
+    throw new Error("Formato IEEE Float no compatible.");
+  }
+
+  const bytesPerSample = bitsPerSample / 8;
+
+  if (blockAlign < channels * bytesPerSample) {
+    throw new Error("La alineación de muestras del WAV es incorrecta.");
+  }
+
+  const frames = Math.floor(dataSize / blockAlign);
+
+  if (!frames) {
+    throw new Error("El WAV no contiene muestras.");
+  }
+
+  const mono = new Float32Array(frames);
+
+  for (let frame = 0; frame < frames; frame++) {
+    let mixed = 0;
+
+    for (let channel = 0; channel < channels; channel++) {
+      const position =
+        dataOffset + frame * blockAlign + channel * bytesPerSample;
+
+      let sample;
+
+      if (audioFormat === 3 && bitsPerSample === 32) {
+        sample = view.getFloat32(position, true);
+      } else if (audioFormat === 3 && bitsPerSample === 64) {
+        sample = view.getFloat64(position, true);
+      } else if (bitsPerSample === 8) {
+        sample = (view.getUint8(position) - 128) / 128;
+      } else if (bitsPerSample === 16) {
+        sample = view.getInt16(position, true) / 32768;
+      } else if (bitsPerSample === 24) {
+        let value = view.getUint8(position) |
+          (view.getUint8(position + 1) << 8) |
+          (view.getUint8(position + 2) << 16);
+
+        if (value & 0x800000) value |= 0xff000000;
+
+        sample = value / 8388608;
+      } else {
+        sample = view.getInt32(position, true) / 2147483648;
+      }
+
+      if (!Number.isFinite(sample)) {
+        throw new Error("El WAV contiene muestras no numéricas.");
+      }
+
+      mixed += Math.max(-1, Math.min(1, sample)) / channels;
+    }
+
+    mono[frame] = mixed;
+  }
+
+  return {
+    samples: mono,
+    sampleRate,
+    duration: frames / sampleRate
+  };
+}
 function fftReal(input) {
   const n = input.length;
   const real = new Float64Array(input);
@@ -521,15 +709,12 @@ function fftReal(input) {
 
   return { real, imaginary };
 }
+
 function reflectIndex(index, length) {
-  if (length < 2) {
-    return 0;
-  }
+  if (length < 2) return 0;
 
   while (index < 0 || index >= length) {
-    if (index < 0) {
-      index = -index;
-    }
+    if (index < 0) index = -index;
 
     if (index >= length) {
       index = 2 * length - 2 - index;
@@ -716,78 +901,38 @@ async function readWavFile(file) {
     );
   }
 
-  const AudioContextClass =
-    window.AudioContext || window.webkitAudioContext;
+  const buffer = await file.arrayBuffer();
+  const decoded = readWavSamples(buffer);
 
-  if (!AudioContextClass) {
+  if (decoded.duration > MAX_AUDIO_SECONDS) {
     throw new Error(
-      "Este navegador no admite procesamiento de audio."
+      "La grabación no puede superar los 60 segundos."
     );
   }
 
-  const context = new AudioContextClass();
-
-  try {
-    const buffer = await file.arrayBuffer();
-    const decoded = await context.decodeAudioData(buffer);
-
-    if (decoded.duration > MAX_AUDIO_SECONDS) {
-      throw new Error(
-        "La grabación no puede superar los 60 segundos."
-      );
-    }
-
-    if (decoded.duration < 3) {
-      throw new Error(
-        "La grabación debe durar al menos 3 segundos."
-      );
-    }
-
-    let mono;
-
-    if (decoded.numberOfChannels === 1) {
-      mono = new Float32Array(
-        decoded.getChannelData(0)
-      );
-    } else {
-      mono = new Float32Array(decoded.length);
-
-      for (
-        let channel = 0;
-        channel < decoded.numberOfChannels;
-        channel++
-      ) {
-        const channelData =
-          decoded.getChannelData(channel);
-
-        for (let i = 0; i < decoded.length; i++) {
-          mono[i] +=
-            channelData[i] /
-            decoded.numberOfChannels;
-        }
-      }
-    }
-
-    const samples = resampleAudio(
-      mono,
-      decoded.sampleRate,
-      TARGET_SAMPLE_RATE
+  if (decoded.duration < 3) {
+    throw new Error(
+      "La grabación debe durar al menos 3 segundos."
     );
-
-    if (!samples.length) {
-      throw new Error(
-        "No se pudieron obtener muestras de audio."
-      );
-    }
-
-    return {
-      samples,
-      duration: decoded.duration,
-      sampleRate: TARGET_SAMPLE_RATE
-    };
-  } finally {
-    await context.close();
   }
+
+  const samples = resampleAudio(
+    decoded.samples,
+    decoded.sampleRate,
+    TARGET_SAMPLE_RATE
+  );
+
+  if (!samples.length) {
+    throw new Error(
+      "No se pudieron obtener muestras de audio."
+    );
+  }
+
+  return {
+    samples,
+    duration: decoded.duration,
+    sampleRate: TARGET_SAMPLE_RATE
+  };
 }
 
 function validateEmbedding(values) {
@@ -826,8 +971,7 @@ function validateEmbedding(values) {
     );
   }
 
-  // No normalizar L2: se conserva la salida original
-  // del encoder OpenVoice V2.
+  // Conservar la salida original del encoder.
   return output;
 }
 
