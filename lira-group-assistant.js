@@ -299,7 +299,7 @@ async function writeStateFile(file, state) {
     );
 
     await fs.promises.rename(temporary, file);
-      } catch (error) {
+  } catch (error) {
     await fs.promises.rm(temporary, {
       force: true
     }).catch(() => {});
@@ -314,6 +314,7 @@ async function writeStateFile(file, state) {
     );
   }
 }
+
 function createGroupAssistant(options = {}) {
   const authorize = options.authorize;
   const streamAI = options.streamAI || askAIStream;
@@ -389,6 +390,7 @@ function createGroupAssistant(options = {}) {
       'actorId',
       MAX_ACTOR_ID_LENGTH
     );
+    
 
     groupName = requireText(
       groupName,
@@ -397,32 +399,8 @@ function createGroupAssistant(options = {}) {
     );
 
     await requireAdmin(groupId, actorId);
-
+    
     return withGroupLock(groupId, async file => {
-      let state = await readStateFile(file, groupId);
-
-      if (!state) {
-        state = createDefaultState(
-          groupId,
-          groupName,
-          actorId
-        );
-
-        await writeStateFile(file, state);
-      } else {
-        state.name = groupName;
-
-        if (!state.admins.includes(actorId)) {
-          state.admins.push(actorId);
-        }
-
-        await writeStateFile(file, state);
-      }
-
-      return publicGroupState(state);
-    });
-  }
-  
       let state = await readStateFile(file, groupId);
 
       if (!state) {
@@ -824,9 +802,8 @@ function createGroupAssistant(options = {}) {
         enabled: false,
         reply: 'El asistente de LIRA está desactivado en este grupo.'
       };
-      
     }
-
+    
     const groupMemoryId = getGroupMemoryId(groupId);
 
     const groupContext = [
@@ -1041,7 +1018,7 @@ function createGroupAssistant(options = {}) {
       signal
     });
   }
-
+  
   async function createGroupTask({
     groupId,
     actorId,
@@ -1231,7 +1208,7 @@ function createGroupAssistant(options = {}) {
         'El asistente no está activo en este grupo.'
       );
     }
-    
+
     const groupMemoryId = getGroupMemoryId(groupId);
     const groupMemory = readMemory(groupMemoryId);
 
@@ -1288,6 +1265,5 @@ module.exports = {
   GROUP_ALLOWED_TOOLS
 };
 
-
-
   
+
