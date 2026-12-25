@@ -17,6 +17,13 @@ const store = createVoiceLibraryStore();
 
 const MAX_BASE64_LENGTH = Math.ceil(EMBEDDING_BYTES / 3) * 4;
 
+const VOICE_ENCODER_URL =
+  'https://huggingface.co/moonbox-dev/OpenVoiceV2-ONNX/resolve/main/int8/ref_encoder.onnx';
+
+const MAX_ENCODER_BYTES = 10 * 1024 * 1024;
+
+let encoderBufferPromise = null;
+
 router.use('/lira-voice', requireAuth, requireAdmin);
 
 router.use('/lira-voice', (req, res, next) => {
@@ -24,6 +31,89 @@ router.use('/lira-voice', (req, res, next) => {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   next();
+});
+
+// Descarga el encoder desde el servidor para evitar
+// bloqueos CORS y redirecciones externas en el navegador.
+router.get('/lira-voice/model', async (req, res) => {
+  try {
+    if (!encoderBufferPromise) {
+      encoderBufferPromise = (async () => {
+        const upstream = await fetch(VOICE_ENCODER_URL, {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(45000)
+        });
+
+        if (!upstream.ok) {
+          throw new Error(
+            `El repositorio del modelo respondió HTTP ${upstream.status}.`
+          );
+        }
+
+        const declaredSize = Number(
+          upstream.headers.get('content-length') || 0
+        );
+
+        if (declaredSize > MAX_ENCODER_BYTES) {
+          throw new Error(
+            'El modelo supera el tamaño permitido.'
+          );
+        }
+
+        const buffer = Buffer.from(
+          await upstream.arrayBuffer()
+        );
+
+        if (
+          !buffer.length ||
+          buffer.length > MAX_ENCODER_BYTES
+        ) {
+          throw new Error(
+            'El modelo descargado está vacío o supera el tamaño permitido.'
+          );
+        }
+
+        return buffer;
+      })().catch(error => {
+        encoderBufferPromise = null;
+        throw error;
+      });
+    }
+
+    const model = await encoderBufferPromise;
+
+    res.setHeader(
+      'Content-Type',
+      'application/octet-stream'
+    );
+
+    res.setHeader(
+      'Content-Length',
+      String(model.length)
+    );
+
+    res.setHeader(
+      'Cache-Control',
+      'private, max-age=86400'
+    );
+
+    res.setHeader(
+      'X-Content-Type-Options',
+      'nosniff'
+    );
+
+    return res.status(200).send(model);
+  } catch (error) {
+    console.error(
+      '[LIRA_VOICE_MODEL_ERROR]',
+      error.message
+    );
+
+    return res.status(502).json({
+      success: false,
+      error: 'LIRA no pudo obtener el modelo vocal desde el repositorio.'
+    });
+  }
 });
 
 function sendError(res, error) {
