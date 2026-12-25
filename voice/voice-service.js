@@ -398,10 +398,13 @@ function createVoiceService({
     messages,
     user,
     area = 'informatica',
+    
     groupId = null,
-    adminOnly = false
+    adminOnly = false,
+    signal
   } = {}) {
     validateUser(user);
+    checkCancellation(signal);
 
     const turn = getLastUserTurn(messages);
     let reply;
@@ -416,8 +419,14 @@ function createVoiceService({
       const result = await processInformaticaMessage(
         turn.message,
         turn.history,
-        user
+        user,
+        {
+          area: 'informatica',
+          signal
+        }
       );
+
+      checkCancellation(signal);
 
       reply = typeof result === 'string'
         ? result
@@ -446,6 +455,8 @@ function createVoiceService({
         message: turn.message,
         adminOnly: adminOnly === true
       });
+
+      checkCancellation(signal);
 
       reply = !result || result.enabled !== true
         ? result?.reply || 'LIRA no está disponible en este grupo.'
@@ -482,7 +493,8 @@ function createVoiceService({
       }]
     };
   }
-    /*
+
+  /*
    * Streaming REAL del cerebro de LIRA.
    *
    * Los fragmentos llegan directamente desde el motor
@@ -529,7 +541,10 @@ function createVoiceService({
         turn.history,
         user,
         onChunk,
-        { signal }
+        {
+          signal,
+          area: 'informatica'
+        }
       ];
 
     } else if (area === 'groups') {
@@ -671,7 +686,8 @@ function createVoiceService({
       messages,
       user,
       area,
-      groupId
+      groupId,
+      signal
     });
 
     const reply =
