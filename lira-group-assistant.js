@@ -1,3 +1,4 @@
+
 'use strict';
 
 const fs = require('fs');
@@ -421,6 +422,30 @@ function createGroupAssistant(options = {}) {
       return publicGroupState(state);
     });
   }
+  
+      let state = await readStateFile(file, groupId);
+
+      if (!state) {
+        state = createDefaultState(
+          groupId,
+          groupName,
+          actorId
+        );
+
+        await writeStateFile(file, state);
+      } else {
+        state.name = groupName;
+
+        if (!state.admins.includes(actorId)) {
+          state.admins.push(actorId);
+        }
+
+        await writeStateFile(file, state);
+      }
+
+      return publicGroupState(state);
+    });
+  }
 
   function publicGroupState(state) {
     return {
@@ -598,7 +623,7 @@ function createGroupAssistant(options = {}) {
 
     if (!candidateRole.isMember) {
       throw new Error(
-               'La persona que quieres autorizar debe pertenecer al grupo.'
+        'La persona que quieres autorizar debe pertenecer al grupo.'
       );
     }
 
@@ -620,7 +645,8 @@ function createGroupAssistant(options = {}) {
       return publicGroupState(state);
     });
   }
-   async function removeGroupAdmin({
+
+  async function removeGroupAdmin({
     groupId,
     actorId,
     adminId
@@ -798,6 +824,7 @@ function createGroupAssistant(options = {}) {
         enabled: false,
         reply: 'El asistente de LIRA está desactivado en este grupo.'
       };
+      
     }
 
     const groupMemoryId = getGroupMemoryId(groupId);
@@ -850,6 +877,7 @@ function createGroupAssistant(options = {}) {
           groupMemoryId,
           onChunk,
           {
+            area: 'grupos',
             allowedTools,
             systemContext: groupContext,
             signal
@@ -862,6 +890,7 @@ function createGroupAssistant(options = {}) {
         snapshot.history,
         groupMemoryId,
         {
+          area: 'grupos',
           allowedTools,
           systemContext: groupContext
         }
@@ -898,7 +927,7 @@ function createGroupAssistant(options = {}) {
           }
         },
         runAssistant
-              );
+      );
     } else {
       reply = await runAssistant();
     }
@@ -1198,11 +1227,11 @@ function createGroupAssistant(options = {}) {
     );
 
     if (!state || !state.enabled) {
-           throw new Error(
+      throw new Error(
         'El asistente no está activo en este grupo.'
       );
     }
-
+    
     const groupMemoryId = getGroupMemoryId(groupId);
     const groupMemory = readMemory(groupMemoryId);
 
@@ -1257,4 +1286,8 @@ module.exports = {
   createGroupAssistant,
   getGroupMemoryId,
   GROUP_ALLOWED_TOOLS
-}; 
+};
+
+
+
+  
