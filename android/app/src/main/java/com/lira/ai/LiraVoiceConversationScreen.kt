@@ -86,6 +86,18 @@ fun LiraVoiceConversationScreen(
         AtomicReference<LiraLiveApiRequest?>(null)
     }
 
+    val queuedSpeechSegments = remember {
+        AtomicLong(0L)
+    }
+
+    val streamFinished = remember {
+        AtomicReference(false)
+    }
+
+    val speechChunkBuffer = remember {
+        StringBuilder()
+    }
+
     val voiceEngine = remember(context) {
         LiraSherpaTts(context)
     }
@@ -107,6 +119,9 @@ fun LiraVoiceConversationScreen(
                 activeRequest.getAndSet(null)?.cancel()
 
                 voiceEngine.stop()
+                speechChunkBuffer.setLength(0)
+                queuedSpeechSegments.set(0L)
+                streamFinished.set(false)
 
                 isSpeaking = false
                 isProcessing = false
@@ -163,13 +178,128 @@ fun LiraVoiceConversationScreen(
         )
     }
 
-    fun stopLive() {
+    fun finishLiveTurnIfReady(turnId: Long) {
+        if (
+            activeTurnId.get() != turnId ||
+            !isLiveActive ||
+            !streamFinished.get() ||
+            queuedSpeechSegments.get() > 0L
+        ) {
+            return
+        }
+
+        isSpeaking = false
+        isProcessing = false
+        statusText = "Te estoy escuchando..."
+
+        if (!liveSession.isListening()) {
+            liveSession.startListening()
+        }
+    }
+
+    fun enqueueSpeechSegment(segment: String, turnId: Long) {
+        val cleanSegment = segment.trim()
+
+        if (
+            cleanSegment.isBlank() ||
+            activeTurnId.get() != turnId ||
+            !isLiveActive
+        ) {
+            return
+        }
+
+        queuedSpeechSegments.incrementAndGet()
+        statusText = "LIRA está preparando la voz..."
+
+        voiceEngine.speak(
+            text = cleanSegment,
+            onStarted = {
+                if (
+                    activeTurnId.get() == turnId &&
+                    isLiveActive
+                ) {
+                    isSpeaking = true
+                    statusText = "LIRA está hablando..."
+                }
+            },
+            onCompleted = {
+                if (activeTurnId.get() == turnId && isLiveActive) {
+                    val remaining = queuedSpeechSegments.decrementAndGet()
+                        .coerceAtLeast(0L)
+                    if (remaining == 0L && streamFinished.get()) {
+                        finishLiveTurnIfReady(turnId)
+                    }
+                }
+            },
+            onError = { message ->
+                if (
+                    activeTurnId.get() == turnId &&
+                    isLiveActive
+                ) {
+                    voiceEngine.stop()
+                    queuedSpeechSegments.set(0L)
+                    streamFinished.set(true)
+                    speechChunkBuffer.setLength(0)
+                    isSpeaking = false
+                    isProcessing = false
+                    errorMessage = message
+                    statusText = "No se pudo generar la voz de LIRA"
+                }
+            }
+        )
+    }
+
+    fun flushReadySpeechSegments(turnId: Long, flushRemainder: Boolean = false) {
+        while (speechChunkBuffer.isNotEmpty()) {
+            var boundary = -1
+            for (index in 0 until speechChunkBuffer.length) {
+                val character = speechChunkBuffer[index]
+                val isSentenceEnd = character == '.' ||
+                    character == '!' ||
+                    character == '?' ||
+                    character == '…'
+                val hasBoundary = index == speechChunkBuffer.lastIndex ||
+                    speechChunkBuffer[index + 1].isWhitespace()
+
+                if (isSentenceEnd && hasBoundary) {
+                    boundary = index + 1
+                    break
+                }
+            }
+
+            if (boundary < 0 && !flushRemainder) {
+                return
+            }
+
+            val end = if (boundary >= 0) boundary else speechChunkBuffer.length
+            val segment = speechChunkBuffer.substring(0, end).trim()
+            speechChunkBuffer.delete(0, end)
+
+            if (segment.isNotBlank()) {
+                enqueueSpeechSegment(segment, turnId)
+            }
+
+            while (speechChunkBuffer.isNotEmpty() &&
+                speechChunkBuffer[0].isWhitespace()
+            ) {
+                speechChunkBuffer.deleteCharAt(0)
+            }
+
+            if (boundary < 0) {
+                return
+            }
+        }
+    }
+        fun stopLive() {
         isLiveActive = false
         isListening = false
         isProcessing = false
         isSpeaking = false
 
         pendingTranscript = null
+        speechChunkBuffer.setLength(0)
+        queuedSpeechSegments.set(0L)
+        streamFinished.set(false)
 
         activeTurnId.incrementAndGet()
 
@@ -255,6 +385,9 @@ fun LiraVoiceConversationScreen(
 
         activeRequest.getAndSet(null)?.cancel()
         voiceEngine.stop()
+        speechChunkBuffer.setLength(0)
+        queuedSpeechSegments.set(0L)
+        streamFinished.set(false)
 
         statusText = "LIRA está pensando..."
 
@@ -268,49 +401,23 @@ fun LiraVoiceConversationScreen(
             },
             groupId = groupId,
             onAssistantText = { assistantText ->
-                val cleanAssistantText = assistantText.trim()
-
+                // El texto final se conserva para validar el cierre.
+                // La voz se alimenta exclusivamente con fragmentos SSE.
                 if (
-                    cleanAssistantText.isNotBlank() &&
+                    assistantText.isBlank() &&
+                    activeTurnId.get() == turnId
+                ) {
+                    errorMessage = "LIRA terminó sin contenido de voz."
+                }
+            },
+            onAssistantChunk = { chunk ->
+                if (
+                    chunk.isNotBlank() &&
                     activeTurnId.get() == turnId &&
                     isLiveActive
                 ) {
-                    statusText = "LIRA está preparando la voz..."
-
-                    voiceEngine.speak(
-                        text = cleanAssistantText,
-                        onStarted = {
-                            if (
-                                activeTurnId.get() == turnId &&
-                                isLiveActive
-                            ) {
-                                isSpeaking = true
-                                statusText = "LIRA está hablando..."
-                            }
-                        },
-                        onCompleted = {
-                            if (
-                                activeTurnId.get() == turnId &&
-                                isLiveActive
-                            ) {
-                                isSpeaking = false
-                                isProcessing = false
-                                statusText = "Te estoy escuchando..."
-                            }
-                        },
-                        onError = { message ->
-                            if (
-                                activeTurnId.get() == turnId &&
-                                isLiveActive
-                            ) {
-                                isSpeaking = false
-                                isProcessing = false
-                                errorMessage = message
-                                statusText =
-                                    "No se pudo generar la voz de LIRA"
-                            }
-                        }
-                    )
+                    speechChunkBuffer.append(chunk)
+                    flushReadySpeechSegments(turnId)
                 }
             },
             onAudioChunk = { _ ->
@@ -321,7 +428,17 @@ fun LiraVoiceConversationScreen(
                     activeTurnId.get() == turnId &&
                     isLiveActive
                 ) {
-                    statusText = "LIRA está preparando la voz..."
+                    flushReadySpeechSegments(
+                        turnId = turnId,
+                        flushRemainder = true
+                    )
+                    streamFinished.set(true)
+
+                    if (queuedSpeechSegments.get() == 0L) {
+                        finishLiveTurnIfReady(turnId)
+                    } else {
+                        statusText = "LIRA está hablando..."
+                    }
                 }
             },
             onError = { message ->
@@ -331,6 +448,9 @@ fun LiraVoiceConversationScreen(
                         isLiveActive
                     ) {
                         voiceEngine.stop()
+                        speechChunkBuffer.setLength(0)
+                        queuedSpeechSegments.set(0L)
+                        streamFinished.set(true)
 
                         isSpeaking = false
                         isProcessing = false
@@ -396,7 +516,8 @@ fun LiraVoiceConversationScreen(
             LiraLiveForegroundService.stop(context)
         }
     }
-       Surface(
+
+    Surface(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
     ) {
@@ -583,8 +704,7 @@ fun LiraVoiceConversationScreen(
                     }
                 }
             }
-
-            Column(
+                        Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 26.dp),
@@ -627,6 +747,9 @@ fun LiraVoiceConversationScreen(
                 OutlinedButton(
                     onClick = {
                         activeTurnId.incrementAndGet()
+                        speechChunkBuffer.setLength(0)
+                        queuedSpeechSegments.set(0L)
+                        streamFinished.set(false)
 
                         activeRequest.getAndSet(null)?.cancel()
                         voiceEngine.stop()
@@ -666,4 +789,5 @@ fun LiraVoiceConversationScreen(
             }
         }
     }
-} 
+}
+    
