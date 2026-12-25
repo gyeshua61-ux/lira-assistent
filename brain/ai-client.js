@@ -397,7 +397,7 @@ async function requestAI(provider, config, messages, options = {}) {
   const apiKey = providerConfig.apiKey;
   const model = providerConfig.model;
   const url = PROVIDER_URLS[provider];
-
+  
   if (!url || !apiKey || !model) {
     throw new Error(`El proveedor ${provider} no está configurado.`);
   }
@@ -798,6 +798,7 @@ async function runProvider(
       provider,
       config,
       conversation,
+      
       {
         forceTool:
           forceMemorySave && round === 0
@@ -974,7 +975,14 @@ async function askAI(message, history = [], userId, options = {}) {
   );
 
   const baseSystemPrompt =
-    buildSystemPrompt({ uid: userId }) + memoryContext;
+    buildSystemPrompt(
+      { uid: userId },
+      {
+        area: options.area,
+        message,
+        history
+      }
+    ) + memoryContext;
 
   const additionalContext = systemContext
     ? [
