@@ -161,8 +161,6 @@ function estimateTextTokens(value) {
 
   if (typeof value === 'string') {
     if (!value) return 0;
-
-    // Estimación conservadora para texto general.
     return Math.ceil(value.length / 3.5);
   }
 
@@ -198,42 +196,39 @@ function estimateTokens(messages) {
     0
   );
 
-  // Margen para separadores, roles y estructura del protocolo.
   return Math.ceil(contentTokens * 1.08) + normalized.length * 4;
 }
 
 function trimMessagesToBudget(messages, maxInputTokens) {
   const original = normalizeMessages(messages);
+
   const budget = readPositiveInteger(
     maxInputTokens,
     DEFAULTS.maxInputTokens
   );
 
-  let result = [...original];
-  let estimatedTokens = estimateTokens(result);
+  let estimatedTokens = estimateTokens(original);
 
   if (estimatedTokens <= budget) {
     return {
-      messages: result,
+      messages: [...original],
       estimatedTokens,
       trimmed: false,
     };
   }
 
-  const systemIndexes = new Set();
+  const protectedIndexes = new Set();
   let lastUserIndex = -1;
 
   original.forEach((message, index) => {
     if (message.role === 'system') {
-      systemIndexes.add(index);
+      protectedIndexes.add(index);
     }
 
     if (message.role === 'user') {
       lastUserIndex = index;
     }
   });
-
-  const protectedIndexes = new Set(systemIndexes);
 
   if (lastUserIndex >= 0) {
     protectedIndexes.add(lastUserIndex);
@@ -243,16 +238,23 @@ function trimMessagesToBudget(messages, maxInputTokens) {
     .map((_, index) => index)
     .filter(index => !protectedIndexes.has(index));
 
-  // Se elimina primero el historial más antiguo.
+  const removedIndexes = new Set();
+
   for (const index of removableIndexes) {
     if (estimatedTokens <= budget) break;
 
-    result = result.filter(
-      (_, currentIndex) => currentIndex !== index
+    removedIndexes.add(index);
+
+    const candidate = original.filter(
+      (_, currentIndex) => !removedIndexes.has(currentIndex)
     );
 
-    estimatedTokens = estimateTokens(result);
+    estimatedTokens = estimateTokens(candidate);
   }
+
+  const result = original.filter(
+    (_, index) => !removedIndexes.has(index)
+  );
 
   if (estimatedTokens > budget) {
     throw new ApiRegulatorLimitError(
@@ -265,7 +267,7 @@ function trimMessagesToBudget(messages, maxInputTokens) {
   return {
     messages: result,
     estimatedTokens,
-    trimmed: result.length !== original.length,
+    trimmed: removedIndexes.size > 0,
   };
 }
 
@@ -416,6 +418,7 @@ async function acquire(provider, estimatedInputTokens, options = {}) {
 
       state.active += 1;
       state.requests.push(now);
+
       state.reservations.set(id, {
         tokens: reservedTokens,
         timestamp: now,
@@ -465,7 +468,7 @@ function release(lease) {
     state.active = Math.max(0, state.active - 1);
   }
 
-  // El intento permanece en RPM aunque la petición falle.
+  // El intento permanece contabilizado en RPM.
   lease.released = true;
 }
 
@@ -481,7 +484,8 @@ function commit(lease, usage = {}) {
 
   const promptTokens = readPositiveInteger(
     usage.prompt_tokens ?? usage.input_tokens,
-    lease.inputTokens
+    lease.inputTokens,
+    true
   );
 
   const completionTokens = readPositiveInteger(
@@ -492,7 +496,8 @@ function commit(lease, usage = {}) {
 
   const totalTokens = readPositiveInteger(
     usage.total_tokens,
-    promptTokens + completionTokens
+    promptTokens + completionTokens,
+    true
   );
 
   state.reservations.delete(lease.id);
