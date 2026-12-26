@@ -259,7 +259,7 @@ fun GroupScreen(
 
     fun sendGroupMessage(groupId: String, channelId: String) {
         val cleanMessage = messageText.trim()
-        val maximumLength = if (channelId == "lira") 10000 else 4000
+                val maximumLength = if (channelId == "lira") 10000 else 4000
 
         if (
             groupId.isBlank() ||
@@ -519,8 +519,7 @@ fun GroupScreen(
         LiraGroupsApi.getMembers(groupId) { result ->
             result.onSuccess { response ->
                 val remoteMembers = LiraGroupsModels.members(response)
-
-                membersByGroup[groupId] =
+                                membersByGroup[groupId] =
                     mutableStateListOf<GroupMember>().apply {
                         remoteMembers.forEachIndexed { index, member ->
                             val role = runCatching {
@@ -781,7 +780,7 @@ fun GroupScreen(
                         )
                     }
                 }.onFailure { error ->
-                    groupMusicError = error.message
+                                    groupMusicError = error.message
                         ?: "No se pudo cargar la playlist del grupo."
                 }
             }
@@ -1042,7 +1041,7 @@ fun GroupScreen(
                     action = LiraGroupMusicService.ACTION_GROUP_LEFT,
                     groupId = leavingGroupId
                 )
-            }
+                            }
         }
     }
 
@@ -1303,7 +1302,7 @@ fun GroupScreen(
                             )
                             Spacer(Modifier.height(12.dp))
                             TextButton(onClick = { loadPublicGroups() }) {
-                                Text("Reintentar", color = GroupWhite)
+                                                             Text("Reintentar", color = GroupWhite)
                             }
                         }
                     }
@@ -1547,7 +1546,7 @@ fun GroupScreen(
                         }
                                         }
 
-                    
+
 
                     if (
                         invitationsError.isNotBlank() &&
@@ -1556,15 +1555,7 @@ fun GroupScreen(
                         Text(
                             invitationsError,
                             color = GroupSilver,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    if (invitationNotice.isNotBlank()) {
-                        Text(
-                            invitationNotice,
-                            color = GroupSilver,
-                            fontSize = 11.sp
+                                                        fontSize = 11.sp
                         )
                     }
                 }
@@ -1824,8 +1815,7 @@ fun GroupScreen(
                                 bottom = 7.dp
                             )
                         )
-
-                        Row(
+                                                Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
@@ -2086,7 +2076,7 @@ fun GroupScreen(
                             if (messageError.isNotBlank()) {
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxWidth()
+                                                                            .fillMaxWidth()
                                         .padding(horizontal = 15.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -2347,7 +2337,7 @@ fun GroupScreen(
                     onClick = { showCreateGroup = false }
                 ) {
                     Text("Cancelar", color = GroupSilver)
-                }
+                                    }
             }
         )
     }
@@ -2608,7 +2598,7 @@ fun GroupScreen(
                                         member.name,
                                         color = GroupWhite,
                                         fontSize = 12.sp
-                                    )
+                                                                            )
 
                                     Text(
                                         member.role.label,
@@ -2869,7 +2859,7 @@ fun GroupScreen(
                     }
 
                     if (adminNotice.isNotBlank()) {
-                        Text(
+                                                Text(
                             adminNotice,
                             color = GroupSilver,
                             fontSize = 11.sp
@@ -3201,223 +3191,7 @@ private fun ProjectsCommunityCard(
         }
 
         if (notice.isNotBlank()) {
-            Text(
-                notice,
-                color = GroupSilver,
-                fontSize = 11.sp
-            )
-        }
-
-        when {
-            isLoading && projects.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 35.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        color = GroupSilver
-                    )
-                }
-            }
-
-            error.isNotBlank() && projects.isEmpty() -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        error,
-                        color = GroupSilver,
-                        fontSize = 12.sp
-                    )
-
-                    TextButton(onClick = onRefresh) {
                         Text(
-                            "Reintentar",
-                            color = GroupWhite
-                        )
-                    }
-                }
-            }
-                            Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        error,
-                        color = GroupSilver,
-                        fontSize = 12.sp
-                    )
-
-                    TextButton(onClick = onRefresh) {
-                        Text(
-                            "Reintentar",
-                            color = GroupWhite
-                        )
-                    }
-                }
-            }
-
-            projects.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 35.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "Esta comunidad todavía no tiene proyectos compartidos.",
-                        color = GroupMuted,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
-            else -> {
-                projects.forEach { project ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                GroupGraphite,
-                                RoundedCornerShape(15.dp)
-                            )
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            project.title,
-                            color = GroupWhite,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-
-                        if (project.description.isNotBlank()) {
-                            Text(
-                                project.description,
-                                color = GroupSilver,
-                                        when {
-            isLoading && projects.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 35.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        color = GroupSilver
-                    )
-                }
-            }
-
-            error.isNotBlank() && projects.isEmpty() -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        error,
-                        color = GroupSilver,
-                        fontSize = 12.sp
-                    )
-
-                    TextButton(onClick = onRefresh) {
-                        Text(
-                            "Reintentar",
-                            color = GroupWhite
-                        )
-                    }
-                }
-            }
-
-            projects.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 35.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                  @Composable
-private fun ProjectsCommunityCard(
-    groupName: String,
-    projects: List<LiraRemoteCommunityProject>,
-    isLoading: Boolean,
-    error: String,
-    notice: String,
-    canCreate: Boolean,
-    onRefresh: () -> Unit,
-    onCreate: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(17.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "PROYECTOS DE LA COMUNIDAD",
-                    color = GroupMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-
-                Text(
-                    groupName,
-                    color = GroupWhite,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            TextButton(onClick = onRefresh) {
-                Text(
-                    "Actualizar",
-                    color = GroupSilver,
-                    fontSize = 11.sp
-                )
-            }
-        }
-
-        Text(
-            "Proyectos compartidos por esta comunidad. Se mantienen separados de tus proyectos personales.",
-            color = GroupMuted,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
-
-        if (canCreate) {
-            Button(
-                onClick = onCreate,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GroupCharcoal,
-                    contentColor = GroupWhite
-                )
-            ) {
-                Text("Añadir proyecto comunitario")
-            }
-        }
-
-        if (notice.isNotBlank()) {
-            Text(
                 notice,
                 color = GroupSilver,
                 fontSize = 11.sp
@@ -3528,9 +3302,7 @@ private fun ProjectsCommunityCard(
             }
         }
     }
-}  
-
-
+}
 
 @Composable
 private fun GroupMessageItem(
@@ -3606,4 +3378,4 @@ private fun GroupMessageItem(
             )
         }
     }
-}            
+}
