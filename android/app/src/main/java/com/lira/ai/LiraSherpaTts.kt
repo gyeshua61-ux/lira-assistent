@@ -49,6 +49,8 @@ class LiraSherpaTts(context: Context) {
         private const val SPEAKER_ID = 0
         private const val SPEECH_SPEED = 1.0f
         private const val MAX_TEXT_CHARACTERS = 10000
+
+        private const val WARMUP_TEXT = "Hola."
     }
 
     private val appContext = context.applicationContext
@@ -88,6 +90,54 @@ class LiraSherpaTts(context: Context) {
     private var released = false
 
     private val playbackGeneration = AtomicLong(0L)
+
+    /*
+     * El motor se carga y ejecuta una síntesis breve en segundo plano.
+     * Así se evita que la primera respuesta hablada tenga que pagar
+     * todo el coste de inicialización del modelo.
+     *
+     * El executor es único: la preparación queda delante de las
+     * solicitudes de voz y no ejecuta dos inferencias simultáneas.
+     */
+    init {
+        try {
+            executor.execute {
+                if (released) {
+                    return@execute
+                }
+
+                try {
+                    val engine = getOrCreateEngine()
+
+                    if (released) {
+                        return@execute
+                    }
+
+                    engine.generateWithConfig(
+                        WARMUP_TEXT,
+                        createGenerationConfig()
+                    )
+                } catch (_: Exception) {
+                    /*
+                     * La preparación es preventiva.
+                     * Si falla, speak() volverá a intentar cargar
+                     * el motor y comunicará el error real al usuario.
+                     */
+                }
+            }
+        } catch (_: Exception) {
+            // La instancia puede cerrarse antes de iniciar la preparación.
+        }
+    }
+
+    private fun createGenerationConfig(): GenerationConfig {
+        return GenerationConfig(
+            sid = SPEAKER_ID,
+            speed = SPEECH_SPEED,
+            numSteps = NUM_STEPS,
+            extra = mapOf("lang" to "es")
+        )
+    }
 
     fun isModelInstalled(): Boolean {
         return try {
@@ -140,16 +190,9 @@ class LiraSherpaTts(context: Context) {
                         return@execute
                     }
 
-                    val generationConfig = GenerationConfig(
-                        sid = SPEAKER_ID,
-                        speed = SPEECH_SPEED,
-                        numSteps = NUM_STEPS,
-                        extra = mapOf("lang" to "es")
-                    )
-
                     val generated = engine.generateWithConfig(
                         cleanText,
-                        generationConfig
+                        createGenerationConfig()
                     )
 
                     if (generated.samples.isEmpty()) {
@@ -277,16 +320,15 @@ class LiraSherpaTts(context: Context) {
             callback(message)
         }
     }
-
-    private data class ModelFiles(
+        private data class ModelFiles(
         val durationPredictor: File,
         val textEncoder: File,
         val vectorEstimator: File,
-                val vocoder: File,
+        val vocoder: File,
         val ttsJson: File,
         val unicodeIndexer: File,
         val voiceStyle: File
-            )
+    )
 
     private fun findModelFiles(root: File): ModelFiles? {
         if (!root.isDirectory) return null
