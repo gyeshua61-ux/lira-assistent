@@ -1,19 +1,19 @@
-
 package com.lira.ai
 
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
  * Detecta automáticamente los turnos de voz de LIRA LIVE.
  *
  * Recibe audio PCM de 16 kHz en bloques pequeños.
- * Conserva unos milisegundos previos al inicio de voz.
- * Finaliza el turno cuando detecta silencio suficiente.
+ * Conserva audio previo al inicio de voz.
+ * Utiliza umbrales adaptativos para reducir falsos positivos
+ * provocados por ruido ambiental.
  *
- * No crea archivos ni utiliza una grabadora.
  * El audio temporal permanece únicamente en memoria.
  */
 class LiraLiveVoiceActivityDetector(
@@ -24,24 +24,39 @@ class LiraLiveVoiceActivityDetector(
     companion object {
         private const val SAMPLE_RATE = 16_000
 
+        // Conserva el inicio de las palabras.
         private const val PRE_ROLL_MS = 200
-        private const val START_CONFIRM_MS = 60
-        private const val END_SILENCE_MS = 700
+
+        // Exige voz sostenida antes de abrir un turno.
+        private const val START_CONFIRM_MS = 100
+
+        // Reduce la espera después de terminar de hablar.
+        private const val END_SILENCE_MS = 480
+
         private const val MAX_SPEECH_MS = 25_000
 
-        private const val MIN_START_RMS = 0.010f
-        private const val MIN_END_RMS = 0.006f
-        private const val MIN_PEAK = 0.012f
+        // Umbrales mínimos de detección.
+        private const val MIN_START_RMS = 0.013f
+        private const val MIN_END_RMS = 0.007f
+        private const val MIN_PEAK = 0.018f
 
+        // Adaptación al ruido ambiental.
         private const val NOISE_FLOOR_MIN = 0.0005f
-        private const val NOISE_FLOOR_MAX = 0.025f
+        private const val NOISE_FLOOR_MAX = 0.050f
+        private const val NOISE_ADAPTATION = 0.08f
 
-        private const val NOISE_ADAPTATION = 0.05f
+        // Multiplicadores para diferenciar voz de ambiente.
+        private const val START_NOISE_MULTIPLIER = 3.0f
+        private const val END_NOISE_MULTIPLIER = 1.7f
+        private const val PEAK_NOISE_MULTIPLIER = 4.0f
     }
 
     private val callbackExecutor =
         Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "LIRA-LIVE-VAD-CALLBACK").apply {
+            Thread(
+                runnable,
+                "LIRA-LIVE-VAD-CALLBACK"
+            ).apply {
                 isDaemon = true
             }
         }
@@ -58,6 +73,8 @@ class LiraLiveVoiceActivityDetector(
     private var silenceSamples = 0
 
     private var speaking = false
+
+    // Estimación dinámica del ruido ambiental.
     private var noiseFloorRms = 0.003f
 
     private val startConfirmSamples =
@@ -73,10 +90,11 @@ class LiraLiveVoiceActivityDetector(
         SAMPLE_RATE * PRE_ROLL_MS / 1000
 
     /**
-     * Entrega un bloque PCM mono normalizado entre -1 y 1.
+     * Recibe un bloque PCM mono normalizado entre -1 y 1.
      *
-     * Este método debe recibir los bloques directamente
-     * desde LiraLiveAudioInput.
+     * Se ejecuta desde el hilo de captura.
+     * El procesamiento se mantiene ligero para no bloquear
+     * la entrada del micrófono.
      */
     @Synchronized
     fun accept(samples: FloatArray) {
@@ -95,7 +113,7 @@ class LiraLiveVoiceActivityDetector(
             }
 
             val value = sample.coerceIn(-1.0f, 1.0f)
-            val absolute = kotlin.math.abs(value)
+            val absolute = abs(value)
 
             energy += value.toDouble() * value.toDouble()
 
@@ -115,6 +133,16 @@ class LiraLiveVoiceActivityDetector(
         }
     }
 
+    /**
+     * Detecta el comienzo de voz.
+     *
+     * Exige:
+     * - Energía superior al ruido ambiental.
+     * - Pico de señal suficiente.
+     * - Persistencia durante varios bloques.
+     *
+     * Esto reduce activaciones por golpes, clics y ruido breve.
+     */
     private fun processWaitingSpeech(
         frame: FloatArray,
         rms: Float,
@@ -122,11 +150,17 @@ class LiraLiveVoiceActivityDetector(
     ) {
         val startThreshold = maxOf(
             MIN_START_RMS,
-            noiseFloorRms * 3.0f
+            noiseFloorRms * START_NOISE_MULTIPLIER
+        )
+
+        val peakThreshold = maxOf(
+            MIN_PEAK,
+            noiseFloorRms * PEAK_NOISE_MULTIPLIER
         )
 
         val voiceDetected =
-            rms >= startThreshold && peak >= MIN_PEAK
+            rms >= startThreshold &&
+                peak >= peakThreshold
 
         if (voiceDetected) {
             candidateFrames.add(frame)
@@ -139,6 +173,11 @@ class LiraLiveVoiceActivityDetector(
             return
         }
 
+        /*
+         * Si la señal no mantiene los requisitos,
+         * se considera ruido candidato y se incorpora
+         * gradualmente a la estimación ambiental.
+         */
         if (candidateFrames.isNotEmpty()) {
             for (candidate in candidateFrames) {
                 addPreRoll(candidate)
@@ -152,6 +191,9 @@ class LiraLiveVoiceActivityDetector(
         updateNoiseFloor(rms)
     }
 
+    /**
+     * Abre un nuevo turno de voz.
+     */
     private fun beginSpeech() {
         if (speaking || closed.get()) {
             return
@@ -161,6 +203,7 @@ class LiraLiveVoiceActivityDetector(
         speechSamples = 0
         silenceSamples = 0
 
+        // Recupera el audio inmediatamente anterior a la voz.
         for (previousFrame in preRoll) {
             addSpeechFrame(previousFrame)
         }
@@ -168,6 +211,7 @@ class LiraLiveVoiceActivityDetector(
         preRoll.clear()
         preRollSamples = 0
 
+        // Incorpora los bloques que confirmaron la voz.
         for (candidate in candidateFrames) {
             addSpeechFrame(candidate)
         }
@@ -182,6 +226,9 @@ class LiraLiveVoiceActivityDetector(
         }
     }
 
+    /**
+     * Procesa el audio mientras existe un turno activo.
+     */
     private fun processActiveSpeech(
         frame: FloatArray,
         rms: Float
@@ -190,7 +237,7 @@ class LiraLiveVoiceActivityDetector(
 
         val endThreshold = maxOf(
             MIN_END_RMS,
-            noiseFloorRms * 1.8f
+            noiseFloorRms * END_NOISE_MULTIPLIER
         )
 
         if (rms < endThreshold) {
@@ -210,6 +257,9 @@ class LiraLiveVoiceActivityDetector(
         }
     }
 
+    /**
+     * Conserva una pequeña ventana de audio previo.
+     */
     private fun addPreRoll(frame: FloatArray) {
         preRoll.addLast(frame)
         preRollSamples += frame.size
@@ -223,12 +273,25 @@ class LiraLiveVoiceActivityDetector(
         }
     }
 
+    /**
+     * Agrega audio al turno actual.
+     */
     private fun addSpeechFrame(frame: FloatArray) {
         speechFrames.add(frame)
         speechSamples += frame.size
     }
 
+    /**
+     * Actualiza la estimación del ruido ambiental.
+     *
+     * La adaptación evita que un umbral fijo funcione
+     * mal cuando cambia el ambiente del micrófono.
+     */
     private fun updateNoiseFloor(rms: Float) {
+        if (!rms.isFinite() || rms < 0f) {
+            return
+        }
+
         noiseFloorRms = (
             noiseFloorRms * (1.0f - NOISE_ADAPTATION) +
                 rms * NOISE_ADAPTATION
@@ -238,6 +301,9 @@ class LiraLiveVoiceActivityDetector(
             )
     }
 
+    /**
+     * Cierra el turno y entrega el audio al reconocedor.
+     */
     private fun finishSpeech() {
         if (!speaking || speechFrames.isEmpty()) {
             resetSpeechState()
@@ -249,6 +315,7 @@ class LiraLiveVoiceActivityDetector(
         }
 
         val utterance = FloatArray(totalSamples)
+
         var offset = 0
 
         for (frame in speechFrames) {
@@ -273,12 +340,19 @@ class LiraLiveVoiceActivityDetector(
         }
     }
 
+    /**
+     * Reinicia el estado del turno.
+     *
+     * La estimación del ruido se conserva entre turnos
+     * para evitar recalibrar desde cero continuamente.
+     */
     private fun resetSpeechState() {
         speaking = false
         silenceSamples = 0
         speechSamples = 0
 
         speechFrames.clear()
+
         candidateFrames.clear()
         candidateSamples = 0
 
@@ -306,6 +380,10 @@ class LiraLiveVoiceActivityDetector(
         return speaking
     }
 
+    /**
+     * Notifica el inicio sin permitir que un callback
+     * interrumpa el procesamiento de audio.
+     */
     private fun safelyNotifySpeechStarted() {
         try {
             onSpeechStarted()
@@ -314,6 +392,9 @@ class LiraLiveVoiceActivityDetector(
         }
     }
 
+    /**
+     * Entrega el turno completo al procesador de voz.
+     */
     private fun safelyNotifySpeechEnded(samples: FloatArray) {
         try {
             onSpeechEnded(samples)
@@ -322,6 +403,9 @@ class LiraLiveVoiceActivityDetector(
         }
     }
 
+    /**
+     * Libera el detector y su hilo de callbacks.
+     */
     @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) {
