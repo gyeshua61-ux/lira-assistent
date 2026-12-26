@@ -2015,10 +2015,7 @@ fun GroupScreen(
                         minLines = 3,
                         enabled = !isCreatingCommunityProject
                     )
-
-                                            minLines = 3,
-                        enabled = !isCreatingCommunityProject
-                    )
+           
 
                     Text(
                         "Este proyecto quedará asociado a esta comunidad y separado de tus proyectos personales.",
