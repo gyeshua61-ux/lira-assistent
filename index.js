@@ -12,6 +12,7 @@ const adminRoute = require('./api/admin-route');
 const liraVoiceLibraryRoute = require('./api/lira-voice-library-route');
 const githubConnectRoute = require('./api/github-connect-route');
 const groupsRoute = require('./api/groups-route');
+const groupPlaylistRoute = require('./api/group-playlist-route');
 const groupGitHubRoute = require('./api/group-github-route');
 const accountsRoute = require('./api/accounts-route');
 const profileDetailsRoute = require('./api/profile-details-route');
@@ -143,7 +144,6 @@ const voiceService = createVoiceService({
    * El asistente grupal valida membresía y permisos
    * antes de procesar cada conversación.
    */
-  
   processGroupMessageStream: ({
     groupId,
     actorId,
@@ -279,7 +279,6 @@ app.use(
       __dirname,
       'node_modules',
       'onnxruntime-web',
-      
       'dist'
     ),
     {
@@ -343,6 +342,10 @@ app.use('/api', liraVoiceLibraryRoute);
 
 // API de comunidades y grupos.
 app.use('/api', groupsRoute);
+
+// API de Playlist musical compartida de grupos.
+// El router aplica autenticación Firebase internamente.
+app.use('/api', groupPlaylistRoute);
 
 // Integración GitHub+LIRA para comunidades.
 app.use('/api', groupGitHubRoute);
