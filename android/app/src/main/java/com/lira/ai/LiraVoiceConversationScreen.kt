@@ -20,8 +20,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.text.Normalizer
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+
+private fun isIntentionalInterruptionTranscript(rawTranscript: String): Boolean {
+    val value = Normalizer.normalize(rawTranscript.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
+        .replace(Regex("[^a-z0-9 ]"), " ")
+        .replace(Regex(" +"), " ")
+        .trim()
+    if (value.isBlank()) return false
+    if (value == "y eso") return true
+    val commands = setOf("espera", "un momento", "espera un momento", "alto", "detente", "para un momento", "espera por favor")
+    if (value in commands) return true
+    val phrases = listOf(
+        "que quisiste decir", "que quieres decir", "que significa",
+        "como funciona", "por que ocurre", "que pasa con",
+        "explicame eso", "explicame esa parte", "explicame mejor",
+        "puedes explicarme", "puedes repetir", "no entendi",
+        "no comprendi", "aclara esa parte", "repite esa parte"
+    )
+    if (phrases.any(value::contains)) return true
+    val refersToExplanation = listOf("esa parte", "eso que dijiste", "lo que dijiste", "tu explicacion", "esa explicacion").any(value::contains)
+    val asksQuestion = listOf("que ", "como ", "por que", "cual ", "donde ", "cuando ").any(value::contains)
+    return refersToExplanation && asksQuestion
+}
 
 private val VoiceBlack = Color(0xFF090A0D)
 private val VoiceGraphite = Color(0xFF17191D)
@@ -78,9 +104,12 @@ fun LiraVoiceConversationScreen(
         mutableStateOf<String?>(null)
     }
 
-    val activeTurnId = remember {
-        AtomicLong(0L)
-    }
+    val activeTurnId = remember { AtomicLong(0L) }
+    val assistantTurnActive = remember { AtomicBoolean(false) }
+    val speechStartedDuringAssistant = remember { AtomicBoolean(false) }
+    val conversationHistory = remember { mutableListOf<LiraLiveMessage>() }
+    val currentUserPrompt = remember { AtomicReference<String?>(null) }
+    val assistantResponseBuffer = remember { StringBuilder() }
 
     val activeRequest = remember {
         AtomicReference<LiraLiveApiRequest?>(null)
@@ -98,6 +127,15 @@ fun LiraVoiceConversationScreen(
         StringBuilder()
     }
 
+    fun preserveCurrentTurn() {
+        val userText = currentUserPrompt.getAndSet(null)
+        val assistantText = assistantResponseBuffer.toString().trim()
+        if (!userText.isNullOrBlank()) conversationHistory.add(LiraLiveMessage("user", userText.take(10000)))
+        if (assistantText.isNotBlank()) conversationHistory.add(LiraLiveMessage("assistant", assistantText.take(10000)))
+        while (conversationHistory.size > 30) conversationHistory.removeAt(0)
+        assistantResponseBuffer.setLength(0)
+    }
+
     val voiceEngine = remember(context) {
         LiraSherpaTts(context)
     }
@@ -106,31 +144,34 @@ fun LiraVoiceConversationScreen(
         LiraLiveSessionController(
             context = context,
             onStatus = { message ->
-                statusText = message
-
-                isListening = message.contains(
-                    "escuchando",
-                    ignoreCase = true
-                )
+                if (!assistantTurnActive.get()) statusText = message
+                isListening = message.contains("escuchando", ignoreCase = true)
             },
             onSpeechStarted = {
-                activeTurnId.incrementAndGet()
-
-                activeRequest.getAndSet(null)?.cancel()
-
-                voiceEngine.stop()
-                speechChunkBuffer.setLength(0)
-                queuedSpeechSegments.set(0L)
-                streamFinished.set(false)
-
-                isSpeaking = false
-                isProcessing = false
-                statusText = "Te estoy escuchando..."
+                val assistantWasActive = assistantTurnActive.get()
+                speechStartedDuringAssistant.set(assistantWasActive)
+                if (!assistantWasActive) statusText = "Te estoy escuchando..."
             },
-            onTranscript = { transcript ->
+            onTranscript = transcriptCallback@{ transcript ->
                 val cleanTranscript = transcript.trim()
-
                 if (cleanTranscript.isNotBlank()) {
+                    val interruptedAssistant = speechStartedDuringAssistant.getAndSet(false)
+                    if (interruptedAssistant && !isIntentionalInterruptionTranscript(cleanTranscript)) {
+                        return@transcriptCallback
+                    }
+                    if (interruptedAssistant) {
+                        preserveCurrentTurn()
+                        activeTurnId.incrementAndGet()
+                        activeRequest.getAndSet(null)?.cancel()
+                        voiceEngine.stop()
+                        speechChunkBuffer.setLength(0)
+                        queuedSpeechSegments.set(0L)
+                        streamFinished.set(false)
+                        assistantTurnActive.set(false)
+                        isSpeaking = false
+                        isProcessing = false
+                        statusText = "Intervención detectada. Te escucho..."
+                    }
                     pendingTranscript = cleanTranscript
                 }
             },
@@ -145,6 +186,8 @@ fun LiraVoiceConversationScreen(
         LiraLiveAudioFocus(
             context = context,
             onFocusLost = {
+                preserveCurrentTurn()
+                assistantTurnActive.set(false)
                 activeTurnId.incrementAndGet()
                 activeRequest.getAndSet(null)?.cancel()
                 voiceEngine.stop()
@@ -165,6 +208,8 @@ fun LiraVoiceConversationScreen(
                 // Android administra la atenuación del audio.
             },
             onFocusTransientLost = {
+                preserveCurrentTurn()
+                assistantTurnActive.set(false)
                 activeTurnId.incrementAndGet()
                 activeRequest.getAndSet(null)?.cancel()
                 voiceEngine.stop()
@@ -190,6 +235,8 @@ fun LiraVoiceConversationScreen(
 
         isSpeaking = false
         isProcessing = false
+        assistantTurnActive.set(false)
+        preserveCurrentTurn()
         statusText = "Te estoy escuchando..."
 
         if (!liveSession.isListening()) {
@@ -240,6 +287,8 @@ fun LiraVoiceConversationScreen(
                     queuedSpeechSegments.set(0L)
                     streamFinished.set(true)
                     speechChunkBuffer.setLength(0)
+                    preserveCurrentTurn()
+                    assistantTurnActive.set(false)
                     isSpeaking = false
                     isProcessing = false
                     errorMessage = message
@@ -248,8 +297,7 @@ fun LiraVoiceConversationScreen(
             }
         )
     }
-
-    fun flushReadySpeechSegments(turnId: Long, flushRemainder: Boolean = false) {
+        fun flushReadySpeechSegments(turnId: Long, flushRemainder: Boolean = false) {
         /*
          * Se agrupan frases sin esperar a que se acumule demasiado texto.
          * Esto permite iniciar la síntesis antes durante la respuesta SSE.
@@ -310,8 +358,12 @@ fun LiraVoiceConversationScreen(
         isListening = false
         isProcessing = false
         isSpeaking = false
-
+        assistantTurnActive.set(false)
+        speechStartedDuringAssistant.set(false)
         pendingTranscript = null
+        currentUserPrompt.set(null)
+        assistantResponseBuffer.setLength(0)
+        conversationHistory.clear()
         speechChunkBuffer.setLength(0)
         queuedSpeechSegments.set(0L)
         streamFinished.set(false)
@@ -395,6 +447,10 @@ fun LiraVoiceConversationScreen(
         errorMessage = ""
         isProcessing = true
         isSpeaking = false
+        assistantTurnActive.set(true)
+        speechStartedDuringAssistant.set(false)
+        currentUserPrompt.set(cleanText)
+        assistantResponseBuffer.setLength(0)
 
         val turnId = activeTurnId.incrementAndGet()
 
@@ -408,7 +464,7 @@ fun LiraVoiceConversationScreen(
 
         val request = LiraLiveApi.sendTurn(
             text = cleanText,
-            history = emptyList(),
+            history = conversationHistory.toList(),
             area = if (isGroupArea) {
                 "groups"
             } else {
@@ -418,11 +474,13 @@ fun LiraVoiceConversationScreen(
             onAssistantText = { assistantText ->
                 // El texto final se conserva para validar el cierre.
                 // La voz se alimenta exclusivamente con fragmentos SSE.
-                if (
-                    assistantText.isBlank() &&
-                    activeTurnId.get() == turnId
-                ) {
-                    errorMessage = "LIRA terminó sin contenido de voz."
+                if (activeTurnId.get() == turnId) {
+                    if (assistantText.isBlank()) {
+                        errorMessage = "LIRA terminó sin contenido de voz."
+                    } else {
+                        assistantResponseBuffer.setLength(0)
+                        assistantResponseBuffer.append(assistantText)
+                    }
                 }
             },
             onAssistantChunk = { chunk ->
@@ -432,6 +490,7 @@ fun LiraVoiceConversationScreen(
                     isLiveActive
                 ) {
                     speechChunkBuffer.append(chunk)
+                    assistantResponseBuffer.append(chunk)
                     flushReadySpeechSegments(turnId)
                 }
             },
@@ -467,6 +526,8 @@ fun LiraVoiceConversationScreen(
                         queuedSpeechSegments.set(0L)
                         streamFinished.set(true)
 
+                        preserveCurrentTurn()
+                        assistantTurnActive.set(false)
                         isSpeaking = false
                         isProcessing = false
 
@@ -536,7 +597,7 @@ fun LiraVoiceConversationScreen(
         modifier = Modifier.fillMaxSize(),
         color = VoiceBlack
     ) {
-        Column(
+              Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 22.dp)
@@ -761,6 +822,9 @@ fun LiraVoiceConversationScreen(
 
                 OutlinedButton(
                     onClick = {
+                        preserveCurrentTurn()
+                        assistantTurnActive.set(false)
+                        speechStartedDuringAssistant.set(false)
                         activeTurnId.incrementAndGet()
                         speechChunkBuffer.setLength(0)
                         queuedSpeechSegments.set(0L)
@@ -804,4 +868,4 @@ fun LiraVoiceConversationScreen(
             }
         }
     }
-}
+}  
