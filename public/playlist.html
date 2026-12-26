@@ -337,7 +337,9 @@ function updatePlayerInfo(){
  $("timeLabel").textContent=`${formatTime(position)} / ${formatTime(duration)}`;
  $("playbackLabel").textContent=playback.status==="playing"?"Reproducción compartida activa":"Reproducción compartida pausada";
 }
-
+</script>
+</body>
+</html>
 function renderGroups(){
  const select=$("groupSelect");
  select.innerHTML="";
@@ -444,10 +446,49 @@ function renderAlbums(){
   if(!albums.has(name))albums.set(name,[]);
   albums.get(name).push(track);
  }
+
  if(state.albumFilter!==null){
   const tracks=albums.get(state.albumFilter)||[];
-  return `<div class="toolbar"><button class="btn" data-albums-back>← Álbumes</button><strong>${escapeHtml(stat
-   
+  return `
+   <div class="toolbar">
+    <button class="btn" data-albums-back>← Álbumes</button>
+    <strong>${escapeHtml(state.albumFilter)}</strong>
+   </div>
+   ${tracks.length
+    ?`<div class="track-list">${tracks.map(renderTrack).join("")}</div>`
+    :'<div class="empty">Este álbum no contiene canciones.</div>'}
+  `;
+ }
+
+ if(!albums.size){
+  return '<div class="empty"><strong>No hay álbumes todavía.</strong>Los álbumes aparecerán cuando haya canciones en la biblioteca.</div>';
+ }
+
+ return `
+  <div class="cards">
+   ${Array.from(albums.entries()).map(([name,tracks])=>`
+    <button class="source-card" data-album="${escapeHtml(name)}" style="text-align:left;color:inherit;cursor:pointer">
+     <div class="source-icon">▦</div>
+     <h3>${escapeHtml(name)}</h3>
+     <p>${tracks.length} ${tracks.length===1?"canción":"canciones"}</p>
+    </button>
+   `).join("")}
+  </div>
+ `;
+}
+
+function renderQueue(){
+ const queue=Array.isArray(state.playback?.queue)?state.playback.queue:[];
+ if(!queue.length){
+  return '<div class="empty"><strong>La cola está vacía.</strong>Añade canciones desde Mi música para organizar la reproducción compartida.</div>';
+ }
+ const tracks=queue.map(id=>state.tracks.find(track=>track.id===id)).filter(Boolean);
+ if(!tracks.length){
+  return '<div class="empty">Las canciones de la cola no están disponibles en la biblioteca actual.</div>';
+ }
+ return `<div class="track-list">${tracks.map(renderTrack).join("")}</div>`;
+}
+
 function renderConnectors(){
  return `
   <div class="cards">
@@ -556,8 +597,29 @@ function stopLocalAudio(){
  const audio=$("audioElement");
  audio.pause();
  audio.removeAttribute("src");
+ delete audio.dataset.trackId;
  audio.load();
  state.lastAppliedRevision=-1;
+}
+
+function waitForAudioMetadata(audio){
+ if(audio.readyState>=1)return Promise.resolve();
+ return new Promise((resolve,reject)=>{
+  const cleanup=()=>{
+   audio.removeEventListener("loadedmetadata",onLoaded);
+   audio.removeEventListener("error",onError);
+  };
+  const onLoaded=()=>{
+   cleanup();
+   resolve();
+  };
+  const onError=()=>{
+   cleanup();
+   reject(new Error("No se pudieron cargar los metadatos del audio."));
+  };
+  audio.addEventListener("loadedmetadata",onLoaded,{once:true});
+  audio.addEventListener("error",onError,{once:true});
+ });
 }
 
 async function applyPlayback(playback,force=false){
@@ -593,30 +655,37 @@ async function applyPlayback(playback,force=false){
   return;
  }
 
- if(sourceChanged){
-  audio.src=track.url;
-  audio.dataset.trackId=track.id;
-  audio.load();
- }
-
- state.lastAppliedRevision=revision;
- const targetSeconds=serverPosition(playback)/1000;
-
  try{
-  if(!Number.isFinite(audio.currentTime)||
-     Math.abs(audio.currentTime-targetSeconds)>2){
+  if(sourceChanged){
+   audio.pause();
+   audio.src=track.url;
+   audio.dataset.trackId=track.id;
+   audio.load();
+   await waitForAudioMetadata(audio);
+  }
+
+  const targetSeconds=serverPosition(playback)/1000;
+
+  if(
+   !Number.isFinite(audio.currentTime)||
+   Math.abs(audio.currentTime-targetSeconds)>2
+  ){
    audio.currentTime=targetSeconds;
   }
+
+  state.lastAppliedRevision=revision;
   await audio.play();
  }catch(error){
-  console.warn("El navegador no permitió iniciar el audio:",error);
-  toast("El navegador bloqueó el audio. Pulsa reproducir para intentarlo.");
+  console.warn("No se pudo iniciar el audio:",error);
+  toast("El navegador bloqueó el audio o no pudo cargar la pista.");
  }
+
  updatePlayerInfo();
 }
 
 async function saveListeningPreference(value){
  if(!Object.prototype.hasOwnProperty.call(PREFERENCES,value))return;
+
  if(!state.groupId){
   toast("Selecciona un grupo primero.");
   return;
@@ -629,6 +698,7 @@ async function saveListeningPreference(value){
  try{
   const response=await API.savePreference(state.groupId,value);
   const result=unwrap(response);
+
   state.preference=result?.preference||value;
   updatePreferenceUI();
 
@@ -638,6 +708,7 @@ async function saveListeningPreference(value){
    await refreshPlayback();
    await applyPlayback(state.playback,true);
   }
+
   toast("Preferencia musical guardada.");
  }catch(error){
   state.preference=previous;
@@ -716,6 +787,7 @@ function bindEvents(){
    toast("La biblioteca no tiene canciones todavía.");
    return;
   }
+
   await playTrack(firstTrack.id);
  });
 
@@ -757,8 +829,11 @@ function bindEvents(){
 function startPlaybackPolling(){
  if(state.pollingStarted)return;
  state.pollingStarted=true;
+
  setInterval(()=>{
-  if(document.visibilityState==="visible")refreshPlayback();
+  if(document.visibilityState==="visible"){
+   refreshPlayback();
+  }
  },4000);
 }
 
@@ -783,6 +858,7 @@ onAuthStateChanged(auth,async user=>{
  }
 
  setNotice("Sesión autenticada. Cargando tus grupos...");
+
  try{
   await loadGroups();
   startPlaybackPolling();
@@ -792,4 +868,4 @@ onAuthStateChanged(auth,async user=>{
 });
 </script>
 </body>
-</html>                                                                                                        
+</html>
