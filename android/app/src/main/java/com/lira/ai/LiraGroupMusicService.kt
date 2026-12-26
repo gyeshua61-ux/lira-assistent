@@ -27,11 +27,11 @@ class LiraGroupMusicService : Service() {
     private val binder = LocalBinder()
 
     private var player: ExoPlayer? = null
-    private var currentGroupId: String = ""
-    private var currentTrackId: String = ""
-    private var currentTitle: String = "LIRA Playlist"
-    private var currentArtist: String = "Música del grupo"
-    private var preference: String = PREF_IN_GROUP
+    private var currentGroupId = ""
+    private var currentTrackId = ""
+    private var currentTitle = "LIRA Playlist"
+    private var currentArtist = "Música del grupo"
+    private var preference = PREF_IN_GROUP
     private var playbackAllowed = false
     private var serviceStarted = false
 
@@ -62,32 +62,61 @@ class LiraGroupMusicService : Service() {
                     ?: "Canción"
                 val artist = intent.getStringExtra(EXTRA_ARTIST)
                     ?: "Artista desconocido"
-                val selectedPreference = intent.getStringExtra(EXTRA_PREFERENCE)
-                    ?: PREF_IN_GROUP
+                val selectedPreference =
+                    intent.getStringExtra(EXTRA_PREFERENCE)
+                        ?: PREF_IN_GROUP
 
-                if (
+                val validRequest =
                     groupId.isNotBlank() &&
                     trackId.isNotBlank() &&
-                    url.startsWith("https://")
-                ) {
-                    startPlayback(
-                        groupId = groupId,
-                        trackId = trackId,
-                        url = url,
-                        title = title,
-                        artist = artist,
-                        selectedPreference = selectedPreference
-                    )
+                    url.startsWith("https://") &&
+                    isValidPreference(selectedPreference) &&
+                    selectedPreference != PREF_MUTED
+
+                if (!validRequest) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
                 }
+
+                startPlayback(
+                    groupId = groupId,
+                    trackId = trackId,
+                    url = url,
+                    title = title,
+                    artist = artist,
+                    selectedPreference = selectedPreference
+                )
             }
 
-            ACTION_PAUSE -> pausePlayback()
+            ACTION_PAUSE -> {
+                if (!serviceStarted) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
 
-            ACTION_RESUME -> resumePlayback()
+                pausePlayback()
+            }
 
-            ACTION_STOP -> stopPlayback()
+            ACTION_RESUME -> {
+                if (!serviceStarted || !playbackAllowed) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+
+                resumePlayback()
+            }
+
+            ACTION_STOP -> {
+                stopPlayback()
+                return START_NOT_STICKY
+            }
 
             ACTION_UPDATE_PREFERENCE -> {
+                if (!serviceStarted) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+
                 updatePreference(
                     intent.getStringExtra(EXTRA_PREFERENCE)
                         ?: PREF_IN_GROUP
@@ -97,28 +126,42 @@ class LiraGroupMusicService : Service() {
             ACTION_GROUP_LEFT -> {
                 val groupId = intent.getStringExtra(EXTRA_GROUP_ID)
                     .orEmpty()
+
                 handleGroupLeft(groupId)
+
+                if (!serviceStarted) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
             }
 
             ACTION_SYNC_POSITION -> {
+                if (!serviceStarted) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+
                 val position = intent.getLongExtra(
                     EXTRA_POSITION_MS,
                     C.TIME_UNSET
                 )
-                if (position >= 0L && player != null) {
+
+                if (position >= 0L) {
                     player?.seekTo(position)
                 }
             }
 
             else -> {
-                if (!serviceStarted) {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
+                stopSelf(startId)
+                return START_NOT_STICKY
             }
         }
 
-        return START_STICKY
+        return if (serviceStarted) {
+            START_STICKY
+        } else {
+            START_NOT_STICKY
+        }
     }
 
     private fun initializePlayer() {
@@ -137,7 +180,10 @@ class LiraGroupMusicService : Service() {
                 repeatMode = Player.REPEAT_MODE_OFF
 
                 addListener(object : Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+
+                    override fun onIsPlayingChanged(
+                        isPlaying: Boolean
+                    ) {
                         updateNotification()
                     }
 
@@ -158,6 +204,7 @@ class LiraGroupMusicService : Service() {
                         error: PlaybackException
                     ) {
                         playbackAllowed = false
+
                         updateNotification(
                             "No se pudo reproducir este audio."
                         )
@@ -174,22 +221,27 @@ class LiraGroupMusicService : Service() {
         artist: String,
         selectedPreference: String
     ) {
-        if (!isValidPreference(selectedPreference)) return
+        if (
+            !isValidPreference(selectedPreference) ||
+            selectedPreference == PREF_MUTED
+        ) {
+            stopSelf()
+            return
+        }
+
+        val activePlayer = player
+
+        if (activePlayer == null) {
+            stopSelf()
+            return
+        }
 
         currentGroupId = groupId
         currentTrackId = trackId
         currentTitle = title
         currentArtist = artist
         preference = selectedPreference
-
-        playbackAllowed = preference != PREF_MUTED
-
-        if (!playbackAllowed) {
-            pausePlayback()
-            return
-        }
-
-        val activePlayer = player ?: return
+        playbackAllowed = true
 
         startForegroundIfNeeded()
 
@@ -203,7 +255,6 @@ class LiraGroupMusicService : Service() {
         activePlayer.prepare()
         activePlayer.playWhenReady = true
 
-        serviceStarted = true
         updateNotification()
     }
 
@@ -214,6 +265,7 @@ class LiraGroupMusicService : Service() {
 
     private fun resumePlayback() {
         if (
+            !serviceStarted ||
             !playbackAllowed ||
             preference == PREF_MUTED ||
             currentGroupId.isBlank()
@@ -221,20 +273,24 @@ class LiraGroupMusicService : Service() {
             return
         }
 
-        startForegroundIfNeeded()
         player?.play()
         updateNotification()
     }
 
     private fun stopPlayback() {
         playbackAllowed = false
+
         player?.stop()
         player?.clearMediaItems()
+
         currentTrackId = ""
         currentTitle = "LIRA Playlist"
         currentArtist = "Música del grupo"
-        updateNotification()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+
+        if (serviceStarted) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+
         serviceStarted = false
         stopSelf()
     }
@@ -245,7 +301,10 @@ class LiraGroupMusicService : Service() {
         preference = newPreference
 
         when (preference) {
-            PREF_MUTED -> pausePlayback()
+            PREF_MUTED -> {
+                playbackAllowed = false
+                pausePlayback()
+            }
 
             PREF_IN_GROUP,
             PREF_GENERAL -> {
@@ -257,13 +316,19 @@ class LiraGroupMusicService : Service() {
     }
 
     private fun handleGroupLeft(groupId: String) {
-        if (groupId.isBlank() || groupId != currentGroupId) return
+        if (
+            groupId.isBlank() ||
+            groupId != currentGroupId
+        ) {
+            return
+        }
 
         if (preference == PREF_IN_GROUP) {
             stopPlayback()
         }
     }
-        private fun startForegroundIfNeeded() {
+
+    private fun startForegroundIfNeeded() {
         if (serviceStarted) return
 
         startForeground(
@@ -358,13 +423,14 @@ class LiraGroupMusicService : Service() {
             )
             .build()
     }
-
-    private fun servicePendingIntent(
+        private fun servicePendingIntent(
         action: String,
         requestCode: Int
     ): PendingIntent {
-        val intent = Intent(this, LiraGroupMusicService::class.java)
-            .setAction(action)
+        val intent = Intent(
+            this,
+            LiraGroupMusicService::class.java
+        ).setAction(action)
 
         return PendingIntent.getService(
             this,
@@ -423,18 +489,22 @@ class LiraGroupMusicService : Service() {
         if (preference == PREF_IN_GROUP) {
             stopPlayback()
         }
+
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         serviceStarted = false
         playbackAllowed = false
+
         player?.release()
         player = null
+
         super.onDestroy()
     }
 
     companion object {
+
         const val ACTION_PLAY =
             "com.lira.ai.groupmusic.PLAY"
 
@@ -495,7 +565,8 @@ class LiraGroupMusicService : Service() {
                 groupId.isBlank() ||
                 track.id.isBlank() ||
                 !track.url.startsWith("https://") ||
-                !isValidPreference(preference)
+                !isValidPreference(preference) ||
+                preference == PREF_MUTED
             ) {
                 return
             }
@@ -513,7 +584,7 @@ class LiraGroupMusicService : Service() {
                 putExtra(EXTRA_PREFERENCE, preference)
             }
 
-            startServiceCompat(context, intent)
+            startPlaybackService(context, intent)
         }
 
         fun sendCommand(
@@ -553,10 +624,10 @@ class LiraGroupMusicService : Service() {
                 }
             }
 
-            startServiceCompat(context, intent)
+            context.startService(intent)
         }
 
-        private fun startServiceCompat(
+        private fun startPlaybackService(
             context: Context,
             intent: Intent
         ) {
