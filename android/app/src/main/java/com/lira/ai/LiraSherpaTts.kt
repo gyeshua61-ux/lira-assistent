@@ -15,6 +15,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicLong
 
 class LiraSherpaTts(context: Context) {
@@ -58,8 +59,9 @@ class LiraSherpaTts(context: Context) {
     private val mainHandler =
         Handler(Looper.getMainLooper())
 
-    private val executor =
-        Executors.newSingleThreadExecutor()
+    private val synthesisExecutor = Executors.newSingleThreadExecutor()
+    private val playbackExecutor = Executors.newSingleThreadExecutor()
+    private val synthesisSlots = Semaphore(3)
 
     private val modelDirectory = File(
         appContext.filesDir,
@@ -101,7 +103,7 @@ class LiraSherpaTts(context: Context) {
      */
     init {
         try {
-            executor.execute {
+            synthesisExecutor.execute {
                 if (released) {
                     return@execute
                 }
@@ -180,97 +182,71 @@ class LiraSherpaTts(context: Context) {
         stopRequested = false
 
         try {
-            executor.execute {
-                if (generation != playbackGeneration.get()) return@execute
-
+            synthesisExecutor.execute {
+                if (generation != playbackGeneration.get() || released) return@execute
+                var slotAcquired = false
+                var slotTransferred = false
                 try {
-                    val engine = getOrCreateEngine()
-
-                    if (stopRequested || released || generation != playbackGeneration.get()) {
-                        return@execute
-                    }
-
-                    val generated = engine.generateWithConfig(
-                        cleanText,
-                        createGenerationConfig()
-                    )
-
-                    if (generated.samples.isEmpty()) {
-                        throw IllegalStateException(
-                            "Supertonic no generó audio."
-                        )
-                    }
-
-                    if (generated.sampleRate <= 0) {
-                        throw IllegalStateException(
-                            "La frecuencia de audio no es válida."
-                        )
-                    }
-
-                    if (stopRequested || released || generation != playbackGeneration.get()) {
-                        return@execute
-                    }
-
                     /*
-                     * Si la voz activa tiene un embedding OpenVoice,
-                     * convertir el timbre del audio generado.
-                     *
-                     * Si no tiene embedding, reproducir directamente
-                     * el audio Supertonic como antes.
+                     * OfflineTts y OpenVoice conservan un solo hilo de síntesis.
+                     * La reproducción se ejecuta en otro hilo: la siguiente
+                     * frase puede sintetizarse mientras suena la anterior.
+                     * Tres espacios limitan la memoria de audio pendiente.
                      */
-                    val targetEmbedding =
-                        voiceModelManager.getActiveVoiceEmbedding()
+                    synthesisSlots.acquire()
+                    slotAcquired = true
+                    if (stopRequested || released || generation != playbackGeneration.get()) return@execute
 
-                    val playback = if (targetEmbedding != null) {
-                        val converter = getOrCreateOpenVoice()
+                    val engine = getOrCreateEngine()
+                    val generated = engine.generateWithConfig(cleanText, createGenerationConfig())
+                    if (generated.samples.isEmpty()) throw IllegalStateException("Supertonic no generó audio.")
+                    if (generated.sampleRate <= 0) throw IllegalStateException("La frecuencia de audio no es válida.")
+                    if (stopRequested || released || generation != playbackGeneration.get()) return@execute
 
-                        converter.convert(
+                    val targetEmbedding = voiceModelManager.getActiveVoiceEmbedding()
+                    val preparedAudio = if (targetEmbedding != null) {
+                        getOrCreateOpenVoice().convert(
                             sourceSamples = generated.samples,
                             sourceSampleRate = generated.sampleRate,
                             targetEmbedding = targetEmbedding
                         )
-                    } else {
-                        null
-                    }
+                    } else null
 
-                    if (stopRequested || released || generation != playbackGeneration.get()) {
-                        return@execute
-                    }
+                    if (stopRequested || released || generation != playbackGeneration.get()) return@execute
 
-                    if (playback != null) {
-                        playAudio(
-                            samples = playback.samples,
-                            sampleRate = playback.sampleRate,
-                            onStarted = onStarted,
-                            onCompleted = onCompleted,
-                            onError = onError,
-                            generation = generation
-                        )
-                    } else {
-                        playAudio(
-                            samples = generated.samples,
-                            sampleRate = generated.sampleRate,
-                            onStarted = onStarted,
-                            onCompleted = onCompleted,
-                            onError = onError,
-                            generation = generation
-                        )
+                    val samples = preparedAudio?.samples ?: generated.samples
+                    val sampleRate = preparedAudio?.sampleRate ?: generated.sampleRate
+                    playbackExecutor.execute {
+                        try {
+                            if (!stopRequested && !released && generation == playbackGeneration.get()) {
+                                playAudio(
+                                    samples = samples,
+                                    sampleRate = sampleRate,
+                                    onStarted = onStarted,
+                                    onCompleted = onCompleted,
+                                    onError = onError,
+                                    generation = generation
+                                )
+                            }
+                        } catch (error: Exception) {
+                            if (!stopRequested && !released && generation == playbackGeneration.get()) {
+                                postError(onError, error.localizedMessage ?: "No se pudo reproducir la voz de LIRA.")
+                            }
+                        } finally {
+                            synthesisSlots.release()
+                        }
                     }
+                    slotTransferred = true
                 } catch (error: Exception) {
                     if (!stopRequested && !released && generation == playbackGeneration.get()) {
-                        postError(
-                            onError,
-                            error.localizedMessage
-                                ?: "No se pudo generar la voz de LIRA."
-                        )
+                        postError(onError, error.localizedMessage ?: "No se pudo generar la voz de LIRA.")
                     }
+                } finally {
+                    if (slotAcquired && !slotTransferred) synthesisSlots.release()
                 }
             }
         } catch (_: Exception) {
-            postError(
-                onError,
-                "No se pudo iniciar el motor de voz."
-            )
+            postError(onError, "No se pudo iniciar el motor de voz.")
         }
     }
 
@@ -322,7 +298,7 @@ class LiraSherpaTts(context: Context) {
     }
         private data class ModelFiles(
         val durationPredictor: File,
-        val textEncoder: File,
+                 val textEncoder: File,
         val vectorEstimator: File,
         val vocoder: File,
         val ttsJson: File,
@@ -622,7 +598,7 @@ class LiraSherpaTts(context: Context) {
 
         if (
             !destination.exists() &&
-            !destination.mkdirs()
+                         !destination.mkdirs()
         ) {
             throw IOException(
                 "No se pudo crear una carpeta de recursos del modelo."
@@ -889,6 +865,7 @@ class LiraSherpaTts(context: Context) {
             }
         }
 
-        executor.shutdownNow()
+        synthesisExecutor.shutdownNow()
+        playbackExecutor.shutdownNow()
     }
-}
+}   
