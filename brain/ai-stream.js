@@ -1,4 +1,3 @@
-
 'use strict';
 
 const { readConfig } = require('../api/config');
@@ -184,7 +183,8 @@ async function resolveTools(
         forceTool:
           forceMemorySave && round === 0
             ? 'saveMemory'
-            : null
+            : null,
+        signal
       }
     );
 
@@ -315,7 +315,6 @@ async function resolveTools(
 
   throw new Error('No se pudo resolver el contexto de LIRA.');
 }
-
 async function streamWithProvider(
   provider,
   config,
@@ -399,7 +398,7 @@ async function askAIStream(
     (allowedTools === null || allowedTools.includes('saveMemory'));
 
   const config = readConfig().ai;
-  
+
   if (
     !config ||
     !config.provider ||
@@ -511,6 +510,3 @@ async function askAIStream(
 module.exports = {
   askAIStream
 };
-
-
-  
