@@ -3348,6 +3348,126 @@ private fun ProjectsCommunityCard(
                         .padding(vertical = 35.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                  @Composable
+private fun ProjectsCommunityCard(
+    groupName: String,
+    projects: List<LiraRemoteCommunityProject>,
+    isLoading: Boolean,
+    error: String,
+    notice: String,
+    canCreate: Boolean,
+    onRefresh: () -> Unit,
+    onCreate: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(17.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "PROYECTOS DE LA COMUNIDAD",
+                    color = GroupMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+
+                Text(
+                    groupName,
+                    color = GroupWhite,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            TextButton(onClick = onRefresh) {
+                Text(
+                    "Actualizar",
+                    color = GroupSilver,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        Text(
+            "Proyectos compartidos por esta comunidad. Se mantienen separados de tus proyectos personales.",
+            color = GroupMuted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+
+        if (canCreate) {
+            Button(
+                onClick = onCreate,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GroupCharcoal,
+                    contentColor = GroupWhite
+                )
+            ) {
+                Text("Añadir proyecto comunitario")
+            }
+        }
+
+        if (notice.isNotBlank()) {
+            Text(
+                notice,
+                color = GroupSilver,
+                fontSize = 11.sp
+            )
+        }
+
+        when {
+            isLoading && projects.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 35.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = GroupSilver
+                    )
+                }
+            }
+
+            error.isNotBlank() && projects.isEmpty() -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        error,
+                        color = GroupSilver,
+                        fontSize = 12.sp
+                    )
+
+                    TextButton(onClick = onRefresh) {
+                        Text(
+                            "Reintentar",
+                            color = GroupWhite
+                        )
+                    }
+                }
+            }
+
+            projects.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 35.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
                         "Esta comunidad todavía no tiene proyectos compartidos.",
                         color = GroupMuted,
@@ -3406,7 +3526,9 @@ private fun ProjectsCommunityCard(
                     }
                 }
             }
-                                        }
+        }
+    }
+}  
 
 
 
