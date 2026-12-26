@@ -7,461 +7,88 @@
 <meta name="theme-color" content="#0b0b0e">
 <title>LIRA Playlist</title>
 <style>
-:root{
- color-scheme:dark;
- --bg:#0b0b0e;
- --panel:#151519;
- --panel2:#202027;
- --line:#303039;
- --text:#f5f5f7;
- --muted:#9999a5;
- --accent:#b6a0ff;
- --accent2:#7855d9;
- --good:#78d6a0;
- --warn:#f0c477;
- --danger:#ed8585
-}
+:root{color-scheme:dark;--bg:#0b0b0e;--panel:#151519;--panel2:#202027;--line:#303039;--text:#f5f5f7;--muted:#9999a5;--accent:#b6a0ff;--accent2:#7855d9;--warn:#f0c477}
 *{box-sizing:border-box}
-body{
- margin:0;
- background:var(--bg);
- color:var(--text);
- font-family:Inter,Arial,sans-serif
-}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Arial,sans-serif}
 button,input,select{font:inherit}
 button{cursor:pointer}
-button:disabled{opacity:.4;cursor:not-allowed}
+button:disabled{opacity:.45;cursor:not-allowed}
 .hidden{display:none!important}
-.app{
- min-height:100dvh;
- max-width:1250px;
- margin:auto;
- padding:0 18px 35px
-}
-header{
- min-height:70px;
- display:flex;
- align-items:center;
- justify-content:space-between;
- border-bottom:1px solid var(--line);
- gap:12px
-}
-.brand{
- display:flex;
- align-items:center;
- gap:11px;
- font-weight:800;
- letter-spacing:3px
-}
-.logo{
- width:39px;
- height:39px;
- border-radius:13px;
- background:linear-gradient(145deg,#eee,#9999a5);
- color:#151519;
- display:grid;
- place-items:center;
- font-size:23px;
- font-weight:900
-}
-.header-actions,.toolbar-actions{
- display:flex;
- gap:8px;
- flex-wrap:wrap
-}
-.btn{
- border:1px solid var(--line);
- background:var(--panel2);
- color:var(--text);
- padding:11px 14px;
- border-radius:11px;
- font-size:13px
-}
-.btn.primary{
- background:linear-gradient(110deg,#8c6de0,#5e43b1);
- border-color:transparent;
- color:white;
- font-weight:700
-}
+.app{min-height:100dvh;max-width:1250px;margin:auto;padding:0 18px 35px}
+header{min-height:70px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:12px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:3px}
+.logo{width:39px;height:39px;border-radius:13px;background:linear-gradient(145deg,#eee,#9999a5);color:#151519;display:grid;place-items:center;font-size:23px;font-weight:900}
+.header-actions,.toolbar-actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:11px 14px;border-radius:11px;font-size:13px}
+.btn.primary{background:linear-gradient(110deg,#8c6de0,#5e43b1);border-color:transparent;color:white;font-weight:700}
 .btn.subtle{background:transparent}
 main{padding:23px 0}
-.hero{
- display:flex;
- align-items:flex-end;
- justify-content:space-between;
- gap:15px;
- margin-bottom:22px
-}
-.eyebrow{
- font-size:11px;
- letter-spacing:2px;
- color:var(--accent);
- font-weight:800;
- text-transform:uppercase
-}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:15px;margin-bottom:22px}
+.eyebrow{font-size:11px;letter-spacing:2px;color:var(--accent);font-weight:800;text-transform:uppercase}
 h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
-.subtitle{
- color:var(--muted);
- font-size:13px;
- line-height:1.5;
- margin:0
-}
-.group-select{
- min-width:220px;
- max-width:100%;
- padding:12px;
- border-radius:11px;
- border:1px solid var(--line);
- background:var(--panel);
- color:var(--text)
-}
-.notice{
- padding:12px 14px;
- background:#211e2b;
- border:1px solid #413650;
- border-radius:11px;
- color:#d8cafa;
- font-size:11px;
- line-height:1.55;
- margin-bottom:17px
-}
-.notice strong{color:white}
-.notice.warning{
- background:#292318;
- border-color:#5c4827;
- color:#f0d7a6
-}
-.layout{
- display:grid;
- grid-template-columns:245px minmax(0,1fr);
- gap:18px
-}
-.sidebar,.content,.player,.preferences{
- background:var(--panel);
- border:1px solid var(--line);
- border-radius:17px
-}
+.subtitle{color:var(--muted);font-size:13px;line-height:1.5;margin:0}
+.group-select{min-width:220px;max-width:100%;padding:12px;border-radius:11px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+.notice{padding:12px 14px;background:#211e2b;border:1px solid #413650;border-radius:11px;color:#d8cafa;font-size:11px;line-height:1.55;margin-bottom:17px}
+.notice.warning{background:#292318;border-color:#5c4827;color:#f0d7a6}
+.layout{display:grid;grid-template-columns:245px minmax(0,1fr);gap:18px}
+.sidebar,.content,.player,.preferences{background:var(--panel);border:1px solid var(--line);border-radius:17px}
 .sidebar{padding:15px;height:max-content}
-.side-title{
- font-size:11px;
- color:var(--muted);
- letter-spacing:1.5px;
- font-weight:800;
- margin:5px 8px 12px
-}
+.side-title{font-size:11px;color:var(--muted);letter-spacing:1.5px;font-weight:800;margin:5px 8px 12px}
 .nav{display:flex;flex-direction:column;gap:5px}
-.nav button{
- width:100%;
- text-align:left;
- background:transparent;
- border:0;
- color:#c8c8d0;
- padding:12px;
- border-radius:10px;
- font-size:13px
-}
-.nav button.active,.nav button:hover{
- background:#292432;
- color:white
-}
-.nav button span{
- display:inline-block;
- width:25px;
- color:var(--accent)
-}
+.nav button{width:100%;text-align:left;background:transparent;border:0;color:#c8c8d0;padding:12px;border-radius:10px;font-size:13px}
+.nav button.active,.nav button:hover{background:#292432;color:white}
+.nav button span{display:inline-block;width:25px;color:var(--accent)}
 .content{padding:18px;min-width:0}
-.toolbar{
- display:flex;
- align-items:center;
- justify-content:space-between;
- gap:12px;
- margin-bottom:17px;
- flex-wrap:wrap
-}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:17px;flex-wrap:wrap}
 .toolbar h2{font-size:18px;margin:0}
-.search{
- width:min(100%,260px);
- padding:11px 12px;
- border-radius:10px;
- border:1px solid var(--line);
- background:#101014;
- color:white;
- outline:none
-}
+.search{width:min(100%,260px);padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#101014;color:white;outline:none}
 .track-list{display:flex;flex-direction:column;gap:7px}
-.track{
- display:flex;
- align-items:center;
- gap:11px;
- padding:10px;
- border:1px solid transparent;
- border-radius:12px;
- background:#1b1b21;
- min-width:0
-}
+.track{display:flex;align-items:center;gap:11px;padding:10px;border:1px solid transparent;border-radius:12px;background:#1b1b21;min-width:0}
 .track:hover{border-color:#494052}
-.track-art{
- width:43px;
- height:43px;
- flex-shrink:0;
- border-radius:10px;
- background:linear-gradient(145deg,#514568,#24212b);
- display:grid;
- place-items:center;
- font-size:17px
-}
+.track-art{width:43px;height:43px;flex-shrink:0;border-radius:10px;background:linear-gradient(145deg,#514568,#24212b);display:grid;place-items:center;font-size:17px}
 .track-info{flex:1;min-width:0}
-.track-info strong{
- display:block;
- font-size:12px;
- white-space:nowrap;
- overflow:hidden;
- text-overflow:ellipsis
-}
-.track-info small{
- display:block;
- color:var(--muted);
- font-size:10px;
- margin-top:5px
-}
+.track-info strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-info small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
 .track-actions{display:flex;gap:5px}
-.icon-btn{
- width:35px;
- height:35px;
- border:1px solid var(--line);
- background:#24232b;
- color:white;
- border-radius:10px
-}
-.empty{
- padding:30px 14px;
- text-align:center;
- color:var(--muted);
- font-size:12px;
- line-height:1.6;
- border:1px dashed #41404b;
- border-radius:13px
-}
-.empty strong{
- display:block;
- color:#e5e2ed;
- margin-bottom:6px
-}
-.preferences{
- margin-top:18px;
- padding:17px
-}
+.icon-btn{width:35px;height:35px;border:1px solid var(--line);background:#24232b;color:white;border-radius:10px}
+.empty{padding:30px 14px;text-align:center;color:var(--muted);font-size:12px;line-height:1.6;border:1px dashed #41404b;border-radius:13px}
+.empty strong{display:block;color:#e5e2ed;margin-bottom:6px}
+.preferences{margin-top:18px;padding:17px}
 .preferences h2{font-size:16px;margin:0 0 6px}
-.preferences>p{
- color:var(--muted);
- font-size:11px;
- line-height:1.5;
- margin:0 0 14px
-}
-.preference-grid{
- display:grid;
- grid-template-columns:repeat(3,minmax(0,1fr));
- gap:10px
-}
-.preference-option{
- display:flex;
- flex-direction:column;
- gap:8px;
- padding:13px;
- border:1px solid var(--line);
- border-radius:13px;
- background:#1b1b21;
- min-width:0;
- cursor:pointer
-}
-.preference-option.selected{
- border-color:var(--accent);
- background:#292432
-}
-.preference-option input{
- accent-color:var(--accent2);
- align-self:flex-start
-}
+.preferences>p{color:var(--muted);font-size:11px;line-height:1.5;margin:0 0 14px}
+.preference-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.preference-option{display:flex;flex-direction:column;gap:8px;padding:13px;border:1px solid var(--line);border-radius:13px;background:#1b1b21;min-width:0;cursor:pointer}
+.preference-option.selected{border-color:var(--accent);background:#292432}
+.preference-option input{accent-color:var(--accent2);align-self:flex-start}
 .preference-option strong{font-size:12px}
-.preference-option small{
- color:var(--muted);
- font-size:10px;
- line-height:1.5
-}
-.preference-status{
- margin-top:11px;
- color:var(--muted);
- font-size:10px
-}
-.player{
- margin-top:18px;
- padding:15px;
- display:grid;
- grid-template-columns:minmax(0,1fr) auto;
- gap:14px;
- align-items:center
-}
+.preference-option small{color:var(--muted);font-size:10px;line-height:1.5}
+.preference-status{margin-top:11px;color:var(--muted);font-size:10px}
+.player{margin-top:18px;padding:15px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
 .now{display:flex;align-items:center;gap:11px;min-width:0}
-.now-art{
- width:48px;
- height:48px;
- border-radius:12px;
- background:#30283e;
- display:grid;
- place-items:center;
- font-size:20px
-}
+.now-art{width:48px;height:48px;border-radius:12px;background:#30283e;display:grid;place-items:center;font-size:20px}
 .now-info{min-width:0}
-.now-info strong{
- display:block;
- font-size:12px;
- overflow:hidden;
- text-overflow:ellipsis;
- white-space:nowrap
-}
-.now-info small{
- display:block;
- color:var(--muted);
- font-size:10px;
- margin-top:5px
-}
+.now-info strong{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now-info small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
 .controls{display:flex;align-items:center;gap:7px}
-.control{
- width:38px;
- height:38px;
- border:1px solid var(--line);
- border-radius:50%;
- background:#24232b;
- color:white;
- font-size:14px
-}
-.control.main{
- width:44px;
- height:44px;
- background:var(--accent2);
- border:0;
- font-size:17px
-}
-.player-state{
- grid-column:1/-1;
- color:var(--muted);
- font-size:10px;
- display:flex;
- justify-content:space-between;
- gap:8px
-}
-.progress{
- height:4px;
- background:#34333b;
- border-radius:9px;
- overflow:hidden;
- flex:1;
- margin:auto 0
-}
-.progress i{
- display:block;
- width:0;
- height:100%;
- background:var(--accent)
-}
-.cards{
- display:grid;
- grid-template-columns:repeat(3,minmax(0,1fr));
- gap:12px
-}
-.source-card{
- background:var(--panel2);
- border:1px solid var(--line);
- border-radius:14px;
- padding:15px;
- min-width:0
-}
-.source-icon{
- width:39px;
- height:39px;
- border-radius:12px;
- background:#30283e;
- display:grid;
- place-items:center;
- font-size:19px;
- margin-bottom:12px
-}
+.control{width:38px;height:38px;border:1px solid var(--line);border-radius:50%;background:#24232b;color:white;font-size:14px}
+.control.main{width:44px;height:44px;background:var(--accent2);border:0;font-size:17px}
+.player-state{grid-column:1/-1;color:var(--muted);font-size:10px;display:flex;justify-content:space-between;gap:8px}
+.progress{height:4px;background:#34333b;border-radius:9px;overflow:hidden;flex:1;margin:auto 0}
+.progress i{display:block;width:0;height:100%;background:var(--accent)}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.source-card{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:15px;min-width:0}
+.source-icon{width:39px;height:39px;border-radius:12px;background:#30283e;display:grid;place-items:center;font-size:19px;margin-bottom:12px}
 .source-card h3{font-size:14px;margin:0 0 6px}
-.source-card p{
- font-size:11px;
- color:var(--muted);
- line-height:1.5;
- min-height:34px;
- margin:0 0 12px
-}
-.status{
- font-size:10px;
- color:var(--warn);
- display:block;
- margin-bottom:10px
-}
-.dialog-backdrop{
- position:fixed;
- inset:0;
- background:#000b;
- display:grid;
- place-items:center;
- padding:18px;
- z-index:10
-}
-.dialog{
- width:min(100%,430px);
- background:#18181e;
- border:1px solid var(--line);
- border-radius:17px;
- padding:19px
-}
-.dialog h3{margin:0 0 8px;font-size:17px}
-.dialog p{
- font-size:12px;
- line-height:1.5;
- color:var(--muted)
-}
-.dialog-actions{
- display:flex;
- justify-content:flex-end;
- gap:8px;
- margin-top:12px
-}
-#toast{
- position:fixed;
- bottom:22px;
- left:50%;
- transform:translateX(-50%);
- background:#292432;
- color:white;
- border:1px solid #4b405c;
- padding:12px 16px;
- border-radius:12px;
- font-size:12px;
- z-index:20;
- max-width:90%;
- text-align:center
-}
+.source-card p{font-size:11px;color:var(--muted);line-height:1.5;min-height:34px;margin:0 0 12px}
+.status{font-size:10px;color:var(--warn);display:block;margin-bottom:10px}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#292432;color:white;border:1px solid #4b405c;padding:12px 16px;border-radius:12px;font-size:12px;z-index:20;max-width:90%;text-align:center}
 @media(max-width:800px){
  .layout{grid-template-columns:1fr}
  .sidebar{padding:12px}
  .nav{display:grid;grid-template-columns:repeat(4,1fr)}
  .nav button{text-align:center;padding:10px 4px;font-size:11px}
  .nav button span{display:block;width:auto;margin-bottom:5px}
- .preference-grid{grid-template-columns:1fr}
- .cards{grid-template-columns:1fr}
- .source-card{
-  display:grid;
-  grid-template-columns:40px 1fr auto;
-  align-items:center;
-  gap:10px
- }
- .source-icon{margin:0;grid-row:1/3}
- .source-card h3{margin:0}
- .source-card p{grid-column:2;min-height:0;margin:4px 0 0}
- .source-card .status{grid-column:3;grid-row:1}
- .source-card .btn{grid-column:3;grid-row:2}
+ .preference-grid,.cards{grid-template-columns:1fr}
  .hero{align-items:flex-start;flex-direction:column}
  .group-select{width:100%}
 }
@@ -480,32 +107,24 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
 <body>
 <div class="app">
 <header>
- <div class="brand">
-  <div class="logo">L</div>
-  <span>LIRA PLAYLIST</span>
- </div>
+ <div class="brand"><div class="logo">L</div><span>LIRA PLAYLIST</span></div>
  <div class="header-actions">
   <button class="btn subtle" id="backBtn">Volver a LIRA</button>
   <button class="btn" id="logoutBtn">Salir</button>
  </div>
 </header>
-
 <main>
  <section class="hero">
   <div>
    <div class="eyebrow">Música dentro de tus grupos</div>
    <h1>Tu espacio musical.</h1>
-   <p class="subtitle">Biblioteca compartida y reproducción sincronizada con LIRA.</p>
+   <p class="subtitle">Biblioteca compartida y estado de reproducción del grupo.</p>
   </div>
   <select id="groupSelect" class="group-select" aria-label="Seleccionar grupo">
    <option value="">Cargando grupos...</option>
   </select>
  </section>
-
- <div class="notice" id="authNotice">
-  Verificando tu sesión segura de LIRA...
- </div>
-
+ <div class="notice" id="authNotice">Verificando tu sesión segura de LIRA...</div>
  <div class="layout">
   <aside class="sidebar">
    <div class="side-title">BIBLIOTECA</div>
@@ -516,48 +135,39 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
     <button data-view="connectors"><span>⇄</span>Conectores</button>
    </nav>
   </aside>
-
   <section class="content">
    <div class="toolbar">
     <h2 id="viewTitle">Mi música</h2>
     <div class="toolbar-actions">
      <input id="searchInput" class="search" type="search" placeholder="Buscar en la biblioteca...">
-     <button class="btn primary" id="uploadBtn">+ Añadir música</button>
+     <button class="btn primary" id="uploadBtn" disabled title="La subida segura se habilitará en el backend">Subida pendiente</button>
     </div>
    </div>
    <div id="mainView"></div>
   </section>
  </div>
-
  <section class="preferences">
   <h2>Cómo quieres escuchar la música</h2>
-  <p>Esta preferencia afecta únicamente a tu cuenta. No detiene ni modifica la reproducción de los demás miembros.</p>
-
+  <p>Esta preferencia afecta únicamente a tu cuenta. No pausa ni modifica la reproducción de los demás miembros.</p>
   <div class="preference-grid">
    <label class="preference-option" data-preference-option="IN_GROUP">
     <input type="radio" name="listeningPreference" value="IN_GROUP">
     <strong>Solo dentro del grupo</strong>
     <small>Escuchas mientras permaneces dentro del grupo. Al salir, se silencia para ti; la música continúa para los demás.</small>
    </label>
-
    <label class="preference-option" data-preference-option="GENERAL">
     <input type="radio" name="listeningPreference" value="GENERAL">
     <strong>Reproducción general</strong>
-    <small>Puedes seguir escuchando al salir de la pantalla del grupo y navegar por otras áreas de LIRA.</small>
+    <small>Preferencia para escuchar también fuera de la pantalla del grupo. La continuidad al navegar por LIRA requiere el servicio Android.</small>
    </label>
-
    <label class="preference-option" data-preference-option="MUTED">
     <input type="radio" name="listeningPreference" value="MUTED">
     <strong>No escuchar música del grupo</strong>
     <small>No escuchas esta música dentro ni fuera del grupo. Sigues participando normalmente.</small>
    </label>
   </div>
-
-  <div class="preference-status" id="preferenceStatus">
-   Cargando preferencia...
-  </div>
+  <div class="preference-status" id="preferenceStatus">Cargando preferencia...</div>
  </section>
-
  <section class="player">
   <div class="now">
    <div class="now-art">♫</div>
@@ -566,13 +176,11 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
     <small id="nowSubtitle">Selecciona una pista de la biblioteca</small>
    </div>
   </div>
-
   <div class="controls">
    <button class="control main" id="playBtn" title="Reproducir o continuar">▶</button>
    <button class="control" id="pauseBtn" title="Pausar">Ⅱ</button>
    <button class="control" id="nextBtn" title="Siguiente">▶|</button>
   </div>
-
   <div class="player-state">
    <span id="playbackLabel">Estado compartido</span>
    <div class="progress"><i id="progressBar"></i></div>
@@ -581,18 +189,12 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
  </section>
 </main>
 </div>
-
-<div id="dialogRoot"></div>
 <div id="toast" class="hidden" role="status"></div>
 <audio id="audioElement" preload="metadata"></audio>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-import {
- getAuth,
- onAuthStateChanged,
- signOut
-} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 
 const firebaseConfig = {
  apiKey: "AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",
@@ -625,6 +227,7 @@ const state = {
  view: "library",
  busy: false,
  polling: false,
+ pollingStarted: false,
  lastAppliedRevision: -1
 };
 
@@ -641,13 +244,9 @@ const API = {
    headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(path, {
-   ...options,
-   headers
-  });
-
-  const type = response.headers.get("content-type") || "";
-  const data = type.includes("application/json")
+  const response = await fetch(path, {...options, headers});
+  const contentType = response.headers.get("content-type") || "";
+  const data = contentType.includes("application/json")
    ? await response.json()
    : await response.text();
 
@@ -660,86 +259,39 @@ const API = {
 
   return data;
  },
-
- async groups() {
+ groups() {
   return this.request("/api/groups/mine");
  },
-
- async library(groupId) {
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/library`
-  );
+ library(groupId) {
+  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/library`);
  },
-
- async playback(groupId) {
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/playback`
-  );
+ playback(groupId) {
+  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/playback`);
  },
-
- async preference(groupId) {
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/preference`
-  );
+ preference(groupId) {
+  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/preference`);
  },
-
- async savePreference(groupId, preference) {
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/preference`,
-   {
-    method: "PUT",
-    body: JSON.stringify({ preference })
-   }
-  );
+ savePreference(groupId, preference) {
+  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/preference`, {
+   method: "PUT",
+   body: JSON.stringify({preference})
+  });
  },
-
- async control(groupId, action, payload = {}) {
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/control`,
-   {
-    method: "POST",
-    body: JSON.stringify({ action, ...payload })
-   }
-  );
+ control(groupId, action, payload = {}) {
+  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/control`, {
+   method: "POST",
+   body: JSON.stringify({action, ...payload})
+  });
  },
-
- async connectors(groupId) {
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/connectors`
-  );
- },
-
- async startConnector(groupId, provider) {
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/connectors/${encodeURIComponent(provider)}/start`,
-   {
-    method: "POST",
-    body: JSON.stringify({})
-   }
-  );
- },
-
- async upload(groupId, files) {
-  const form = new FormData();
-  for (const file of files) form.append("files", file);
-
-  return this.request(
-   `/api/groups/${encodeURIComponent(groupId)}/playlist/tracks`,
-   {
-    method: "POST",
-    body: form
-   }
-  );
+ connectors(groupId) {
+  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/connectors`);
  }
 };
 
 function unwrap(data) {
- if (
-  data &&
-  typeof data === "object" &&
-  data.success === true &&
-  Object.prototype.hasOwnProperty.call(data, "result")
- ) {
+ if (data && typeof data === "object" &&
+     data.success === true &&
+     Object.prototype.hasOwnProperty.call(data, "result")) {
   return data.result;
  }
  return data;
@@ -750,37 +302,25 @@ function toast(message) {
  element.textContent = message;
  element.classList.remove("hidden");
  clearTimeout(toast.timer);
- toast.timer = setTimeout(
-  () => element.classList.add("hidden"),
-  3500
- );
+ toast.timer = setTimeout(() => element.classList.add("hidden"), 3500);
 }
 
 function escapeHtml(value) {
  return String(value ?? "").replace(/[&<>"']/g, char => ({
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;"
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
  }[char]));
 }
 
 function formatTime(seconds) {
- if (!Number.isFinite(seconds)) return "--:--";
+ if (!Number.isFinite(seconds) || seconds < 0) return "--:--";
  const minutes = Math.floor(seconds / 60);
  const remainder = Math.floor(seconds % 60);
  return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
 function setNotice(message, warning = false) {
- const notice = $("authNotice");
- notice.textContent = message;
- notice.classList.toggle("warning", warning);
-}
-
-function selectedGroup() {
- return state.groups.find(group => group.id === state.groupId);
+ $("authNotice").textContent = message;
+ $("authNotice").classList.toggle("warning", warning);
 }
 
 function currentTrack() {
@@ -790,35 +330,29 @@ function currentTrack() {
 
 function serverPosition(playback) {
  if (!playback) return 0;
-
  const position = Math.max(0, Number(playback.positionMs) || 0);
 
- if (
-  playback.status !== "playing" ||
-  !Number.isFinite(Number(playback.startedAtMs))
- ) {
+ if (playback.status !== "playing" ||
+     playback.startedAtMs === null ||
+     playback.startedAtMs === undefined) {
   return position;
  }
 
  const serverTime = Number(playback.serverTimeMs) || Date.now();
- const elapsed = Math.max(0, Date.now() - serverTime);
-
- return position + elapsed;
+ return position + Math.max(0, Date.now() - serverTime);
 }
 
 function updatePreferenceUI() {
  document.querySelectorAll("[data-preference-option]").forEach(option => {
   const value = option.dataset.preferenceOption;
   const selected = value === state.preference;
-
   option.classList.toggle("selected", selected);
-
   const input = option.querySelector("input");
   if (input) input.checked = selected;
  });
 
- const status = $("preferenceStatus");
- status.textContent = `Preferencia guardada: ${PREFERENCES[state.preference] || PREFERENCES.IN_GROUP}.`;
+ $("preferenceStatus").textContent =
+  `Preferencia guardada: ${PREFERENCES[state.preference] || PREFERENCES.IN_GROUP}.`;
 }
 
 function updatePlayerInfo() {
@@ -837,22 +371,17 @@ function updatePlayerInfo() {
 
  $("nowTitle").textContent = track.name;
  $("nowSubtitle").textContent = track.artist || "Artista desconocido";
- $("playBtn").textContent = playback.status === "playing" ? "▶" : "▶";
+ $("playBtn").textContent = playback.status === "paused" ? "▶" : "♫";
 
  const position = serverPosition(playback) / 1000;
  const duration = Number(track.duration) || 0;
- const percent = duration > 0
-  ? Math.min(100, position / duration * 100)
-  : 0;
+ const percent = duration > 0 ? Math.min(100, position / duration * 100) : 0;
 
  $("progressBar").style.width = `${percent}%`;
- $("timeLabel").textContent =
-  `${formatTime(position)} / ${formatTime(duration)}`;
-
- $("playbackLabel").textContent =
-  playback.status === "playing"
-   ? "Reproducción compartida activa"
-   : "Reproducción compartida pausada";
+ $("timeLabel").textContent = `${formatTime(position)} / ${formatTime(duration)}`;
+ $("playbackLabel").textContent = playback.status === "playing"
+  ? "Reproducción compartida activa"
+  : "Reproducción compartida pausada";
 }
 
 function renderGroups() {
@@ -860,84 +389,136 @@ function renderGroups() {
  select.innerHTML = "";
 
  if (!state.groups.length) {
-  select.innerHTML =
-   '<option value="">No tienes grupos disponibles</option>';
+  select.innerHTML = '<option value="">No tienes grupos disponibles</option>';
   select.disabled = true;
   return;
  }
 
  select.disabled = false;
-
  for (const group of state.groups) {
   const option = document.createElement("option");
   option.value = group.id;
   option.textContent = group.name || "Grupo sin nombre";
   select.appendChild(option);
  }
-
  select.value = state.groupId;
 }
 
 async function loadGroups() {
  const result = unwrap(await API.groups());
- const groups = Array.isArray(result)
-  ? result
-  : Array.isArray(result?.groups)
-   ? result.groups
-   : [];
+ const groups = Array.isArray(result) ? result :
+  Array.isArray(result?.groups) ? result.groups : [];
 
- state.groups = groups.filter(group => group && group.id);
+ state.groups = groups.filter(group =>
+  group && typeof group.id === "string" && group.id
+ );
 
- if (!state.groups.some(group => group.id ==
-  
-function renderConnectors() {
- const providers = [
-  {
-   id: "spotify",
-   name: "Spotify",
-   description: "Conecta tu cuenta para acceder a las funciones permitidas por su integración.",
-   icon: "♫"
-  },
-  {
-   id: "youtube_music",
-   name: "YouTube Music",
-   description: "Conexión externa sujeta a disponibilidad de API y autorización.",
-   icon: "▶"
-  }
- ];
+ if (!state.groups.some(group => group.id === state.groupId)) {
+  state.groupId = state.groups[0]?.id || "";
+ }
+
+ renderGroups();
+
+ if (state.groupId) {
+  await loadGroupData();
+ } else {
+  state.tracks = [];
+  state.playback = null;
+  state.connectors = [];
+  render();
+  setNotice("No tienes grupos disponibles para Playlist.", true);
+ }
+}
+
+async function loadGroupData() {
+ stopLocalAudio();
+ state.tracks = [];
+ state.playback = null;
+ state.connectors = [];
+ state.lastAppliedRevision = -1;
+
+ if (!state.groupId) {
+  render();
+  return;
+ }
+
+ render();
+
+ try {
+  const [libraryResponse, preferenceResponse, connectorResponse] =
+   await Promise.all([
+    API.library(state.groupId),
+    API.preference(state.groupId),
+    API.connectors(state.groupId)
+   ]);
+
+  const library = unwrap(libraryResponse) || {};
+  const preference = unwrap(preferenceResponse) || {};
+  const connectors = unwrap(connectorResponse);
+
+  state.tracks = (Array.isArray(library.tracks) ? library.tracks : [])
+   .filter(track => track && typeof track.id === "string")
+   .map(track => ({
+    id: track.id,
+    name: track.name || track.title || "Pista sin nombre",
+    artist: track.artist || "Artista desconocido",
+    album: track.album || "Sin álbum",
+    duration: Number(track.duration) || 0,
+    format: track.format || "",
+    url: typeof track.url === "string" ? track.url : ""
+   }));
+
+  state.playback = library.playback || null;
+  state.preference = Object.prototype.hasOwnProperty.call(
+   PREFERENCES,
+   preference.preference
+  ) ? preference.preference : "IN_GROUP";
+
+  state.connectors = Array.isArray(connectors) ? connectors : [];
+
+  updatePreferenceUI();
+  render();
+  await applyPlayback(state.playback, true);
+  setNotice("Biblioteca y estado musical del grupo sincronizados.");
+ } catch (error) {
+  setNotice(`No se pudo cargar Playlist: ${error.message}`, true);
+  toast(error.message);
+  render();
+ }
+}
+
+function renderTrack(track) {
+ const active = track.id === state.playback?.currentTrackId;
 
  return `
+  <div class="track">
+   <div class="track-art">${active ? "♫" : "♪"}</div>
+   <div class="track-info">
+    <strong>${escapeHtml(track.name)}</strong>
+    <small>${escapeHtml(track.artist)} · $
+    
+function renderConnectors() {
+ return `
   <div class="cards">
-   ${providers.map(provider => {
-    const connector = state.connectors.find(item =>
-     item.provider === provider.id
-    );
-    const connected = connector?.status === "connected";
-
-    return `
-     <article class="source-card">
-      <div class="source-icon">${provider.icon}</div>
-      <h3>${provider.name}</h3>
-      <p>${provider.description}</p>
-      <span class="status">
-       ${connected ? "Conectado" : "Integración pendiente"}
-      </span>
-      <button class="btn" data-connector="${provider.id}" disabled>
-       ${connected ? "Conectado" : "No disponible todavía"}
-      </button>
-     </article>
-    `;
-   }).join("")}
+   <article class="source-card">
+    <div class="source-icon">♫</div>
+    <h3>Spotify</h3>
+    <p>La conexión externa requiere autorización e integración con su API.</p>
+    <span class="status">Integración pendiente</span>
+    <button class="btn" disabled>No disponible todavía</button>
+   </article>
+   <article class="source-card">
+    <div class="source-icon">▶</div>
+    <h3>YouTube Music</h3>
+    <p>La conexión depende de las funciones permitidas por su plataforma.</p>
+    <span class="status">Integración pendiente</span>
+    <button class="btn" disabled>No disponible todavía</button>
+   </article>
   </div>
-  <p class="subtitle" style="margin-top:14px">
-   Las conexiones externas se habilitarán cuando estén implementados
-   sus procesos de autorización y las funciones permitidas por cada plataforma.
-  </p>
  `;
 }
 
 function render() {
- const view = state.view;
  const titles = {
   library: "Mi música",
   albums: "Álbumes",
@@ -945,10 +526,10 @@ function render() {
   connectors: "Conectores"
  };
 
- $("viewTitle").textContent = titles[view] || "Mi música";
+ $("viewTitle").textContent = titles[state.view] || "Mi música";
 
  document.querySelectorAll("[data-view]").forEach(button => {
-  button.classList.toggle("active", button.dataset.view === view);
+  button.classList.toggle("active", button.dataset.view === state.view);
  });
 
  const container = $("mainView");
@@ -965,13 +546,13 @@ function render() {
   return;
  }
 
- if (view === "library") {
+ if (state.view === "library") {
   container.innerHTML = renderLibrary();
- } else if (view === "albums") {
+ } else if (state.view === "albums") {
   container.innerHTML = renderAlbums();
- } else if (view === "queue") {
+ } else if (state.view === "queue") {
   container.innerHTML = renderQueue();
- } else if (view === "connectors") {
+ } else {
   container.innerHTML = renderConnectors();
  }
 
@@ -985,15 +566,12 @@ async function executeControl(action, payload = {}) {
  state.busy = true;
 
  try {
-  const result = await API.control(
-   state.groupId,
-   action,
-   payload
+  const result = unwrap(
+   await API.control(state.groupId, action, payload)
   );
 
-  const playback = unwrap(result);
-  if (playback && typeof playback === "object") {
-   state.playback = playback.playback || playback;
+  if (result && typeof result === "object") {
+   state.playback = result.playback || result;
   }
 
   await refreshPlayback();
@@ -1013,7 +591,7 @@ async function playTrack(trackId) {
   return;
  }
 
- await executeControl("play", { trackId });
+ await executeControl("play", {trackId});
 }
 
 async function addToQueue(trackId) {
@@ -1024,8 +602,8 @@ async function addToQueue(trackId) {
   return;
  }
 
- await executeControl("enqueue", { trackId });
-  toast("Solicitud enviada para añadir a la cola.");
+ await executeControl("enqueue", {trackId});
+ toast("Solicitud enviada para añadir a la cola.");
 }
 
 async function refreshPlayback() {
@@ -1048,11 +626,9 @@ async function refreshPlayback() {
 
 function stopLocalAudio() {
  const audio = $("audioElement");
-
  audio.pause();
  audio.removeAttribute("src");
  audio.load();
-
  state.lastAppliedRevision = -1;
 }
 
@@ -1062,15 +638,16 @@ async function applyPlayback(playback, force) {
   return;
  }
 
- const preference = state.preference;
- const shouldListen = preference === "GENERAL" ||
-  (preference === "IN_GROUP" && document.visibilityState === "visible");
-
  const audio = $("audioElement");
  const track = currentTrack();
 
+ const shouldListen =
+  state.preference === "GENERAL" ||
+  (state.preference === "IN_GROUP" &&
+   document.visibilityState === "visible");
+
  if (
-  preference === "MUTED" ||
+  state.preference === "MUTED" ||
   !shouldListen ||
   playback.status !== "playing" ||
   !track ||
@@ -1137,7 +714,11 @@ async function saveListeningPreference(value) {
    await API.savePreference(state.groupId, value)
   );
 
-  state.preference = result?.preference || value;
+  state.preference =
+   result?.preference && PREFERENCES[result.preference]
+    ? result.preference
+    : value;
+
   updatePreferenceUI();
 
   if (state.preference === "MUTED") {
@@ -1155,79 +736,6 @@ async function saveListeningPreference(value) {
  }
 }
 
-function showUploadDialog() {
- if (!state.groupId) {
-  toast("Selecciona un grupo primero.");
-  return;
- }
-
- $("dialogRoot").innerHTML = `
-  <div class="dialog-backdrop" id="dialogBackdrop">
-   <div class="dialog">
-    <h3>Añadir música</h3>
-    <p>
-     Selecciona archivos de audio de tu dispositivo.
-     La carga al almacenamiento compartido requiere que el servidor
-     tenga habilitada la ruta de subida.
-    </p>
-    <input
-     id="audioFiles"
-     type="file"
-     accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac"
-     multiple
-     style="width:100%;margin:12px 0"
-    >
-    <div class="dialog-actions">
-     <button class="btn" id="cancelUpload">Cancelar</button>
-     <button class="btn primary" id="confirmUpload">Continuar</button>
-    </div>
-   </div>
-  </div>
- `;
-
- $("cancelUpload").addEventListener("click", closeDialog);
-
- $("dialogBackdrop").addEventListener("click", event => {
-  if (event.target.id === "dialogBackdrop") closeDialog();
- });
-
- $("confirmUpload").addEventListener("click", async () => {
-  const input = $("audioFiles");
-  const files = Array.from(input.files || []);
-
-  if (!files.length) {
-   toast("Selecciona al menos un archivo.");
-   return;
-  }
-
-  for (const file of files) {
-   if (!file.type.startsWith("audio/")) {
-    toast(`${file.name} no parece ser un archivo de audio.`);
-    return;
-   }
-  }
-
-  const button = $("confirmUpload");
-  button.disabled = true;
-  button.textContent = "Enviando...";
-
-  try {
-   await API.upload(state.groupId, files);
-   closeDialog();
-   await loadGroupData();
-   toast("Archivos enviados correctamente.");
-  } catch (error) {
-   button.disabled = false;
-   button.textContent = "Continuar";
-   toast(error.message);
-  }
- });
-}
-
-function closeDialog() {
- $("dialogRoot").innerHTML = "";
-}
-
 function bindEvents() {
  $("groupSelect").addEventListener("change", async event => {
   state.groupId = event.target.value;
@@ -1243,39 +751,6 @@ function bindEvents() {
 
  $("searchInput").addEventListener("input", () => {
   if (state.view === "library") render();
- });
-
- $("uploadBtn").addEventListener("click", showUploadDialog);
-
- $("playBtn").addEventListener("click", async () => {
-  const playback = state.playback;
-
-  if (playback?.status === "paused") {
-   await executeControl("resume");
-   return;
-  }
-
-  if (playback?.status === "playing") {
-   toast("La música del grupo ya está reproduciéndose.");
-   return;
-  }
-
-  const firstTrack = state.tracks[0];
-
-  if (!firstTrack) {
-   toast("La biblioteca no tiene canciones todavía.");
-   return;
-  }
-
-  await playTrack(firstTrack.id);
- });
-
- $("pauseBtn").addEventListener("click", () => {
-  executeControl("pause");
- });
-
- $("nextBtn").addEventListener("click", () => {
-  executeControl("next");
  });
 
  document.querySelectorAll("[name='listeningPreference']").forEach(input => {
@@ -1309,8 +784,40 @@ function bindEvents() {
 
    $("mainView").innerHTML =
     `<div class="track-list">${tracks.map(renderTrack).join("")}</div>`;
+
    $("viewTitle").textContent = albumName;
   }
+ });
+
+ $("playBtn").addEventListener("click", async () => {
+  const playback = state.playback;
+
+  if (playback?.status === "paused") {
+   await executeControl("resume");
+   return;
+  }
+
+  if (playback?.status === "playing") {
+   toast("La música del grupo ya está reproduciéndose.");
+   return;
+  }
+
+  const firstTrack = state.tracks[0];
+
+  if (!firstTrack) {
+   toast("La biblioteca no tiene canciones todavía.");
+   return;
+  }
+
+  await playTrack(firstTrack.id);
+ });
+
+ $("pauseBtn").addEventListener("click", () => {
+  executeControl("pause");
+ });
+
+ $("nextBtn").addEventListener("click", () => {
+  executeControl("next");
  });
 
  $("backBtn").addEventListener("click", () => {
@@ -1341,6 +848,9 @@ function bindEvents() {
 }
 
 function startPlaybackPolling() {
+ if (state.pollingStarted) return;
+ state.pollingStarted = true;
+
  setInterval(() => {
   if (document.visibilityState === "visible") {
    refreshPlayback();
@@ -1381,4 +891,4 @@ onAuthStateChanged(auth, async user => {
 });
 </script>
 </body>
-</html> 
+</html>
