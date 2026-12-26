@@ -1,10 +1,13 @@
-
 'use strict';
 
 const crypto = require('node:crypto');
 
 const MAX_DEFAULT_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_GROUP_TRACK_BYTES = 100 * 1024 * 1024;
+const MAX_GROUP_TRACK_DURATION_SECONDS = 4 * 60 * 60;
+
+const GROUP_PLAYLIST_FOLDER = 'lira/group-playlists';
 
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -21,11 +24,14 @@ const ALLOWED_VIDEO_TYPES = new Set([
 const ALLOWED_AUDIO_TYPES = new Set([
   'audio/mp4',
   'audio/m4a',
+  'audio/x-m4a',
   'audio/mpeg',
+  'audio/aac',
   'audio/ogg',
   'audio/webm',
   'audio/wav',
-  'audio/x-wav'
+  'audio/x-wav',
+  'audio/flac'
 ]);
 
 const ALLOWED_FOLDERS = new Set([
@@ -36,7 +42,8 @@ const ALLOWED_FOLDERS = new Set([
   'lira/private-voice-notes',
   'lira/stickers',
   'lira/stories',
-  'lira/comments'
+  'lira/comments',
+  GROUP_PLAYLIST_FOLDER
 ]);
 
 function createError(message, statusCode = 500) {
@@ -77,9 +84,11 @@ function createSignature(parameters, apiSecret) {
   }
 
   const serialized = Object.keys(parameters)
-    .filter(key => parameters[key] !== undefined &&
+    .filter(key =>
+      parameters[key] !== undefined &&
       parameters[key] !== null &&
-      parameters[key] !== '')
+      parameters[key] !== ''
+    )
     .sort()
     .map(key => `${key}=${parameters[key]}`)
     .join('&');
@@ -182,6 +191,20 @@ function validatePublicId(publicId) {
   }
 
   return publicId;
+}
+
+function validateGroupTrackPublicId(publicId) {
+  const safePublicId = validatePublicId(publicId);
+  const requiredPrefix = `${GROUP_PLAYLIST_FOLDER}/`;
+
+  if (!safePublicId.startsWith(requiredPrefix)) {
+    throw createError(
+      'El archivo no pertenece a la biblioteca musical de grupos.',
+      403
+    );
+  }
+
+  return safePublicId;
 }
 
 async function parseCloudinaryResponse(response) {
@@ -312,6 +335,16 @@ async function uploadMedia({
     );
   }
 
+  if (
+    typeof result.secure_url !== 'string' ||
+    !result.secure_url.startsWith('https://')
+  ) {
+    throw createError(
+      'Cloudinary devolvió una dirección multimedia no segura.',
+      502
+    );
+  }
+
   return {
     secureUrl: result.secure_url,
     publicId: result.public_id,
@@ -327,6 +360,62 @@ async function uploadMedia({
     height: Number.isFinite(Number(result.height))
       ? Number(result.height)
       : null
+  };
+}
+
+async function uploadGroupTrack({
+  buffer,
+  contentType,
+  uid
+}) {
+  const safeUid = validateUid(uid);
+
+  const uploaded = await uploadMedia({
+    buffer,
+    contentType,
+    uid: safeUid,
+    folder: GROUP_PLAYLIST_FOLDER,
+    publicId: `track_${safeUid}_${crypto.randomUUID()}`,
+    resourceType: 'video',
+    overwrite: false,
+    maxBytes: MAX_GROUP_TRACK_BYTES,
+    fileName: 'lira-group-audio'
+  });
+
+  const safePublicId = validateGroupTrackPublicId(
+    uploaded.publicId
+  );
+
+  if (
+    uploaded.resourceType !== 'video' ||
+    !Number.isSafeInteger(uploaded.bytes) ||
+    uploaded.bytes < 1 ||
+    uploaded.bytes > MAX_GROUP_TRACK_BYTES
+  ) {
+    throw createError(
+      'Cloudinary devolvió datos de audio no válidos.',
+      502
+    );
+  }
+
+  if (
+    !Number.isFinite(uploaded.duration) ||
+    uploaded.duration <= 0 ||
+    uploaded.duration > MAX_GROUP_TRACK_DURATION_SECONDS
+  ) {
+    throw createError(
+      'La duración del archivo musical no está permitida.',
+      415
+    );
+  }
+
+  return {
+    secureUrl: uploaded.secureUrl,
+    publicId: safePublicId,
+    resourceType: 'video',
+    format: uploaded.format,
+    bytes: uploaded.bytes,
+    duration: uploaded.duration
   };
 }
 
@@ -407,6 +496,15 @@ async function deleteMedia({
   };
 }
 
+async function deleteGroupTrack({ publicId }) {
+  const safePublicId = validateGroupTrackPublicId(publicId);
+
+  return deleteMedia({
+    publicId: safePublicId,
+    resourceType: 'video'
+  });
+}
+
 async function uploadProfileImage({
   buffer,
   contentType,
@@ -438,7 +536,8 @@ module.exports = {
   getCloudinaryConfig,
   createSignature,
   uploadMedia,
+  uploadGroupTrack,
   deleteMedia,
+  deleteGroupTrack,
   uploadProfileImage
 };
-
