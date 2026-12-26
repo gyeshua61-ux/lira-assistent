@@ -2005,16 +2005,17 @@ fun GroupScreen(
                         singleLine = true,
                         enabled = !isCreatingCommunityProject
                     )
-
-                    OutlinedTextField(
+                                        OutlinedTextField(
                         value = newCommunityProjectDescription,
                         onValueChange = {
                             newCommunityProjectDescription = it.take(3000)
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Descripción") },
+                        minLines = 3,
                         enabled = !isCreatingCommunityProject
                     )
+
                                             minLines = 3,
                         enabled = !isCreatingCommunityProject
                     )
