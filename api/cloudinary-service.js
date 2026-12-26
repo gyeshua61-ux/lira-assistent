@@ -6,8 +6,11 @@ const MAX_DEFAULT_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_GROUP_TRACK_BYTES = 100 * 1024 * 1024;
 const MAX_GROUP_TRACK_DURATION_SECONDS = 4 * 60 * 60;
+const MAX_PLAYLIST_TRACK_BYTES = 100 * 1024 * 1024;
+const MAX_PLAYLIST_TRACK_DURATION_SECONDS = 4 * 60 * 60;
 
 const GROUP_PLAYLIST_FOLDER = 'lira/group-playlists';
+const PLAYLIST_FOLDER = 'lira/playlists';
 
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -160,10 +163,16 @@ function validateUploadType(resourceType, contentType) {
   return normalizedType;
 }
 
-function validateFolder(folder) {
+function validateFolder(folder, uid) {
+  const safeUid = validateUid(uid);
+  const playlistFolder = `${PLAYLIST_FOLDER}/${safeUid}`;
+
   if (
     typeof folder !== 'string' ||
-    !ALLOWED_FOLDERS.has(folder)
+    (
+      !ALLOWED_FOLDERS.has(folder) &&
+      folder !== playlistFolder
+    )
   ) {
     throw createError(
       'La carpeta de almacenamiento no está permitida.',
@@ -207,6 +216,21 @@ function validateGroupTrackPublicId(publicId) {
   return safePublicId;
 }
 
+function validatePlaylistTrackPublicId(uid, publicId) {
+  const safeUid = validateUid(uid);
+  const safePublicId = validatePublicId(publicId);
+  const requiredPrefix = `${PLAYLIST_FOLDER}/${safeUid}/`;
+
+  if (!safePublicId.startsWith(requiredPrefix)) {
+    throw createError(
+      'El archivo no pertenece a la biblioteca de este propietario.',
+      403
+    );
+  }
+
+  return safePublicId;
+}
+
 async function parseCloudinaryResponse(response) {
   try {
     return await response.json();
@@ -231,7 +255,7 @@ async function uploadMedia({
 }) {
   validateBuffer(buffer);
   validateUid(uid);
-  validateFolder(folder);
+  validateFolder(folder, uid);
 
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
     throw createError(
@@ -362,7 +386,6 @@ async function uploadMedia({
       : null
   };
 }
-
 async function uploadGroupTrack({
   buffer,
   contentType,
@@ -405,6 +428,63 @@ async function uploadGroupTrack({
   ) {
     throw createError(
       'La duración del archivo musical no está permitida.',
+      415
+    );
+  }
+
+  return {
+    secureUrl: uploaded.secureUrl,
+    publicId: safePublicId,
+    resourceType: 'video',
+    format: uploaded.format,
+    bytes: uploaded.bytes,
+    duration: uploaded.duration
+  };
+}
+
+async function uploadPlaylistTrack({
+  buffer,
+  contentType,
+  uid
+}) {
+  const safeUid = validateUid(uid);
+
+  const uploaded = await uploadMedia({
+    buffer,
+    contentType,
+    uid: safeUid,
+    folder: `${PLAYLIST_FOLDER}/${safeUid}`,
+    publicId: `track_${safeUid}_${crypto.randomUUID()}`,
+    resourceType: 'video',
+    overwrite: false,
+    maxBytes: MAX_PLAYLIST_TRACK_BYTES,
+    fileName: 'lira-playlist-audio'
+  });
+
+  const safePublicId = validatePlaylistTrackPublicId(
+    safeUid,
+    uploaded.publicId
+  );
+
+  if (
+    uploaded.resourceType !== 'video' ||
+    !Number.isSafeInteger(uploaded.bytes) ||
+    uploaded.bytes < 1 ||
+    uploaded.bytes > MAX_PLAYLIST_TRACK_BYTES
+  ) {
+    throw createError(
+      'Cloudinary devolvió datos de audio no válidos.',
+      502
+    );
+  }
+
+  if (
+    !Number.isFinite(uploaded.duration) ||
+    uploaded.duration <= 0 ||
+    uploaded.duration > MAX_PLAYLIST_TRACK_DURATION_SECONDS
+  ) {
+    throw createError(
+      'La duración del audio no está permitida.',
       415
     );
   }
@@ -505,6 +585,17 @@ async function deleteGroupTrack({ publicId }) {
   });
 }
 
+async function deletePlaylistTrack({ uid, publicId }) {
+  const safePublicId = validatePlaylistTrackPublicId(
+    uid,
+    publicId
+  );
+
+  return deleteMedia({
+    publicId: safePublicId,
+    resourceType: 'video'
+  });
+}
 async function uploadProfileImage({
   buffer,
   contentType,
@@ -537,7 +628,9 @@ module.exports = {
   createSignature,
   uploadMedia,
   uploadGroupTrack,
+  uploadPlaylistTrack,
   deleteMedia,
   deleteGroupTrack,
+  deletePlaylistTrack,
   uploadProfileImage
 };
