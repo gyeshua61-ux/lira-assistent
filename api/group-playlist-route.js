@@ -1,9 +1,7 @@
 'use strict';
 
 const express = require('express');
-
 const { requireAuth } = require('./auth');
-
 const playlistStore = require('../memory/group-playlist');
 
 const router = express.Router();
@@ -39,8 +37,17 @@ function getBody(req) {
   return req.body;
 }
 
+function getUserId(req) {
+  return req.user.uid;
+}
+
+function getGroupId(req) {
+  return req.params.groupId;
+}
+
 function sendError(res, error) {
-  const status = Number.isInteger(error.statusCode) &&
+  const status =
+    Number.isInteger(error.statusCode) &&
     error.statusCode >= 400 &&
     error.statusCode < 600
       ? error.statusCode
@@ -66,7 +73,11 @@ function sendError(res, error) {
   });
 }
 
-async function execute(res, operation, successStatus = 200) {
+async function execute(
+  res,
+  operation,
+  successStatus = 200
+) {
   try {
     const result = await operation();
 
@@ -74,6 +85,17 @@ async function execute(res, operation, successStatus = 200) {
       success: true,
       result
     });
+  } catch (error) {
+    return sendError(res, error);
+  }
+}
+
+// Respuesta directa para la interfaz de biblioteca,
+// que consume tracks en el nivel principal.
+async function executeLibrary(res, operation) {
+  try {
+    const result = await operation();
+    return res.status(200).json(result);
   } catch (error) {
     return sendError(res, error);
   }
@@ -104,19 +126,10 @@ function parseLimit(value) {
   return limit;
 }
 
-function getGroupId(req) {
-  return req.params.groupId;
-}
-
-function getUserId(req) {
-  return req.user.uid;
-}
-
 // ============================================================
 // BIBLIOTECA MUSICAL COMPARTIDA
 // ============================================================
 
-// Consultar biblioteca, reproducción y preferencia individual.
 router.get(
   '/groups/:groupId/playlist/library',
   (req, res) => {
@@ -129,7 +142,7 @@ router.get(
       });
     }
 
-    return execute(res, async () => {
+    return executeLibrary(res, async () => {
       const uid = getUserId(req);
       const groupId = getGroupId(req);
 
@@ -174,7 +187,7 @@ router.get(
   }
 );
 
-// Consultar únicamente el estado de reproducción.
+// Consultar estado de reproducción.
 router.get(
   '/groups/:groupId/playlist/playback',
   (req, res) =>
@@ -190,7 +203,6 @@ router.get(
 // CONTROL DE REPRODUCCIÓN COMPARTIDA
 // ============================================================
 
-// Ejecutar una orden autorizada sobre la reproducción del grupo.
 router.post(
   '/groups/:groupId/playlist/control',
   (req, res) => {
@@ -232,7 +244,6 @@ router.post(
 // PREFERENCIAS INDIVIDUALES DE ESCUCHA
 // ============================================================
 
-// Consultar la modalidad de escucha del miembro.
 router.get(
   '/groups/:groupId/playlist/preference',
   (req, res) =>
@@ -244,7 +255,6 @@ router.get(
     )
 );
 
-// Guardar una modalidad sin modificar la reproducción grupal.
 router.put(
   '/groups/:groupId/playlist/preference',
   (req, res) => {
@@ -274,7 +284,6 @@ router.put(
 // PERMISOS MUSICALES DEL GRUPO
 // ============================================================
 
-// Autorizar o retirar permiso para controlar la reproducción.
 router.patch(
   '/groups/:groupId/playlist/permissions/controller/:userId',
   (req, res) => {
@@ -301,7 +310,6 @@ router.patch(
   }
 );
 
-// Autorizar o retirar permiso para subir música.
 router.patch(
   '/groups/:groupId/playlist/permissions/uploader/:userId',
   (req, res) => {
@@ -348,28 +356,23 @@ router.delete(
 // SUBIDA DE ARCHIVOS MUSICALES
 // ============================================================
 
-// La recepción multipart se conectará con Cloudinary
-// durante la integración del archivo 3/10.
-// No se acepta una URL enviada directamente por el cliente.
+// La subida multipart se habilitará al integrar el
+// almacenamiento seguro en el archivo 3/10.
+//
+// Por ahora se verifica la membresía y se rechaza
+// la operación. No se acepta una URL del cliente.
 router.post(
   '/groups/:groupId/playlist/tracks',
   async (req, res) => {
     try {
-      const members = await requirePlaylistUploader(
+      await playlistStore.getPlaybackState(
         getUserId(req),
         getGroupId(req)
       );
 
-      if (!members) {
-        return res.status(403).json({
-          success: false,
-          error: 'No tienes autorización para subir música.'
-        });
-      }
-
       return res.status(501).json({
         success: false,
-        error: 'La subida segura de música se habilitará al conectar el almacenamiento.'
+        error: 'La subida segura de música todavía no está habilitada.'
       });
     } catch (error) {
       return sendError(res, error);
@@ -381,8 +384,6 @@ router.post(
 // CONECTORES EXTERNOS
 // ============================================================
 
-// Consultar qué conectores están disponibles.
-// No se afirma que exista una cuenta vinculada.
 router.get(
   '/groups/:groupId/playlist/connectors',
   (req, res) =>
@@ -415,8 +416,6 @@ router.get(
     })
 );
 
-// Iniciar conexión externa.
-// OAuth se implementará cuando se auditen sus APIs y permisos.
 router.post(
   '/groups/:groupId/playlist/connectors/:provider/start',
   async (req, res) => {
@@ -444,42 +443,5 @@ router.post(
     }
   }
 );
-
-// ============================================================
-// AUTORIZACIÓN DE SUBIDA
-// ============================================================
-
-async function requirePlaylistUploader(uid, groupId) {
-  const members = await requireGroupMembership(
-    uid,
-    groupId
-  );
-
-  return members;
-}
-
-async function requireGroupMembership(uid, groupId) {
-  const groupsStore = require('../memory/groups');
-
-  const members = await groupsStore.listGroupMembers(
-    uid,
-    groupId
-  );
-
-  const member = members.find(item =>
-    item.userId === uid
-  );
-
-  if (!member) {
-    const error = new Error(
-      'No perteneces a esta comunidad.'
-    );
-
-    error.statusCode = 403;
-    throw error;
-  }
-
-  return members;
-}
 
 module.exports = router;
