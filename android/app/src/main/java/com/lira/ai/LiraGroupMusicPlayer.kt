@@ -413,9 +413,9 @@ object LiraGroupMusicApi {
         )
     }
 
-    private fun encodeGroupId(
+    private fun <T> encodeGroupId(
         groupId: String,
-        callback: (Result<LiraGroupMusicLibrary>) -> Unit
+        callback: (Result<T>) -> Unit
     ): String? {
         return encodeValue(groupId, callback)
     }
@@ -439,7 +439,7 @@ object LiraGroupMusicApi {
         return URLEncoder.encode(clean, "UTF-8")
     }
 
-    private fun <T> request(
+    private fun request(
         method: String,
         path: String,
         body: JSONObject? = null,
