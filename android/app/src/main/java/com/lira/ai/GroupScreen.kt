@@ -1,4 +1,3 @@
-
 package com.lira.ai
 
 import androidx.compose.foundation.background
@@ -22,7 +21,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.delay
 
 private val GroupBlack = Color(0xFF08090B)
 private val GroupGraphite = Color(0xFF17191D)
@@ -154,6 +155,20 @@ fun GroupScreen(
     }
     var messageText by remember { mutableStateOf("") }
 
+    var groupMusicLibrary by remember {
+        mutableStateOf<LiraGroupMusicLibrary?>(null)
+    }
+    var isLoadingGroupMusic by remember {
+        mutableStateOf(false)
+    }
+    var groupMusicError by remember {
+        mutableStateOf("")
+    }
+    var groupMusicPositionMs by remember {
+        mutableStateOf(0L)
+    }
+    val groupMusicAppContext = LocalContext.current.applicationContext
+
     var showGroupSelector by remember { mutableStateOf(false) }
     var showCreateGroup by remember { mutableStateOf(false) }
     var showGroupInfo by remember { mutableStateOf(false) }
@@ -278,7 +293,7 @@ fun GroupScreen(
                         force = true
                     )
                 }.onFailure { error ->
-                    messageErrorsByChannel[key] = error.message
+                                     messageErrorsByChannel[key] = error.message
                         ?: "No se pudo enviar el mensaje a LIRA."
                 }
             }
@@ -404,11 +419,8 @@ fun GroupScreen(
             }
         }
     }
-    
-            
-        
-    
-            fun loadJoinRequests(groupId: String) {
+
+    fun loadJoinRequests(groupId: String) {
         if (
             groupId.isBlank() ||
             loadingJoinRequestsGroupIds.contains(groupId)
@@ -480,7 +492,8 @@ fun GroupScreen(
             }
         }
     }
-        fun sendGroupInvitation() {
+
+    fun sendGroupInvitation() {
         val account = foundInviteAccount ?: return
 
         if (isSendingInvitation) return
@@ -558,7 +571,7 @@ fun GroupScreen(
             processingJoinRequestIds.remove(request.id)
 
             result.onSuccess {
-                joinRequestsByGroup[groupId]?.removeAll {
+                            joinRequestsByGroup[groupId]?.removeAll {
                     it.id == request.id
                 }
 
@@ -607,7 +620,7 @@ fun GroupScreen(
                 loadError = error.message
                     ?: "No se pudieron cargar tus comunidades."
                 isLoadingGroups = false
-                            }
+            }
         }
     }
 
@@ -634,6 +647,7 @@ fun GroupScreen(
                 if (accepted) {
                     selectedGroupId = invitation.groupId
                     selectedSection = "text"
+                    selectedChannel = "general"
                     loadGroups()
                     adminNotice = "Te has unido a ${invitation.groupName}."
                 } else {
@@ -679,7 +693,8 @@ fun GroupScreen(
             }
         }
     }
-        fun requestGroupJoin(group: LiraGroup) {
+
+    fun requestGroupJoin(group: LiraGroup) {
         if (
             group.id.isBlank() ||
             joiningGroupIds.contains(group.id) ||
@@ -703,13 +718,209 @@ fun GroupScreen(
             }
         }
     }
+        fun loadGroupMusic(
+        groupId: String,
+        force: Boolean = false
+    ) {
+        if (groupId.isBlank()) {
+            groupMusicLibrary = null
+            groupMusicError = ""
+            groupMusicPositionMs = 0L
+            isLoadingGroupMusic = false
+            return
+        }
 
-    LaunchedEffect(Unit) {
+        if (
+            isLoadingGroupMusic &&
+            groupMusicLibrary?.groupId == groupId
+        ) {
+            return
+        }
+
+        if (
+            !force &&
+            groupMusicLibrary?.groupId == groupId
+        ) {
+            return
+        }
+
+        isLoadingGroupMusic = true
+        groupMusicError = ""
+
+        LiraGroupMusicApi.getLibrary(groupId) { result ->
+            if (selectedGroupId == groupId) {
+                isLoadingGroupMusic = false
+
+                result.onSuccess { library ->
+                    groupMusicLibrary = library
+                    groupMusicPositionMs = library.playback.positionMs
+                    groupMusicError = ""
+
+                    val activeTrack = library.tracks.firstOrNull {
+                        it.id == library.playback.currentTrackId
+                    }
+
+                    if (
+                        library.playback.isPlaying &&
+                        activeTrack != null &&
+                        library.preference.preference != "MUTED"
+                    ) {
+                        LiraGroupMusicService.play(
+                            context = groupMusicAppContext,
+                            groupId = groupId,
+                            track = activeTrack,
+                            preference = library.preference.preference
+                        )
+                    } else if (
+                        library.preference.preference == "MUTED"
+                    ) {
+                        LiraGroupMusicService.sendCommand(
+                            context = groupMusicAppContext,
+                            action = LiraGroupMusicService.ACTION_PAUSE,
+                            groupId = groupId
+                        )
+                    }
+                }.onFailure { error ->
+                    groupMusicError = error.message
+                        ?: "No se pudo cargar la playlist del grupo."
+                }
+            }
+        }
+    }
+
+    fun controlGroupMusic(
+        action: String,
+        trackId: String? = null,
+        positionMs: Long? = null
+    ) {
+        val groupId = selectedGroupId
+        if (groupId.isBlank()) return
+
+        val isAuthorized = membersByGroup[groupId]?.any { member ->
+            member.id == currentUid &&
+                (
+                    member.role == GroupRole.OWNER ||
+                        member.role == GroupRole.ADMIN
+                )
+        } == true
+
+        if (!isAuthorized) {
+            groupMusicError = "Solo los administradores pueden controlar la playlist."
+            return
+        }
+
+        groupMusicError = ""
+
+        LiraGroupMusicApi.control(
+            groupId = groupId,
+            action = action,
+            trackId = trackId,
+            positionMs = positionMs
+        ) { result ->
+            if (selectedGroupId == groupId) {
+                result.onSuccess { playback ->
+                    val currentLibrary = groupMusicLibrary
+
+                    if (currentLibrary != null) {
+                        val updatedLibrary = currentLibrary.copy(
+                            playback = playback
+                        )
+                        groupMusicLibrary = updatedLibrary
+                        groupMusicPositionMs = playback.positionMs
+
+                        val activeTrack = updatedLibrary.tracks.firstOrNull {
+                            it.id == playback.currentTrackId
+                        }
+
+                        when {
+                            action == "seek" -> {
+                                LiraGroupMusicService.sendCommand(
+                                    context = groupMusicAppContext,
+                                    action = LiraGroupMusicService.ACTION_SYNC_POSITION,
+                                    groupId = groupId,
+                                    positionMs = playback.positionMs
+                                )
+                            }
+
+                            action == "enqueue" -> Unit
+
+                            playback.isPlaying &&
+                                activeTrack != null &&
+                                updatedLibrary.preference.preference != "MUTED" -> {
+                                LiraGroupMusicService.play(
+                                    context = groupMusicAppContext,
+                                    groupId = groupId,
+                                    track = activeTrack,
+                                    preference = updatedLibrary.preference.preference
+                                )
+                            }
+
+                            playback.status == "paused" -> {
+                                LiraGroupMusicService.sendCommand(
+                                    context = groupMusicAppContext,
+                                    action = LiraGroupMusicService.ACTION_PAUSE,
+                                    groupId = groupId
+                                )
+                            }
+
+                            playback.status == "stopped" -> {
+                                LiraGroupMusicService.sendCommand(
+                                    context = groupMusicAppContext,
+                                    action = LiraGroupMusicService.ACTION_STOP,
+                                    groupId = groupId
+                                )
+                            }
+                        }
+                    }
+                }.onFailure { error ->
+                    groupMusicError = error.message
+                        ?: "No se pudo actualizar la reproducción."
+                }
+            }
+        }
+    }
+
+    fun changeGroupMusicPreference(preference: String) {
+        val groupId = selectedGroupId
+        if (groupId.isBlank()) return
+
+        groupMusicError = ""
+
+        LiraGroupMusicApi.setPreference(
+            groupId = groupId,
+            preference = preference
+        ) { result ->
+            if (selectedGroupId == groupId) {
+                result.onSuccess { updatedPreference ->
+                    groupMusicLibrary?.let { library ->
+                        groupMusicLibrary = library.copy(
+                            preference = updatedPreference
+                        )
+                    }
+
+                    LiraGroupMusicService.sendCommand(
+                        context = groupMusicAppContext,
+                        action = LiraGroupMusicService.ACTION_UPDATE_PREFERENCE,
+                        groupId = groupId,
+                        preference = updatedPreference.preference
+                    )
+                }.onFailure { error ->
+                    groupMusicError = error.message
+                        ?: "No se pudo guardar tu preferencia musical."
+                }
+            }
+        }
+    }
+        LaunchedEffect(Unit) {
         loadGroups()
     }
 
     LaunchedEffect(selectedGroupId) {
-        if (selectedGroupId.isBlank()) return@LaunchedEffect
+        if (selectedGroupId.isBlank()) {
+            groupMusicLibrary = null
+            groupMusicPositionMs = 0L
+            return@LaunchedEffect
+        }
 
         val groupId = selectedGroupId
 
@@ -743,9 +954,12 @@ fun GroupScreen(
                 if (!membersLoadedGroupIds.contains(groupId)) {
                     membersLoadedGroupIds.add(groupId)
                 }
+
+                loadGroupMusic(groupId)
             }.onFailure { error ->
                 adminNotice = error.message
                     ?: "No se pudieron cargar los miembros."
+                loadGroupMusic(groupId)
             }
         }
     }
@@ -768,6 +982,10 @@ fun GroupScreen(
         if (selectedSection == "projects") {
             loadCommunityProjects(selectedGroupId)
         }
+
+        if (selectedSection == "playlist") {
+            loadGroupMusic(selectedGroupId)
+        }
     }
 
     LaunchedEffect(selectedSection) {
@@ -777,6 +995,54 @@ fun GroupScreen(
 
         if (selectedSection == "invitations") {
             loadReceivedInvitations()
+        }
+
+        if (selectedSection == "playlist") {
+            loadGroupMusic(selectedGroupId)
+        }
+    }
+
+    LaunchedEffect(
+        groupMusicLibrary?.playback?.isPlaying,
+        selectedGroupId
+    ) {
+        while (
+            selectedGroupId.isNotBlank() &&
+            groupMusicLibrary?.playback?.isPlaying == true
+        ) {
+            delay(1000L)
+
+            val currentTrack = groupMusicLibrary
+                ?.tracks
+                ?.firstOrNull {
+                    it.id == groupMusicLibrary?.playback?.currentTrackId
+                }
+
+            val durationMs = (currentTrack?.durationSeconds ?: 0L) * 1000L
+
+            groupMusicPositionMs = (
+                groupMusicPositionMs + 1000L
+            ).let { position ->
+                if (durationMs > 0L) {
+                    position.coerceAtMost(durationMs)
+                } else {
+                    position
+                }
+            }
+        }
+    }
+
+    DisposableEffect(selectedGroupId) {
+        val leavingGroupId = selectedGroupId
+
+        onDispose {
+            if (leavingGroupId.isNotBlank()) {
+                LiraGroupMusicService.sendCommand(
+                    context = groupMusicAppContext,
+                    action = LiraGroupMusicService.ACTION_GROUP_LEFT,
+                    groupId = leavingGroupId
+                )
+            }
         }
     }
 
@@ -789,6 +1055,7 @@ fun GroupScreen(
         members = 0,
         initial = "L"
     )
+
     val currentMembers: List<GroupMember> =
         membersByGroup[selectedGroupId] ?: emptyList()
 
@@ -804,7 +1071,8 @@ fun GroupScreen(
             currentRole == GroupRole.OWNER ||
                 currentRole == GroupRole.ADMIN
         )
-            val messageKey = "$selectedGroupId:$selectedChannel"
+
+    val messageKey = "$selectedGroupId:$selectedChannel"
     val messages = messagesByChannel.getOrPut(messageKey) {
         mutableStateListOf()
     }
@@ -837,23 +1105,6 @@ fun GroupScreen(
             .fillMaxSize()
             .background(GroupBlack)
     ) {
-        GroupCommunityRail(
-            groups = groups,
-            selectedGroupId = selectedGroupId,
-            selectedSection = selectedSection,
-            onSelectGroup = { groupId ->
-                selectedGroupId = groupId
-                selectedSection = "text"
-                selectedChannel = "general"
-            },
-            onOpenInvitations = {
-                selectedSection = "invitations"
-            },
-            onExplore = {
-                selectedSection = "explore"
-            }
-        )
-
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -863,56 +1114,87 @@ fun GroupScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 17.dp, vertical = 13.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     "‹",
                     color = GroupWhite,
-                    fontSize = 32.sp,
+                    fontSize = 30.sp,
                     modifier = Modifier.clickable { onBack() }
                 )
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(9.dp))
 
-                Column(Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            if (groups.isNotEmpty()) {
+                                showGroupSelector = true
+                            }
+                        }
+                        .padding(vertical = 3.dp)
+                ) {
                     Text(
-                        "COMUNIDADES",
+                        selectedGroup.name,
                         color = GroupWhite,
-                        fontSize = 17.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        maxLines = 1
                     )
 
                     Text(
-                        "Grupos y colaboración",
+                        "${selectedGroup.members} miembros · Comunidad",
                         color = GroupMuted,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     )
                 }
 
                 Text(
                     "+",
                     color = GroupWhite,
-                    fontSize = 27.sp,
+                    fontSize = 26.sp,
                     modifier = Modifier
                         .clickable { showCreateGroup = true }
-                        .padding(horizontal = 10.dp)
+                        .padding(horizontal = 9.dp)
                 )
 
                 Text(
                     "•••",
                     color = GroupSilver,
-                    fontSize = 20.sp,
+                    fontSize = 19.sp,
                     modifier = Modifier
                         .clickable { showGroupInfo = true }
-                        .padding(6.dp)
+                        .padding(5.dp)
                 )
             }
 
-            HorizontalDivider(color = GroupCharcoal)
+            DropdownMenu(
+                expanded = showGroupSelector,
+                onDismissRequest = {
+                    showGroupSelector = false
+                }
+            ) {
+                groups.forEach { group ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "${group.initial}  ${group.name}"
+                            )
+                        },
+                        onClick = {
+                            selectedGroupId = group.id
+                            selectedSection = "text"
+                            selectedChannel = "general"
+                            showGroupSelector = false
+                        }
+                    )
+                }
+            }
 
-            if (selectedSection == "explore") {
+            HorizontalDivider(color = GroupCharcoal)
+                        if (selectedSection == "explore") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1004,7 +1286,8 @@ fun GroupScreen(
                             CircularProgressIndicator(color = GroupSilver)
                         }
                     }
-                                        exploreError.isNotBlank() -> {
+
+                    exploreError.isNotBlank() -> {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -1149,8 +1432,8 @@ fun GroupScreen(
                                 }
                             }
                         }
-
-                        receivedInvitations.isEmpty() -> {
+                    }
+                                            receivedInvitations.isEmpty() -> {
                             Box(
                                 Modifier
                                     .fillMaxWidth()
@@ -1204,10 +1487,10 @@ fun GroupScreen(
 
                                         Text(
                                             "Invitación recibida",
-                                            
                                             color = GroupSilver,
                                             fontSize = 10.sp
                                         )
+
                                         Row(
                                             Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.End,
@@ -1281,61 +1564,6 @@ fun GroupScreen(
                     }
                 }
             } else {
-                if (groups.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showGroupSelector = true }
-                            .padding(horizontal = 17.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(
-                                    GroupCharcoal,
-                                    RoundedCornerShape(13.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                selectedGroup.initial,
-                                color = GroupWhite,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Spacer(Modifier.width(11.dp))
-
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                selectedGroup.name,
-                                color = GroupWhite,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-
-                            Text(
-                                "${selectedGroup.members} miembros · " +
-                                    if (selectedGroup.isPublic) {
-                                        "Público"
-                                    } else {
-                                        "Privado"
-                                    },
-                                color = GroupMuted,
-                                fontSize = 10.sp
-                            )
-                        }
-
-                        Text(
-                            "⌄",
-                            color = GroupSilver,
-                            fontSize = 22.sp
-                        )
-                    }
-                }
-
                 HorizontalDivider(color = GroupCharcoal)
 
                 if (groups.isEmpty() && isLoadingGroups) {
@@ -1389,23 +1617,39 @@ fun GroupScreen(
                         }
                     }
                 } else {
-                    Row(
+                                       Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(
-                            "General" to "text",
-                            "Voz" to "voice",
-                            "Proyectos" to "projects",
-                            "GitHub + LIRA" to "github",
-                            "LIRA Grupos" to "lira"
-                        ).forEach { (label, id) ->
-                            val active = selectedSection == id
+                        val sectionTabs = buildList {
+                            add("General" to "text")
+                            add("Voz" to "voice")
+                            add("Proyectos" to "projects")
+                            add("GitHub + LIRA" to "github")
+                            add("#lira" to "public_lira")
+                            add("Playlist" to "playlist")
+
+                            if (canManageGroup) {
+                                add("LIRA Admin" to "lira")
+                            }
+                        }
+
+                        sectionTabs.forEach { (label, id) ->
+                            val active = when (id) {
+                                "text" -> selectedSection == "text" &&
+                                    selectedChannel == "general"
+
+                                "public_lira" -> selectedSection == "text" &&
+                                    selectedChannel == "lira"
+
+                                else -> selectedSection == id
+                            }
+
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .background(
                                         if (active) {
                                             GroupCharcoal
@@ -1415,12 +1659,26 @@ fun GroupScreen(
                                         RoundedCornerShape(11.dp)
                                     )
                                     .clickable {
-                                        selectedSection = id
-                                        if (id == "text") {
-                                            selectedChannel = "general"
+                                        when (id) {
+                                            "public_lira" -> {
+                                                selectedSection = "text"
+                                                selectedChannel = "lira"
+                                            }
+
+                                            "text" -> {
+                                                selectedSection = "text"
+                                                selectedChannel = "general"
+                                            }
+
+                                            else -> {
+                                                selectedSection = id
+                                            }
                                         }
                                     }
-                                    .padding(vertical = 11.dp),
+                                    .padding(
+                                        horizontal = 13.dp,
+                                        vertical = 11.dp
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -1437,17 +1695,128 @@ fun GroupScreen(
                         }
                     }
 
-                    if (selectedSection == "text") {
+                    val miniTrack = groupMusicLibrary
+                        ?.tracks
+                        ?.firstOrNull {
+                            it.id == groupMusicLibrary
+                                ?.playback
+                                ?.currentTrackId
+                        }
+
+                    if (miniTrack != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 11.dp)
+                                .background(
+                                    GroupGraphite,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    selectedSection = "playlist"
+                                }
+                                .padding(
+                                    horizontal = 12.dp,
+                                    vertical = 9.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(
+                                        GroupCharcoal,
+                                        RoundedCornerShape(9.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "♫",
+                                    color = GroupWhite,
+                                    fontSize = 18.sp
+                                )
+                            }
+
+                            Spacer(Modifier.width(9.dp))
+
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    miniTrack.title,
+                                    color = GroupWhite,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+
+                                Text(
+                                    if (
+                                        groupMusicLibrary
+                                            ?.playback
+                                            ?.isPlaying == true
+                                    ) {
+                                        "SONANDO · ${miniTrack.artist}"
+                                    } else {
+                                        miniTrack.artist
+                                    },
+                                    color = GroupMuted,
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            }
+
+                            if (canManageGroup) {
+                                Text(
+                                    if (
+                                        groupMusicLibrary
+                                            ?.playback
+                                            ?.isPlaying == true
+                                    ) {
+                                        "Ⅱ"
+                                    } else {
+                                        "▶"
+                                    },
+                                    color = GroupWhite,
+                                    fontSize = 18.sp,
+                                    modifier = Modifier.clickable {
+                                        controlGroupMusic(
+                                            if (
+                                                groupMusicLibrary
+                                                    ?.playback
+                                                    ?.isPlaying == true
+                                            ) {
+                                                "pause"
+                                            } else {
+                                                "resume"
+                                            }
+                                        )
+                                    }
+                                )
+                            } else {
+                                Text(
+                                    "›",
+                                    color = GroupSilver,
+                                    fontSize = 20.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (
+                        selectedSection == "text" &&
+                        selectedChannel != "lira"
+                    ) {
                         Text(
-                            "GENERAL",
+                            "CANALES",
                             color = GroupMuted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
                             modifier = Modifier.padding(
-                                start = 17.dp,
+                                start = 15.dp,
                                 top = 8.dp,
-                                bottom = 8.dp
+                                bottom = 7.dp
                             )
                         )
 
@@ -1458,47 +1827,47 @@ fun GroupScreen(
                                 .padding(horizontal = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            channels.forEach { channel ->
-                                val active = selectedChannel == channel.id
+                            channels
+                                .filter { it.id != "lira" }
+                                .forEach { channel ->
+                                    val active = selectedChannel == channel.id
 
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            if (active) {
-                                                GroupCharcoal
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                            RoundedCornerShape(18.dp)
-                                        )
-                                        .clickable {
-                                            selectedChannel = channel.id
-                                            if (channel.id == "lira") {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                if (active) {
+                                                    GroupCharcoal
+                                                } else {
+                                                    Color.Transparent
+                                                },
+                                                RoundedCornerShape(18.dp)
+                                            )
+                                            .clickable {
+                                                selectedChannel = channel.id
                                                 selectedSection = "text"
                                             }
-                                        }
-                                        .padding(
-                                            horizontal = 9.dp,
-                                            vertical = 9.dp
+                                            .padding(
+                                                horizontal = 10.dp,
+                                                vertical = 9.dp
+                                            )
+                                    ) {
+                                        Text(
+                                            "# ${channel.name}",
+                                            color = if (active) {
+                                                GroupWhite
+                                            } else {
+                                                GroupMuted
+                                            },
+                                            fontSize = 10.sp
                                         )
-                                ) {
-                                    Text(
-                                        "# ${channel.name}",
-                                        color = if (active) {
-                                            GroupWhite
-                                        } else {
-                                            GroupMuted
-                                        },
-                                        fontSize = 10.sp
-                                    )
+                                    }
                                 }
-                            }
                         }
                     }
 
                     HorizontalDivider(
                         color = GroupCharcoal.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(top = 9.dp)
+                        modifier = Modifier.padding(top = 8.dp)
                     )
 
                     when (selectedSection) {
@@ -1521,8 +1890,7 @@ fun GroupScreen(
                                 )
                             }
                         }
-
-                        "projects" -> {
+                                                "projects" -> {
                             ProjectsCommunityCard(
                                 groupName = selectedGroup.name,
                                 projects = communityProjects,
@@ -1578,14 +1946,14 @@ fun GroupScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                             ) {
-                                if (selectedGroupId.isNotBlank()) {
+                                if (canManageGroup) {
                                     LiraGroupAssistantSection(
                                         groupId = selectedGroupId,
                                         groupName = selectedGroup.name
                                     )
                                 } else {
                                     Text(
-                                        "Selecciona una comunidad para utilizar LIRA.",
+                                        "El panel de administración de LIRA está reservado para administradores del grupo.",
                                         color = GroupSilver,
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(17.dp)
@@ -1594,8 +1962,80 @@ fun GroupScreen(
                             }
                         }
 
+                        "playlist" -> {
+                            val playlistPlayback =
+                                groupMusicLibrary?.playback
+                                    ?: LiraGroupMusicPlayback(
+                                        currentTrackId = null,
+                                        status = "stopped",
+                                        positionMs = 0L,
+                                        startedAtMs = null,
+                                        queue = emptyList(),
+                                        revision = 0L,
+                                        updatedAtMs = 0L,
+                                        updatedBy = null,
+                                        serverTimeMs = 0L
+                                    )
+
+                            LiraGroupMusicPlayer(
+                                tracks = groupMusicLibrary?.tracks.orEmpty(),
+                                playback = playlistPlayback,
+                                preference = groupMusicLibrary
+                                    ?.preference
+                                    ?.preference
+                                    ?: "IN_GROUP",
+                                isController = canManageGroup,
+                                currentPositionMs = groupMusicPositionMs,
+                                isLoading = isLoadingGroupMusic,
+                                errorMessage = groupMusicError
+                                    .takeIf { it.isNotBlank() },
+                                onPlayTrack = { trackId ->
+                                    controlGroupMusic(
+                                        action = "play",
+                                        trackId = trackId
+                                    )
+                                },
+                                onTogglePlayback = {
+                                    controlGroupMusic(
+                                        if (playlistPlayback.isPlaying) {
+                                            "pause"
+                                        } else {
+                                            "resume"
+                                        }
+                                    )
+                                },
+                                onNext = {
+                                    controlGroupMusic("next")
+                                },
+                                onSeek = { position ->
+                                    controlGroupMusic(
+                                        action = "seek",
+                                        positionMs = position
+                                    )
+                                },
+                                onEnqueue = { trackId ->
+                                    controlGroupMusic(
+                                        action = "enqueue",
+                                        trackId = trackId
+                                    )
+                                },
+                                onPreferenceChange = { preference ->
+                                    changeGroupMusicPreference(preference)
+                                },
+                                onRefresh = {
+                                    loadGroupMusic(
+                                        selectedGroupId,
+                                        force = true
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp)
+                            )
+                        }
+
                         else -> {
-                            
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1607,15 +2047,20 @@ fun GroupScreen(
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        "# ${
-                                            channels.firstOrNull {
-                                                it.id == selectedChannel
-                                            }?.name ?: "general"
-                                        }",
+                                        if (selectedChannel == "lira") {
+                                            "# lira"
+                                        } else {
+                                            "# ${
+                                                channels.firstOrNull {
+                                                    it.id == selectedChannel
+                                                }?.name ?: "general"
+                                            }"
+                                        },
                                         color = GroupWhite,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
+
                                     Text(
                                         channels.firstOrNull {
                                             it.id == selectedChannel
@@ -1678,8 +2123,7 @@ fun GroupScreen(
                                         )
                                     }
                                 }
-
-                                messages.isEmpty() -> {
+                                                                messages.isEmpty() -> {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -1793,74 +2237,6 @@ fun GroupScreen(
         }
     }
 
-    if (showGroupSelector) {
-        AlertDialog(
-            onDismissRequest = { showGroupSelector = false },
-            containerColor = GroupGraphite,
-            title = {
-                Text("Tus comunidades", color = GroupWhite)
-            },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    groups.forEach { group ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (group.id == selectedGroupId) {
-                                        GroupCharcoal
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    RoundedCornerShape(11.dp)
-                                )
-                                .clickable {
-                                    selectedGroupId = group.id
-                                    selectedChannel = "general"
-                                    selectedSection = "text"
-                                    showGroupSelector = false
-                                }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                group.initial,
-                                color = GroupWhite,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Spacer(Modifier.width(11.dp))
-
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    group.name,
-                                    color = GroupWhite,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-
-                                Text(
-                                    "${group.members} miembros",
-                                    color = GroupMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showGroupSelector = false }) {
-                    Text("Cerrar", color = GroupWhite)
-                }
-            }
-        )
-    }
-
     if (showCreateGroup) {
         AlertDialog(
             onDismissRequest = {
@@ -1958,7 +2334,7 @@ fun GroupScreen(
                         if (isCreatingGroup) "Creando..." else "Crear",
                         color = GroupWhite
                     )
-                }
+                                    }
             },
             dismissButton = {
                 TextButton(
@@ -2005,7 +2381,8 @@ fun GroupScreen(
                         singleLine = true,
                         enabled = !isCreatingCommunityProject
                     )
-                                        OutlinedTextField(
+
+                    OutlinedTextField(
                         value = newCommunityProjectDescription,
                         onValueChange = {
                             newCommunityProjectDescription = it.take(3000)
@@ -2015,7 +2392,6 @@ fun GroupScreen(
                         minLines = 3,
                         enabled = !isCreatingCommunityProject
                     )
-           
 
                     Text(
                         "Este proyecto quedará asociado a esta comunidad y separado de tus proyectos personales.",
@@ -2117,6 +2493,12 @@ fun GroupScreen(
                         color = GroupSilver,
                         fontSize = 12.sp
                     )
+
+                    Text(
+                        "Playlist: música compartida y preferencias individuales de escucha.",
+                        color = GroupSilver,
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = {
@@ -2144,8 +2526,7 @@ fun GroupScreen(
             }
         )
     }
-
-    if (showAdminPanel) {
+        if (showAdminPanel) {
         AlertDialog(
             onDismissRequest = {
                 showAdminPanel = false
@@ -2373,9 +2754,8 @@ fun GroupScreen(
                                 color = GroupMuted,
                                 fontSize = 12.sp
                             )
-                        }
-
-                        else -> {
+                            }
+                                                    else -> {
                             joinRequestsByGroup[selectedGroupId]
                                 .orEmpty()
                                 .forEach { request ->
@@ -2416,7 +2796,8 @@ fun GroupScreen(
                                                 color = GroupWhite,
                                                 fontSize = 12.sp
                                             )
-                                                                                        Text(
+
+                                            Text(
                                                 request.profile.liraId
                                                     .ifBlank { "@usuario" },
                                                 color = GroupMuted,
@@ -2607,7 +2988,6 @@ private fun PublicGroupCard(
         }
     }
 }
-
 @Composable
 private fun VoiceChannelsSection(
     modifier: Modifier = Modifier,
@@ -2816,7 +3196,7 @@ private fun ProjectsCommunityCard(
         }
 
         if (notice.isNotBlank()) {
-                        Text(
+            Text(
                 notice,
                 color = GroupSilver,
                 fontSize = 11.sp
@@ -2839,6 +3219,27 @@ private fun ProjectsCommunityCard(
 
             error.isNotBlank() && projects.isEmpty() -> {
                 Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        error,
+                        color = GroupSilver,
+                        fontSize = 12.sp
+                    )
+
+                    TextButton(onClick = onRefresh) {
+                        Text(
+                            "Reintentar",
+                            color = GroupWhite
+                        )
+                    }
+                }
+            }
+                            Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 20.dp),
@@ -2903,9 +3304,7 @@ private fun ProjectsCommunityCard(
                             )
                         }
 
-                        HorizontalDivider(
-                            color = GroupCharcoal
-                        )
+                        HorizontalDivider(color = GroupCharcoal)
 
                         Text(
                             "Publicado por ${
@@ -3003,156 +3402,4 @@ private fun GroupMessageItem(
             )
         }
     }
-}
-
-@Composable
-private fun GroupCommunityRail(
-    groups: List<LiraGroup>,
-    selectedGroupId: String,
-    selectedSection: String,
-    onSelectGroup: (String) -> Unit,
-    onOpenInvitations: () -> Unit,
-    onExplore: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .width(68.dp)
-            .fillMaxHeight()
-            .background(GroupGraphite)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(bottom = 12.dp)
-                .size(42.dp)
-                .background(
-                    GroupCharcoal,
-                    RoundedCornerShape(14.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                "L",
-                color = GroupWhite,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        HorizontalDivider(
-            color = GroupCharcoal,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
-
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            items(
-                groups,
-                key = { it.id }
-            ) { group ->
-                val active = selectedGroupId == group.id &&
-                    selectedSection != "explore" &&
-                    selectedSection != "invitations"
-
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            if (active) {
-                                GroupCharcoal
-                            } else {
-                                GroupBlack
-                            },
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable {
-                            onSelectGroup(group.id)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        group.initial,
-                        color = if (active) {
-                            GroupWhite
-                        } else {
-                            GroupSilver
-                        },
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            if (groups.isEmpty()) {
-                item {
-                    Text(
-                        "—",
-                        color = GroupMuted,
-                        fontSize = 18.sp,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(
-            color = GroupCharcoal,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
-
-        Box(
-            modifier = Modifier
-                .padding(top = 10.dp)
-                .size(44.dp)
-                .background(
-                    if (selectedSection == "invitations") {
-                        GroupCharcoal
-                    } else {
-                        GroupBlack
-                    },
-                    RoundedCornerShape(14.dp)
-                )
-                .clickable {
-                    onOpenInvitations()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                "✉",
-                color = GroupSilver,
-                fontSize = 19.sp
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .padding(top = 9.dp, bottom = 4.dp)
-                .size(44.dp)
-                .background(
-                    if (selectedSection == "explore") {
-                        GroupCharcoal
-                    } else {
-                        GroupBlack
-                    },
-                    RoundedCornerShape(14.dp)
-                )
-                .clickable {
-                    onExplore()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                "+",
-                color = GroupWhite,
-                fontSize = 25.sp
-            )
-        }
-    }
-}
+}            
