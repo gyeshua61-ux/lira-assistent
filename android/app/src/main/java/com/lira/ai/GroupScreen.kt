@@ -1400,8 +1400,7 @@ fun GroupScreen(
                             )
                         }
                     }
-
-                    when {
+                                        when {
                         isLoadingInvitations -> {
                             Box(
                                 Modifier
@@ -1427,13 +1426,17 @@ fun GroupScreen(
                                     color = GroupSilver,
                                     fontSize = 12.sp
                                 )
-                                TextButton(onClick = { loadReceivedInvitations() }) {
+                                TextButton(
+                                    onClick = {
+                                        loadReceivedInvitations()
+                                    }
+                                ) {
                                     Text("Reintentar", color = GroupWhite)
                                 }
                             }
                         }
-                    }
-                                            receivedInvitations.isEmpty() -> {
+
+                        receivedInvitations.isEmpty() -> {
                             Box(
                                 Modifier
                                     .fillMaxWidth()
@@ -1542,7 +1545,9 @@ fun GroupScreen(
                                 }
                             }
                         }
-                    }
+                                        }
+
+                    
 
                     if (
                         invitationsError.isNotBlank() &&
@@ -3299,12 +3304,89 @@ private fun ProjectsCommunityCard(
                             Text(
                                 project.description,
                                 color = GroupSilver,
+                                        when {
+            isLoading && projects.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 35.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = GroupSilver
+                    )
+                }
+            }
+
+            error.isNotBlank() && projects.isEmpty() -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        error,
+                        color = GroupSilver,
+                        fontSize = 12.sp
+                    )
+
+                    TextButton(onClick = onRefresh) {
+                        Text(
+                            "Reintentar",
+                            color = GroupWhite
+                        )
+                    }
+                }
+            }
+
+            projects.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 35.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "Esta comunidad todavía no tiene proyectos compartidos.",
+                        color = GroupMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            else -> {
+                projects.forEach { project ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                GroupGraphite,
+                                RoundedCornerShape(15.dp)
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            project.title,
+                            color = GroupWhite,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        if (project.description.isNotBlank()) {
+                            Text(
+                                project.description,
+                                color = GroupSilver,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp
                             )
                         }
 
-                        HorizontalDivider(color = GroupCharcoal)
+                        HorizontalDivider(
+                            color = GroupCharcoal
+                        )
 
                         Text(
                             "Publicado por ${
@@ -3324,9 +3406,9 @@ private fun ProjectsCommunityCard(
                     }
                 }
             }
-        }
-    }
-}
+                                        }
+
+
 
 @Composable
 private fun GroupMessageItem(
