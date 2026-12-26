@@ -63,6 +63,7 @@ jobs:
           node --check api/group-github-route.js
           node --check api/groups-route.js
           node --check api/voice-route.js
+          node --check brain/api-regulator.js
           node --check brain/ai-client.js
           node --check brain/ai-stream.js
           node --check brain/chat.js
@@ -73,9 +74,13 @@ jobs:
           node --check voice/providers/elevenlabs-conversation.js
           node --check voice/lira-voice-library-store.js
           node --check api/lira-voice-library-route.js
+          node --check test/api-regulator.test.js
           node --check test/chat.test.js
           node --check test/chat-route.test.js
           node --check test/lira-voice-library.test.js
+
+      - name: Ejecutar pruebas del regulador de API
+        run: node --test test/api-regulator.test.js
 
       - name: Ejecutar pruebas de chat tradicional y streaming
         run: node --test test/chat.test.js test/chat-route.test.js
