@@ -13,7 +13,6 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Arial,san
 button,input,select{font:inherit}
 button{cursor:pointer}
 button:disabled{opacity:.45;cursor:not-allowed}
-.hidden{display:none!important}
 .app{min-height:100dvh;max-width:1250px;margin:auto;padding:0 18px 35px}
 header{min-height:70px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:12px}
 .brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:3px}
@@ -75,13 +74,14 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
 .player-state{grid-column:1/-1;color:var(--muted);font-size:10px;display:flex;justify-content:space-between;gap:8px}
 .progress{height:4px;background:#34333b;border-radius:9px;overflow:hidden;flex:1;margin:auto 0}
 .progress i{display:block;width:0;height:100%;background:var(--accent)}
-.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .source-card{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:15px;min-width:0}
 .source-icon{width:39px;height:39px;border-radius:12px;background:#30283e;display:grid;place-items:center;font-size:19px;margin-bottom:12px}
 .source-card h3{font-size:14px;margin:0 0 6px}
 .source-card p{font-size:11px;color:var(--muted);line-height:1.5;min-height:34px;margin:0 0 12px}
 .status{font-size:10px;color:var(--warn);display:block;margin-bottom:10px}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#292432;color:white;border:1px solid #4b405c;padding:12px 16px;border-radius:12px;font-size:12px;z-index:20;max-width:90%;text-align:center}
+.hidden{display:none!important}
 @media(max-width:800px){
  .layout{grid-template-columns:1fr}
  .sidebar{padding:12px}
@@ -138,10 +138,7 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
   <section class="content">
    <div class="toolbar">
     <h2 id="viewTitle">Mi música</h2>
-    <div class="toolbar-actions">
-     <input id="searchInput" class="search" type="search" placeholder="Buscar en la biblioteca...">
-     <button class="btn primary" id="uploadBtn" disabled title="La subida segura se habilitará en el backend">Subida pendiente</button>
-    </div>
+    <input id="searchInput" class="search" type="search" placeholder="Buscar en la biblioteca...">
    </div>
    <div id="mainView"></div>
   </section>
@@ -158,7 +155,7 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
    <label class="preference-option" data-preference-option="GENERAL">
     <input type="radio" name="listeningPreference" value="GENERAL">
     <strong>Reproducción general</strong>
-    <small>Preferencia para escuchar también fuera de la pantalla del grupo. La continuidad al navegar por LIRA requiere el servicio Android.</small>
+    <small>Tu preferencia permite escuchar también fuera de la pantalla del grupo. La continuidad entre pantallas requiere el servicio Android.</small>
    </label>
    <label class="preference-option" data-preference-option="MUTED">
     <input type="radio" name="listeningPreference" value="MUTED">
@@ -193,324 +190,278 @@ h1{font-size:clamp(27px,5vw,39px);margin:8px 0 5px}
 <audio id="audioElement" preload="metadata"></audio>
 
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+import {initializeApp} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 
-const firebaseConfig = {
- apiKey: "AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",
- authDomain: "lira-e44ae.firebaseapp.com",
- projectId: "lira-e44ae",
- storageBucket: "lira-e44ae.firebasestorage.app",
- messagingSenderId: "987404066354",
- appId: "1:987404066354:web:61c59dfa31f200ea01e62b",
- measurementId: "G-W0XPP6MEPW"
+const firebaseConfig={
+ apiKey:"AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",
+ authDomain:"lira-e44ae.firebaseapp.com",
+ projectId:"lira-e44ae",
+ storageBucket:"lira-e44ae.firebasestorage.app",
+ messagingSenderId:"987404066354",
+ appId:"1:987404066354:web:61c59dfa31f200ea01e62b",
+ measurementId:"G-W0XPP6MEPW"
 };
 
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const $ = id => document.getElementById(id);
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const $=id=>document.getElementById(id);
 
-const PREFERENCES = Object.freeze({
- IN_GROUP: "Solo dentro del grupo",
- GENERAL: "Reproducción general",
- MUTED: "No escuchar música del grupo"
+const PREFERENCES=Object.freeze({
+ IN_GROUP:"Solo dentro del grupo",
+ GENERAL:"Reproducción general",
+ MUTED:"No escuchar música del grupo"
 });
 
-const state = {
- user: null,
- groups: [],
- groupId: "",
- tracks: [],
- connectors: [],
- playback: null,
- preference: "IN_GROUP",
- view: "library",
- busy: false,
- polling: false,
- pollingStarted: false,
- lastAppliedRevision: -1
+const state={
+ user:null,
+ groups:[],
+ groupId:"",
+ tracks:[],
+ playback:null,
+ preference:"IN_GROUP",
+ view:"library",
+ busy:false,
+ polling:false,
+ pollingStarted:false,
+ lastAppliedRevision:-1,
+ albumFilter:null
 };
 
-const API = {
- async request(path, options = {}) {
-  const user = auth.currentUser;
-  if (!user) throw new Error("Debes iniciar sesión.");
-
-  const token = await user.getIdToken();
-  const headers = new Headers(options.headers || {});
-  headers.set("Authorization", `Bearer ${token}`);
-
-  if (options.body && !(options.body instanceof FormData)) {
-   headers.set("Content-Type", "application/json");
+const API={
+ async request(path,options={}){
+  const user=auth.currentUser;
+  if(!user)throw new Error("Debes iniciar sesión.");
+  const token=await user.getIdToken();
+  const headers=new Headers(options.headers||{});
+  headers.set("Authorization",`Bearer ${token}`);
+  if(options.body)headers.set("Content-Type","application/json");
+  const response=await fetch(path,{...options,headers});
+  const type=response.headers.get("content-type")||"";
+  const data=type.includes("application/json")?await response.json():await response.text();
+  if(!response.ok){
+   const message=typeof data==="object"?(data.error||data.message):data;
+   throw new Error(message||`Error HTTP ${response.status}`);
   }
-
-  const response = await fetch(path, {...options, headers});
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-   ? await response.json()
-   : await response.text();
-
-  if (!response.ok) {
-   const message = typeof data === "object"
-    ? data.error || data.message
-    : data;
-   throw new Error(message || `Error HTTP ${response.status}`);
-  }
-
   return data;
  },
- groups() {
-  return this.request("/api/groups/mine");
- },
- library(groupId) {
-  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/library`);
- },
- playback(groupId) {
-  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/playback`);
- },
- preference(groupId) {
-  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/preference`);
- },
- savePreference(groupId, preference) {
-  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/preference`, {
-   method: "PUT",
-   body: JSON.stringify({preference})
+ groups(){return this.request("/api/groups/mine");},
+ library(id){return this.request(`/api/groups/${encodeURIComponent(id)}/playlist/library`);},
+ playback(id){return this.request(`/api/groups/${encodeURIComponent(id)}/playlist/playback`);},
+ preference(id){return this.request(`/api/groups/${encodeURIComponent(id)}/playlist/preference`);},
+ savePreference(id,preference){
+  return this.request(`/api/groups/${encodeURIComponent(id)}/playlist/preference`,{
+   method:"PUT",body:JSON.stringify({preference})
   });
  },
- control(groupId, action, payload = {}) {
-  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/control`, {
-   method: "POST",
-   body: JSON.stringify({action, ...payload})
+ control(id,action,payload={}){
+  return this.request(`/api/groups/${encodeURIComponent(id)}/playlist/control`,{
+   method:"POST",body:JSON.stringify({action,...payload})
   });
  },
- connectors(groupId) {
-  return this.request(`/api/groups/${encodeURIComponent(groupId)}/playlist/connectors`);
- }
+ connectors(id){return this.request(`/api/groups/${encodeURIComponent(id)}/playlist/connectors`);}
 };
 
-function unwrap(data) {
- if (data && typeof data === "object" &&
-     data.success === true &&
-     Object.prototype.hasOwnProperty.call(data, "result")) {
-  return data.result;
- }
+function unwrap(data){
+ if(data&&typeof data==="object"&&data.success===true&&Object.prototype.hasOwnProperty.call(data,"result"))return data.result;
  return data;
 }
 
-function toast(message) {
- const element = $("toast");
- element.textContent = message;
+function toast(message){
+ const element=$("toast");
+ element.textContent=message;
  element.classList.remove("hidden");
  clearTimeout(toast.timer);
- toast.timer = setTimeout(() => element.classList.add("hidden"), 3500);
+ toast.timer=setTimeout(()=>element.classList.add("hidden"),3500);
 }
 
-function escapeHtml(value) {
- return String(value ?? "").replace(/[&<>"']/g, char => ({
+function escapeHtml(value){
+ return String(value??"").replace(/[&<>"']/g,char=>({
   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
  }[char]));
 }
 
-function formatTime(seconds) {
- if (!Number.isFinite(seconds) || seconds < 0) return "--:--";
- const minutes = Math.floor(seconds / 60);
- const remainder = Math.floor(seconds % 60);
- return `${minutes}:${String(remainder).padStart(2, "0")}`;
+function formatTime(seconds){
+ if(!Number.isFinite(seconds)||seconds<0)return "--:--";
+ return `${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,"0")}`;
 }
 
-function setNotice(message, warning = false) {
- $("authNotice").textContent = message;
- $("authNotice").classList.toggle("warning", warning);
+function setNotice(message,warning=false){
+ $("authNotice").textContent=message;
+ $("authNotice").classList.toggle("warning",warning);
 }
 
-function currentTrack() {
- const id = state.playback?.currentTrackId;
- return state.tracks.find(track => track.id === id) || null;
+function currentTrack(){
+ const id=state.playback?.currentTrackId;
+ return state.tracks.find(track=>track.id===id)||null;
 }
 
-function serverPosition(playback) {
- if (!playback) return 0;
- const position = Math.max(0, Number(playback.positionMs) || 0);
-
- if (playback.status !== "playing" ||
-     playback.startedAtMs === null ||
-     playback.startedAtMs === undefined) {
-  return position;
- }
-
- const serverTime = Number(playback.serverTimeMs) || Date.now();
- return position + Math.max(0, Date.now() - serverTime);
+function serverPosition(playback){
+ if(!playback)return 0;
+ const position=Math.max(0,Number(playback.positionMs)||0);
+ if(playback.status!=="playing")return position;
+ const serverTime=Number(playback.serverTimeMs);
+ if(!Number.isFinite(serverTime))return position;
+ return position+Math.max(0,Date.now()-serverTime);
 }
 
-function updatePreferenceUI() {
- document.querySelectorAll("[data-preference-option]").forEach(option => {
-  const value = option.dataset.preferenceOption;
-  const selected = value === state.preference;
-  option.classList.toggle("selected", selected);
-  const input = option.querySelector("input");
-  if (input) input.checked = selected;
+function updatePreferenceUI(){
+ document.querySelectorAll("[data-preference-option]").forEach(option=>{
+  const selected=option.dataset.preferenceOption===state.preference;
+  option.classList.toggle("selected",selected);
+  const input=option.querySelector("input");
+  if(input)input.checked=selected;
  });
-
- $("preferenceStatus").textContent =
-  `Preferencia guardada: ${PREFERENCES[state.preference] || PREFERENCES.IN_GROUP}.`;
+ $("preferenceStatus").textContent=`Preferencia guardada: ${PREFERENCES[state.preference]||PREFERENCES.IN_GROUP}.`;
 }
 
-function updatePlayerInfo() {
- const track = currentTrack();
- const playback = state.playback;
-
- if (!track || !playback || playback.status === "stopped") {
-  $("nowTitle").textContent = "Ninguna canción seleccionada";
-  $("nowSubtitle").textContent = "La reproducción del grupo está detenida";
-  $("playbackLabel").textContent = "Sin reproducción";
-  $("playBtn").textContent = "▶";
-  $("progressBar").style.width = "0%";
-  $("timeLabel").textContent = "--:--";
+function updatePlayerInfo(){
+ const track=currentTrack();
+ const playback=state.playback;
+ if(!track||!playback||playback.status==="stopped"){
+  $("nowTitle").textContent="Ninguna canción seleccionada";
+  $("nowSubtitle").textContent="La reproducción del grupo está detenida";
+  $("playbackLabel").textContent="Sin reproducción";
+  $("playBtn").textContent="▶";
+  $("progressBar").style.width="0%";
+  $("timeLabel").textContent="--:--";
   return;
  }
-
- $("nowTitle").textContent = track.name;
- $("nowSubtitle").textContent = track.artist || "Artista desconocido";
- $("playBtn").textContent = playback.status === "paused" ? "▶" : "♫";
-
- const position = serverPosition(playback) / 1000;
- const duration = Number(track.duration) || 0;
- const percent = duration > 0 ? Math.min(100, position / duration * 100) : 0;
-
- $("progressBar").style.width = `${percent}%`;
- $("timeLabel").textContent = `${formatTime(position)} / ${formatTime(duration)}`;
- $("playbackLabel").textContent = playback.status === "playing"
-  ? "Reproducción compartida activa"
-  : "Reproducción compartida pausada";
+ $("nowTitle").textContent=track.name;
+ $("nowSubtitle").textContent=track.artist||"Artista desconocido";
+ $("playBtn").textContent=playback.status==="paused"?"▶":"♫";
+ const position=serverPosition(playback)/1000;
+ const duration=Number(track.duration)||0;
+ const percent=duration>0?Math.min(100,position/duration*100):0;
+ $("progressBar").style.width=`${percent}%`;
+ $("timeLabel").textContent=`${formatTime(position)} / ${formatTime(duration)}`;
+ $("playbackLabel").textContent=playback.status==="playing"?"Reproducción compartida activa":"Reproducción compartida pausada";
 }
 
-function renderGroups() {
- const select = $("groupSelect");
- select.innerHTML = "";
-
- if (!state.groups.length) {
-  select.innerHTML = '<option value="">No tienes grupos disponibles</option>';
-  select.disabled = true;
+function renderGroups(){
+ const select=$("groupSelect");
+ select.innerHTML="";
+ if(!state.groups.length){
+  select.innerHTML='<option value="">No tienes grupos disponibles</option>';
+  select.disabled=true;
   return;
  }
-
- select.disabled = false;
- for (const group of state.groups) {
-  const option = document.createElement("option");
-  option.value = group.id;
-  option.textContent = group.name || "Grupo sin nombre";
+ select.disabled=false;
+ for(const group of state.groups){
+  const option=document.createElement("option");
+  option.value=group.id;
+  option.textContent=group.name||"Grupo sin nombre";
   select.appendChild(option);
  }
- select.value = state.groupId;
+ select.value=state.groupId;
 }
 
-async function loadGroups() {
- const result = unwrap(await API.groups());
- const groups = Array.isArray(result) ? result :
-  Array.isArray(result?.groups) ? result.groups : [];
-
- state.groups = groups.filter(group =>
-  group && typeof group.id === "string" && group.id
- );
-
- if (!state.groups.some(group => group.id === state.groupId)) {
-  state.groupId = state.groups[0]?.id || "";
- }
-
+async function loadGroups(){
+ const result=unwrap(await API.groups());
+ const groups=Array.isArray(result)?result:(Array.isArray(result?.groups)?result.groups:[]);
+ state.groups=groups.filter(group=>group&&typeof group.id==="string"&&group.id);
+ if(!state.groups.some(group=>group.id===state.groupId))state.groupId=state.groups[0]?.id||"";
  renderGroups();
-
- if (state.groupId) {
+ if(state.groupId){
   await loadGroupData();
- } else {
-  state.tracks = [];
-  state.playback = null;
-  state.connectors = [];
+ }else{
+  state.tracks=[];
+  state.playback=null;
   render();
-  setNotice("No tienes grupos disponibles para Playlist.", true);
+  setNotice("No tienes grupos disponibles para Playlist.",true);
  }
 }
 
-async function loadGroupData() {
+async function loadGroupData(){
  stopLocalAudio();
- state.tracks = [];
- state.playback = null;
- state.connectors = [];
- state.lastAppliedRevision = -1;
-
- if (!state.groupId) {
-  render();
-  return;
- }
-
+ state.tracks=[];
+ state.playback=null;
+ state.lastAppliedRevision=-1;
+ state.albumFilter=null;
+ if(!state.groupId){render();return;}
  render();
-
- try {
-  const [libraryResponse, preferenceResponse, connectorResponse] =
-   await Promise.all([
-    API.library(state.groupId),
-    API.preference(state.groupId),
-    API.connectors(state.groupId)
-   ]);
-
-  const library = unwrap(libraryResponse) || {};
-  const preference = unwrap(preferenceResponse) || {};
-  const connectors = unwrap(connectorResponse);
-
-  state.tracks = (Array.isArray(library.tracks) ? library.tracks : [])
-   .filter(track => track && typeof track.id === "string")
-   .map(track => ({
-    id: track.id,
-    name: track.name || track.title || "Pista sin nombre",
-    artist: track.artist || "Artista desconocido",
-    album: track.album || "Sin álbum",
-    duration: Number(track.duration) || 0,
-    format: track.format || "",
-    url: typeof track.url === "string" ? track.url : ""
+ try{
+  const [libraryResponse,preferenceResponse]=await Promise.all([
+   API.library(state.groupId),
+   API.preference(state.groupId)
+  ]);
+  const library=unwrap(libraryResponse)||{};
+  const preference=unwrap(preferenceResponse)||{};
+  state.tracks=(Array.isArray(library.tracks)?library.tracks:[])
+   .filter(track=>track&&typeof track.id==="string")
+   .map(track=>({
+    id:track.id,
+    name:track.name||track.title||"Pista sin nombre",
+    artist:track.artist||"Artista desconocido",
+    album:track.album||"Sin álbum",
+    duration:Number(track.duration)||0,
+    format:track.format||"",
+    url:typeof track.url==="string"?track.url:""
    }));
-
-  state.playback = library.playback || null;
-  state.preference = Object.prototype.hasOwnProperty.call(
-   PREFERENCES,
-   preference.preference
-  ) ? preference.preference : "IN_GROUP";
-
-  state.connectors = Array.isArray(connectors) ? connectors : [];
-
+  state.playback=library.playback||null;
+  state.preference=Object.prototype.hasOwnProperty.call(PREFERENCES,preference.preference)?preference.preference:"IN_GROUP";
   updatePreferenceUI();
   render();
-  await applyPlayback(state.playback, true);
+  await applyPlayback(state.playback,true);
   setNotice("Biblioteca y estado musical del grupo sincronizados.");
- } catch (error) {
-  setNotice(`No se pudo cargar Playlist: ${error.message}`, true);
+ }catch(error){
+  setNotice(`No se pudo cargar Playlist: ${error.message}`,true);
   toast(error.message);
   render();
  }
 }
 
-function renderTrack(track) {
- const active = track.id === state.playback?.currentTrackId;
-
+function renderTrack(track){
+ const active=track.id===state.playback?.currentTrackId;
  return `
   <div class="track">
-   <div class="track-art">${active ? "♫" : "♪"}</div>
+   <div class="track-art">${active?"♫":"♪"}</div>
    <div class="track-info">
     <strong>${escapeHtml(track.name)}</strong>
-    <small>${escapeHtml(track.artist)} · $
-    
-function renderConnectors() {
+    <small>${escapeHtml(track.artist)} · ${escapeHtml(track.album)}</small>
+   </div>
+   <div class="track-actions">
+    <button class="icon-btn" data-play="${escapeHtml(track.id)}" title="Reproducir para el grupo">▶</button>
+    <button class="icon-btn" data-queue="${escapeHtml(track.id)}" title="Añadir a la cola compartida">＋</button>
+   </div>
+  </div>
+ `;
+}
+
+function renderLibrary(){
+ const query=$("searchInput").value.trim().toLowerCase();
+ const tracks=state.tracks.filter(track=>
+  `${track.name} ${track.artist} ${track.album}`.toLowerCase().includes(query)
+ );
+ if(!tracks.length)return '<div class="empty"><strong>La biblioteca está vacía.</strong>Las canciones del grupo aparecerán aquí cuando se habilite la subida segura.</div>';
+ return `<div class="track-list">${tracks.map(renderTrack).join("")}</div>`;
+}
+
+function renderAlbums(){
+ const albums=new Map();
+ for(const track of state.tracks){
+  const name=track.album||"Sin álbum";
+  if(!albums.has(name))albums.set(name,[]);
+  albums.get(name).push(track);
+ }
+ if(state.albumFilter!==null){
+  const tracks=albums.get(state.albumFilter)||[];
+  return `<div class="toolbar"><button class="btn" data-albums-back>← Álbumes</button><strong>${escapeHtml(stat
+   
+function renderConnectors(){
  return `
   <div class="cards">
    <article class="source-card">
     <div class="source-icon">♫</div>
     <h3>Spotify</h3>
-    <p>La conexión externa requiere autorización e integración con su API.</p>
+    <p>La conexión requiere autorización e integración compatible con su API.</p>
     <span class="status">Integración pendiente</span>
     <button class="btn" disabled>No disponible todavía</button>
    </article>
    <article class="source-card">
     <div class="source-icon">▶</div>
     <h3>YouTube Music</h3>
-    <p>La conexión depende de las funciones permitidas por su plataforma.</p>
+    <p>La conexión depende de las funciones permitidas por la plataforma.</p>
     <span class="status">Integración pendiente</span>
     <button class="btn" disabled>No disponible todavía</button>
    </article>
@@ -518,349 +469,302 @@ function renderConnectors() {
  `;
 }
 
-function render() {
- const titles = {
-  library: "Mi música",
-  albums: "Álbumes",
-  queue: "Cola compartida",
-  connectors: "Conectores"
+function render(){
+ const titles={
+  library:"Mi música",
+  albums:"Álbumes",
+  queue:"Cola compartida",
+  connectors:"Conectores"
  };
+ $("viewTitle").textContent=titles[state.view]||"Mi música";
 
- $("viewTitle").textContent = titles[state.view] || "Mi música";
-
- document.querySelectorAll("[data-view]").forEach(button => {
-  button.classList.toggle("active", button.dataset.view === state.view);
+ document.querySelectorAll("[data-view]").forEach(button=>{
+  button.classList.toggle("active",button.dataset.view===state.view);
  });
 
- const container = $("mainView");
-
- if (!state.groupId) {
-  container.innerHTML = `
-   <div class="empty">
-    <strong>Selecciona un grupo.</strong>
-    Necesitas pertenecer a un grupo para consultar su biblioteca musical.
-   </div>
-  `;
+ const container=$("mainView");
+ if(!state.groupId){
+  container.innerHTML='<div class="empty"><strong>Selecciona un grupo.</strong>Necesitas pertenecer a un grupo para consultar su biblioteca musical.</div>';
   updatePlayerInfo();
   updatePreferenceUI();
   return;
  }
 
- if (state.view === "library") {
-  container.innerHTML = renderLibrary();
- } else if (state.view === "albums") {
-  container.innerHTML = renderAlbums();
- } else if (state.view === "queue") {
-  container.innerHTML = renderQueue();
- } else {
-  container.innerHTML = renderConnectors();
- }
+ if(state.view==="library")container.innerHTML=renderLibrary();
+ else if(state.view==="albums")container.innerHTML=renderAlbums();
+ else if(state.view==="queue")container.innerHTML=renderQueue();
+ else container.innerHTML=renderConnectors();
 
  updatePlayerInfo();
  updatePreferenceUI();
 }
 
-async function executeControl(action, payload = {}) {
- if (!state.groupId || state.busy) return;
-
- state.busy = true;
-
- try {
-  const result = unwrap(
-   await API.control(state.groupId, action, payload)
-  );
-
-  if (result && typeof result === "object") {
-   state.playback = result.playback || result;
+async function executeControl(action,payload={}){
+ if(!state.groupId||state.busy)return;
+ state.busy=true;
+ try{
+  const response=await API.control(state.groupId,action,payload);
+  const result=unwrap(response);
+  if(result&&typeof result==="object"){
+   state.playback=result.playback||result;
   }
-
   await refreshPlayback();
   render();
- } catch (error) {
+ }catch(error){
   toast(error.message);
- } finally {
-  state.busy = false;
+ }finally{
+  state.busy=false;
  }
 }
 
-async function playTrack(trackId) {
- const track = state.tracks.find(item => item.id === trackId);
-
- if (!track) {
+async function playTrack(trackId){
+ const track=state.tracks.find(item=>item.id===trackId);
+ if(!track){
   toast("No se encontró esa canción en la biblioteca.");
   return;
  }
-
- await executeControl("play", {trackId});
+ await executeControl("play",{trackId});
 }
 
-async function addToQueue(trackId) {
- const track = state.tracks.find(item => item.id === trackId);
-
- if (!track) {
+async function addToQueue(trackId){
+ const track=state.tracks.find(item=>item.id===trackId);
+ if(!track){
   toast("No se encontró esa canción.");
   return;
  }
-
- await executeControl("enqueue", {trackId});
+ await executeControl("enqueue",{trackId});
  toast("Solicitud enviada para añadir a la cola.");
 }
 
-async function refreshPlayback() {
- if (!state.groupId || state.polling) return;
-
- state.polling = true;
-
- try {
-  const result = unwrap(await API.playback(state.groupId));
-  state.playback = result?.playback || result || null;
-
-  await applyPlayback(state.playback, false);
+async function refreshPlayback(){
+ if(!state.groupId||state.polling)return;
+ state.polling=true;
+ try{
+  const response=await API.playback(state.groupId);
+  const result=unwrap(response);
+  state.playback=result?.playback||result||null;
+  await applyPlayback(state.playback,false);
   updatePlayerInfo();
- } catch (error) {
-  console.error("Error sincronizando reproducción:", error);
- } finally {
-  state.polling = false;
+ }catch(error){
+  console.error("Error sincronizando reproducción:",error);
+ }finally{
+  state.polling=false;
  }
 }
 
-function stopLocalAudio() {
- const audio = $("audioElement");
+function stopLocalAudio(){
+ const audio=$("audioElement");
  audio.pause();
  audio.removeAttribute("src");
  audio.load();
- state.lastAppliedRevision = -1;
+ state.lastAppliedRevision=-1;
 }
 
-async function applyPlayback(playback, force) {
- if (!playback) {
+async function applyPlayback(playback,force=false){
+ if(!playback){
   updatePlayerInfo();
   return;
  }
 
- const audio = $("audioElement");
- const track = currentTrack();
+ const audio=$("audioElement");
+ const track=currentTrack();
 
- const shouldListen =
-  state.preference === "GENERAL" ||
-  (state.preference === "IN_GROUP" &&
-   document.visibilityState === "visible");
+ const shouldListen=
+  state.preference==="GENERAL"||
+  (state.preference==="IN_GROUP"&&document.visibilityState==="visible");
 
- if (
-  state.preference === "MUTED" ||
-  !shouldListen ||
-  playback.status !== "playing" ||
-  !track ||
+ if(
+  state.preference==="MUTED"||
+  !shouldListen||
+  playback.status!=="playing"||
+  !track||
   !track.url
- ) {
+ ){
   audio.pause();
   updatePlayerInfo();
   return;
  }
 
- const revision = Number(playback.revision) || 0;
+ const revision=Number(playback.revision)||0;
+ const sourceChanged=audio.dataset.trackId!==track.id;
 
- if (
-  !force &&
-  state.lastAppliedRevision === revision &&
-  audio.src
- ) {
+ if(!force&&!sourceChanged&&state.lastAppliedRevision===revision){
   updatePlayerInfo();
   return;
  }
 
- state.lastAppliedRevision = revision;
-
- if (audio.src !== track.url) {
-  audio.src = track.url;
+ if(sourceChanged){
+  audio.src=track.url;
+  audio.dataset.trackId=track.id;
   audio.load();
  }
 
- const targetSeconds = serverPosition(playback) / 1000;
+ state.lastAppliedRevision=revision;
+ const targetSeconds=serverPosition(playback)/1000;
 
- try {
-  if (
-   !Number.isFinite(audio.currentTime) ||
-   Math.abs(audio.currentTime - targetSeconds) > 2
-  ) {
-   audio.currentTime = targetSeconds;
+ try{
+  if(!Number.isFinite(audio.currentTime)||
+     Math.abs(audio.currentTime-targetSeconds)>2){
+   audio.currentTime=targetSeconds;
   }
-
   await audio.play();
- } catch (error) {
-  console.warn("El navegador no permitió iniciar el audio:", error);
-  toast("Toca reproducir para permitir el audio en este dispositivo.");
+ }catch(error){
+  console.warn("El navegador no permitió iniciar el audio:",error);
+  toast("El navegador bloqueó el audio. Pulsa reproducir para intentarlo.");
  }
-
  updatePlayerInfo();
 }
 
-async function saveListeningPreference(value) {
- if (!Object.prototype.hasOwnProperty.call(PREFERENCES, value)) {
-  return;
- }
-
- if (!state.groupId) {
+async function saveListeningPreference(value){
+ if(!Object.prototype.hasOwnProperty.call(PREFERENCES,value))return;
+ if(!state.groupId){
   toast("Selecciona un grupo primero.");
   return;
  }
 
- const previous = state.preference;
- state.preference = value;
+ const previous=state.preference;
+ state.preference=value;
  updatePreferenceUI();
 
- try {
-  const result = unwrap(
-   await API.savePreference(state.groupId, value)
-  );
-
-  state.preference =
-   result?.preference && PREFERENCES[result.preference]
-    ? result.preference
-    : value;
-
+ try{
+  const response=await API.savePreference(state.groupId,value);
+  const result=unwrap(response);
+  state.preference=result?.preference||value;
   updatePreferenceUI();
 
-  if (state.preference === "MUTED") {
+  if(state.preference==="MUTED"){
    stopLocalAudio();
-  } else {
+  }else{
    await refreshPlayback();
-   await applyPlayback(state.playback, true);
+   await applyPlayback(state.playback,true);
   }
-
   toast("Preferencia musical guardada.");
- } catch (error) {
-  state.preference = previous;
+ }catch(error){
+  state.preference=previous;
   updatePreferenceUI();
   toast(`No se pudo guardar la preferencia: ${error.message}`);
  }
 }
 
-function bindEvents() {
- $("groupSelect").addEventListener("change", async event => {
-  state.groupId = event.target.value;
+function bindEvents(){
+ $("groupSelect").addEventListener("change",async event=>{
+  state.groupId=event.target.value;
   await loadGroupData();
  });
 
- document.querySelectorAll("[data-view]").forEach(button => {
-  button.addEventListener("click", () => {
-   state.view = button.dataset.view;
+ document.querySelectorAll("[data-view]").forEach(button=>{
+  button.addEventListener("click",()=>{
+   state.view=button.dataset.view;
+   state.albumFilter=null;
    render();
   });
  });
 
- $("searchInput").addEventListener("input", () => {
-  if (state.view === "library") render();
+ $("searchInput").addEventListener("input",()=>{
+  if(state.view==="library")render();
  });
 
- document.querySelectorAll("[name='listeningPreference']").forEach(input => {
-  input.addEventListener("change", event => {
-   if (event.target.checked) {
-    saveListeningPreference(event.target.value);
-   }
+ document.querySelectorAll("[name='listeningPreference']").forEach(input=>{
+  input.addEventListener("change",event=>{
+   if(event.target.checked)saveListeningPreference(event.target.value);
   });
  });
 
- $("mainView").addEventListener("click", event => {
-  const playButton = event.target.closest("[data-play]");
-  const queueButton = event.target.closest("[data-queue]");
-  const albumButton = event.target.closest("[data-album]");
+ $("mainView").addEventListener("click",event=>{
+  const playButton=event.target.closest("[data-play]");
+  const queueButton=event.target.closest("[data-queue]");
+  const albumButton=event.target.closest("[data-album]");
+  const albumsBack=event.target.closest("[data-albums-back]");
 
-  if (playButton) {
+  if(playButton){
    playTrack(playButton.dataset.play);
    return;
   }
 
-  if (queueButton) {
+  if(queueButton){
    addToQueue(queueButton.dataset.queue);
    return;
   }
 
-  if (albumButton) {
-   const albumName = albumButton.dataset.album;
-   const tracks = state.tracks.filter(track =>
-    track.album === albumName
-   );
+  if(albumButton){
+   state.albumFilter=albumButton.dataset.album;
+   render();
+   return;
+  }
 
-   $("mainView").innerHTML =
-    `<div class="track-list">${tracks.map(renderTrack).join("")}</div>`;
-
-   $("viewTitle").textContent = albumName;
+  if(albumsBack){
+   state.albumFilter=null;
+   render();
   }
  });
 
- $("playBtn").addEventListener("click", async () => {
-  const playback = state.playback;
+ $("playBtn").addEventListener("click",async()=>{
+  const playback=state.playback;
 
-  if (playback?.status === "paused") {
+  if(playback?.status==="paused"){
    await executeControl("resume");
    return;
   }
 
-  if (playback?.status === "playing") {
+  if(playback?.status==="playing"){
    toast("La música del grupo ya está reproduciéndose.");
    return;
   }
 
-  const firstTrack = state.tracks[0];
-
-  if (!firstTrack) {
+  const firstTrack=state.tracks[0];
+  if(!firstTrack){
    toast("La biblioteca no tiene canciones todavía.");
    return;
   }
-
   await playTrack(firstTrack.id);
  });
 
- $("pauseBtn").addEventListener("click", () => {
+ $("pauseBtn").addEventListener("click",()=>{
   executeControl("pause");
  });
 
- $("nextBtn").addEventListener("click", () => {
+ $("nextBtn").addEventListener("click",()=>{
   executeControl("next");
  });
 
- $("backBtn").addEventListener("click", () => {
-  window.location.href = "/";
+ $("backBtn").addEventListener("click",()=>{
+  window.location.href="/";
  });
 
- $("logoutBtn").addEventListener("click", async () => {
-  try {
+ $("logoutBtn").addEventListener("click",async()=>{
+  try{
    await signOut(auth);
-   window.location.href = "/";
-  } catch (error) {
+   window.location.href="/";
+  }catch(error){
    toast(`No se pudo cerrar sesión: ${error.message}`);
   }
  });
 
- document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "visible") {
+ document.addEventListener("visibilitychange",async()=>{
+  if(document.visibilityState==="visible"){
    await refreshPlayback();
-   await applyPlayback(state.playback, true);
-  } else if (state.preference === "IN_GROUP") {
+   await applyPlayback(state.playback,true);
+  }else if(state.preference==="IN_GROUP"){
    $("audioElement").pause();
   }
  });
 
- $("audioElement").addEventListener("ended", () => {
+ $("audioElement").addEventListener("ended",()=>{
   refreshPlayback();
  });
 }
 
-function startPlaybackPolling() {
- if (state.pollingStarted) return;
- state.pollingStarted = true;
-
- setInterval(() => {
-  if (document.visibilityState === "visible") {
-   refreshPlayback();
-  }
- }, 4000);
+function startPlaybackPolling(){
+ if(state.pollingStarted)return;
+ state.pollingStarted=true;
+ setInterval(()=>{
+  if(document.visibilityState==="visible")refreshPlayback();
+ },4000);
 }
 
-function showAuthenticationError(message) {
- setNotice(message, true);
- $("mainView").innerHTML = `
+function showAuthenticationError(message){
+ setNotice(message,true);
+ $("mainView").innerHTML=`
   <div class="empty">
    <strong>No se pudo iniciar Playlist.</strong>
    ${escapeHtml(message)}
@@ -870,25 +774,22 @@ function showAuthenticationError(message) {
 
 bindEvents();
 
-onAuthStateChanged(auth, async user => {
- state.user = user;
+onAuthStateChanged(auth,async user=>{
+ state.user=user;
 
- if (!user) {
-  showAuthenticationError(
-   "Inicia sesión en LIRA para acceder a tu música."
-  );
+ if(!user){
+  showAuthenticationError("Inicia sesión en LIRA para acceder a tu música.");
   return;
  }
 
  setNotice("Sesión autenticada. Cargando tus grupos...");
-
- try {
+ try{
   await loadGroups();
   startPlaybackPolling();
- } catch (error) {
+ }catch(error){
   showAuthenticationError(error.message);
  }
 });
 </script>
 </body>
-</html>
+</html>                                                                                                        
