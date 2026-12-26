@@ -9,6 +9,15 @@ const {
   executeTool
 } = require('./tool-manager');
 
+const {
+  estimateTokens,
+  trimMessagesToBudget,
+  getProviderLimits,
+  acquire,
+  commit,
+  release
+} = require('./api-regulator');
+
 const PROVIDER_URLS = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
@@ -377,6 +386,39 @@ function sanitizeProviderError(body, apiKey) {
 
   return detail.trim().slice(0, MAX_PROVIDER_ERROR_LENGTH);
 }
+
+function prepareRegulatedMessages(provider, messages) {
+  const limits = getProviderLimits(provider);
+
+  return trimMessagesToBudget(
+    messages,
+    limits.maxInputTokens
+  );
+}
+
+function getUsageFromResponse(data, lease) {
+  const usage = data?.usage || {};
+
+  return {
+    prompt_tokens:
+      usage.prompt_tokens ??
+      usage.input_tokens ??
+      lease.inputTokens,
+
+    completion_tokens:
+      usage.completion_tokens ??
+      usage.output_tokens ??
+      0,
+
+    total_tokens:
+      usage.total_tokens ??
+      (
+        (usage.prompt_tokens ?? usage.input_tokens ?? lease.inputTokens) +
+        (usage.completion_tokens ?? usage.output_tokens ?? 0)
+      )
+  };
+}
+
 async function requestAI(provider, config, messages, options = {}) {
   const {
     enableTools = true,
@@ -397,10 +439,23 @@ async function requestAI(provider, config, messages, options = {}) {
   const apiKey = providerConfig.apiKey;
   const model = providerConfig.model;
   const url = PROVIDER_URLS[provider];
-  
+
   if (!url || !apiKey || !model) {
     throw new Error(`El proveedor ${provider} no está configurado.`);
   }
+
+  const prepared = prepareRegulatedMessages(provider, messages);
+  const requestMessages = prepared.messages;
+  const limits = getProviderLimits(provider);
+
+  const lease = await acquire(
+    provider,
+    prepared.estimatedTokens,
+    {
+      maxOutputTokens: limits.maxOutputTokens,
+      signal: options.signal
+    }
+  );
 
   const headers = {
     'Content-Type': 'application/json',
@@ -416,8 +471,9 @@ async function requestAI(provider, config, messages, options = {}) {
 
   const requestBody = {
     model,
-    messages,
-    temperature: 0.7
+    messages: requestMessages,
+    temperature: 0.7,
+    max_tokens: limits.maxOutputTokens
   };
 
   if (enableTools) {
@@ -432,6 +488,7 @@ async function requestAI(provider, config, messages, options = {}) {
       );
 
       if (selectedTool.length !== 1) {
+        release(lease);
         throw new Error(
           `No se encontró una definición válida para la herramienta ${forceTool}.`
         );
@@ -447,6 +504,23 @@ async function requestAI(provider, config, messages, options = {}) {
   }
 
   const controller = new AbortController();
+  const externalSignal = options.signal;
+  let externalAbortHandler = null;
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalAbortHandler = () => controller.abort();
+
+      externalSignal.addEventListener(
+        'abort',
+        externalAbortHandler,
+        { once: true }
+      );
+    }
+  }
+
   const timeout = setTimeout(() => controller.abort(), 30000);
 
   try {
@@ -483,9 +557,13 @@ async function requestAI(provider, config, messages, options = {}) {
       throw new Error(`Respuesta inválida de ${provider}.`);
     }
 
+    commit(lease, getUsageFromResponse(data, lease));
+
     return assistantMessage;
 
   } catch (error) {
+    release(lease);
+
     if (error.name === 'AbortError') {
       throw new Error(`Tiempo de espera agotado con ${provider}.`);
     }
@@ -494,16 +572,21 @@ async function requestAI(provider, config, messages, options = {}) {
 
   } finally {
     clearTimeout(timeout);
+
+    if (externalSignal && externalAbortHandler) {
+      externalSignal.removeEventListener(
+        'abort',
+        externalAbortHandler
+      );
+    }
   }
 }
-
 /**
  * Solicita una respuesta en streaming mediante Server-Sent Events.
  *
- * Emite cada fragmento de texto a onChunk conforme llega del proveedor.
- * Esta función está destinada al flujo de voz: no ejecuta herramientas.
- * Las solicitudes que necesitan herramientas deben resolverse primero
- * mediante runProvider.
+ * Cada streaming reserva capacidad antes de llamar al proveedor.
+ * Registra el uso real si el proveedor lo comunica y libera la
+ * reserva si se produce un error o una cancelación.
  */
 async function requestAIStream(
   provider,
@@ -530,13 +613,16 @@ async function requestAIStream(
     throw new Error(`El proveedor ${provider} no está configurado.`);
   }
 
+  const prepared = prepareRegulatedMessages(provider, messages);
+  const requestMessages = prepared.messages;
+  const limits = getProviderLimits(provider);
+
   const timeoutMs = Number.isFinite(options.timeoutMs)
     ? Math.max(1000, options.timeoutMs)
     : 60000;
 
   const controller = new AbortController();
   const externalSignal = options.signal;
-
   let externalAbortHandler = null;
 
   if (externalSignal) {
@@ -552,6 +638,15 @@ async function requestAIStream(
       );
     }
   }
+
+  const lease = await acquire(
+    provider,
+    prepared.estimatedTokens,
+    {
+      maxOutputTokens: limits.maxOutputTokens,
+      signal: controller.signal
+    }
+  );
 
   const timeout = setTimeout(
     () => controller.abort(),
@@ -573,14 +668,19 @@ async function requestAIStream(
 
   const requestBody = {
     model,
-    messages,
+    messages: requestMessages,
     temperature: 0.7,
-    stream: true
+    max_tokens: limits.maxOutputTokens,
+    stream: true,
+    stream_options: {
+      include_usage: true
+    }
   };
 
   let emittedText = '';
   let finishReason = null;
   let usage = null;
+  let completed = false;
 
   try {
     const response = await fetch(url, {
@@ -665,13 +765,13 @@ async function requestAIStream(
         );
       }
 
+      if (event.usage) {
+        usage = event.usage;
+      }
+
       const choice = event.choices?.[0];
 
       if (!choice) {
-        if (event.usage) {
-          usage = event.usage;
-        }
-
         return false;
       }
 
@@ -696,10 +796,6 @@ async function requestAIStream(
       if (typeof delta.content === 'string' && delta.content.length > 0) {
         emittedText += delta.content;
         await onChunk(delta.content);
-      }
-
-      if (event.usage) {
-        usage = event.usage;
       }
 
       return false;
@@ -745,6 +841,24 @@ async function requestAIStream(
       throw new Error(`El proveedor ${provider} devolvió una respuesta vacía.`);
     }
 
+    commit(
+      lease,
+      usage
+        ? {
+            prompt_tokens: usage.prompt_tokens ?? usage.input_tokens,
+            completion_tokens: usage.completion_tokens ?? usage.output_tokens,
+            total_tokens: usage.total_tokens
+          }
+        : {
+            prompt_tokens: lease.inputTokens,
+            completion_tokens: estimateTokens([
+              { role: 'assistant', content: emittedText }
+            ])
+          }
+    );
+
+    completed = true;
+
     return {
       text: emittedText.trim(),
       finishReason,
@@ -768,6 +882,10 @@ async function requestAIStream(
     throw error;
 
   } finally {
+    if (!completed) {
+      release(lease);
+    }
+
     clearTimeout(timeout);
 
     if (externalSignal && externalAbortHandler) {
@@ -778,6 +896,7 @@ async function requestAIStream(
     }
   }
 }
+
 async function runProvider(
   provider,
   config,
@@ -798,14 +917,14 @@ async function runProvider(
       provider,
       config,
       conversation,
-      
       {
         forceTool:
           forceMemorySave && round === 0
             ? 'saveMemory'
             : null,
         enableTools: allowedTools === null || allowedTools.length > 0,
-        allowedTools
+        allowedTools,
+        signal: options.signal
       }
     );
 
@@ -1058,7 +1177,8 @@ async function askAI(message, history = [], userId, options = {}) {
         userId,
         {
           forceMemorySave,
-          allowedTools
+          allowedTools,
+          signal: options.signal
         }
       );
 
@@ -1072,6 +1192,14 @@ async function askAI(message, history = [], userId, options = {}) {
         `Error del proveedor ${provider}:`,
         error.message
       );
+
+      if (
+        options.signal?.aborted ||
+        error.name === 'AbortError' ||
+        error.code === 'REQUEST_ABORTED'
+      ) {
+        throw error;
+      }
     }
   }
 
