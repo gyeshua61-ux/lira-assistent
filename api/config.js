@@ -17,6 +17,105 @@ const groqModel =
     ? 'openai/gpt-oss-120b'
     : requestedGroqModel;
 
+function readInteger(value, fallback, minimum = 1) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed < minimum) {
+    return fallback;
+  }
+
+  return parsed;
+}
+
+function readBoolean(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+
+  return !['false', '0', 'no', 'off'].includes(
+    String(value).trim().toLowerCase()
+  );
+}
+
+function readRegulatorConfig() {
+  const enabled = readBoolean(
+    process.env.LIRA_API_REGULATOR_ENABLED,
+    true
+  );
+
+  const globalLimits = {
+    maxInputTokens: readInteger(
+      process.env.LIRA_API_MAX_INPUT_TOKENS,
+      24000
+    ),
+    maxOutputTokens: readInteger(
+      process.env.LIRA_API_MAX_OUTPUT_TOKENS,
+      2048
+    ),
+    maxWaitMs: readInteger(
+      process.env.LIRA_API_MAX_WAIT_MS,
+      3000,
+      0
+    ),
+    maxConcurrent: readInteger(
+      process.env.LIRA_API_MAX_CONCURRENT,
+      4
+    )
+  };
+
+  const providers = {};
+
+  for (const provider of SUPPORTED_PROVIDERS) {
+    const prefix = `LIRA_${provider.toUpperCase()}`;
+
+    providers[provider] = {
+      maxInputTokens: readInteger(
+        process.env[`${prefix}_MAX_INPUT_TOKENS`],
+        globalLimits.maxInputTokens
+      ),
+
+      maxOutputTokens: readInteger(
+        process.env[`${prefix}_MAX_OUTPUT_TOKENS`],
+        globalLimits.maxOutputTokens
+      ),
+
+      maxWaitMs: readInteger(
+        process.env[`${prefix}_MAX_WAIT_MS`],
+        globalLimits.maxWaitMs,
+        0
+      ),
+
+      maxConcurrent: readInteger(
+        process.env[`${prefix}_MAX_CONCURRENT`],
+        globalLimits.maxConcurrent
+      ),
+
+      requestsPerMinute: readInteger(
+        process.env[`${prefix}_RPM`],
+        0,
+        0
+      ),
+
+      tokensPerMinute: readInteger(
+        process.env[`${prefix}_TPM`],
+        0,
+        0
+      )
+    };
+  }
+
+  return {
+    enabled,
+    windowMs: 60000,
+    ...globalLimits,
+    providers
+  };
+}
+
 function readConfig() {
   const requestedProvider = String(
     process.env.AI_PROVIDER || 'gemini'
@@ -82,6 +181,8 @@ function readConfig() {
         model: process.env.OPENROUTER_MODEL || 'openrouter/free'
       }
     },
+
+    apiRegulator: readRegulatorConfig(),
 
     github: {
       appId: process.env.GITHUB_APP_ID || null,
