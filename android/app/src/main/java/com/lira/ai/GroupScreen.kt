@@ -405,9 +405,9 @@ fun GroupScreen(
         }
     }
     
-            }
-        }
-    }
+            
+        
+    
             fun loadJoinRequests(groupId: String) {
         if (
             groupId.isBlank() ||
