@@ -251,10 +251,10 @@ fun LiraVoiceConversationScreen(
 
     fun flushReadySpeechSegments(turnId: Long, flushRemainder: Boolean = false) {
         /*
-         * Evita enviar cada oración corta como una llamada TTS independiente.
-         * Se agrupan frases para reducir los silencios artificiales entre ellas.
+         * Se agrupan frases sin esperar a que se acumule demasiado texto.
+         * Esto permite iniciar la síntesis antes durante la respuesta SSE.
          */
-        val minimumSegmentCharacters = 55
+        val minimumSegmentCharacters = 28
 
         while (speechChunkBuffer.isNotEmpty()) {
             var boundary = -1
@@ -597,8 +597,7 @@ fun LiraVoiceConversationScreen(
                         )
 
                         Spacer(Modifier.width(6.dp))
-
-                        Text(
+                                                Text(
                             "EN VIVO",
                             color = VoiceLive,
                             fontSize = 10.sp,
@@ -607,7 +606,8 @@ fun LiraVoiceConversationScreen(
                     }
                 }
             }
-                        Box(
+
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
