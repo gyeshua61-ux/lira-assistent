@@ -1,6 +1,9 @@
 
 package com.lira.ai
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONArray
@@ -42,10 +45,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+data class LiraGroupMusicFolder(
+    val id: String,
+    val name: String,
+    val ownerUid: String,
+    val ownerName: String,
+    val trackCount: Int
+)
 
 data class LiraGroupMusicTrack(
     val id: String,
@@ -100,6 +112,86 @@ object LiraGroupMusicApi {
 
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun getFolders(
+        groupId: String,
+        callback: (Result<List<LiraGroupMusicFolder>>) -> Unit
+    ) {
+        val encodedGroupId = encodeGroupId(groupId, callback) ?: return
+
+        request(
+            method = "GET",
+            path = "/api/groups/$encodedGroupId/playlist/folders?limit=200"
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val array = json.optJSONArray("result")
+                            ?: throw Exception(
+                                "El servidor no devolvió las bibliotecas musicales."
+                            )
+
+                        val folders = mutableListOf<LiraGroupMusicFolder>()
+
+                        for (index in 0 until array.length()) {
+                            val item = array.optJSONObject(index)
+                                ?: continue
+
+                            parseFolder(item)?.let(folders::add)
+                        }
+
+                        deliverSuccess(callback, folders)
+                    } catch (error: Exception) {
+                        deliverFailure(callback, error)
+                    }
+                },
+                onFailure = { error ->
+                    deliverFailure(callback, error)
+                }
+            )
+        }
+    }
+
+    fun getFolderTracks(
+        groupId: String,
+        folderId: String,
+        callback: (Result<List<LiraGroupMusicTrack>>) -> Unit
+    ) {
+        val encodedGroupId = encodeGroupId(groupId, callback) ?: return
+        val encodedFolderId = encodeValue(folderId, callback) ?: return
+
+        request(
+            method = "GET",
+            path = "/api/groups/$encodedGroupId/playlist/folders/$encodedFolderId/tracks?limit=500"
+        ) { result ->
+            result.fold(
+                onSuccess = { json ->
+                    try {
+                        val array = json.optJSONArray("result")
+                            ?: throw Exception(
+                                "El servidor no devolvió las canciones de la carpeta."
+                            )
+
+                        val tracks = mutableListOf<LiraGroupMusicTrack>()
+
+                        for (index in 0 until array.length()) {
+                            val item = array.optJSONObject(index)
+                                ?: continue
+
+                            parseTrack(item)?.let(tracks::add)
+                        }
+
+                        deliverSuccess(callback, tracks)
+                    } catch (error: Exception) {
+                        deliverFailure(callback, error)
+                    }
+                },
+                onFailure = { error ->
+                    deliverFailure(callback, error)
+                }
+            )
+        }
+    }
 
     fun getLibrary(
         groupId: String,
@@ -321,6 +413,26 @@ object LiraGroupMusicApi {
         }
     }
 
+    private fun parseFolder(
+        json: JSONObject
+    ): LiraGroupMusicFolder? {
+        val id = json.optString("id").trim()
+        val name = json.optString("name").trim()
+
+        if (id.isBlank() || name.isBlank()) {
+            return null
+        }
+
+        return LiraGroupMusicFolder(
+            id = id,
+            name = name,
+            ownerUid = json.optString("ownerUid"),
+            ownerName = json.optString("ownerName"),
+            trackCount = json.optInt("trackCount", 0)
+                .coerceAtLeast(0)
+        )
+    }
+
     private fun parseTrack(
         json: JSONObject
     ): LiraGroupMusicTrack? {
@@ -344,7 +456,8 @@ object LiraGroupMusicApi {
             title = title,
             artist = json.optString("artist", "Artista desconocido"),
             album = json.optString("album"),
-            durationSeconds = json.optLong("duration", 0L)
+            durationSeconds = json.optDouble("duration", 0.0)
+                .toLong()
                 .coerceAtLeast(0L),
             format = json.optString("format"),
             bytes = json.optLong("bytes", 0L).coerceAtLeast(0L),
@@ -438,7 +551,7 @@ object LiraGroupMusicApi {
 
         return URLEncoder.encode(clean, "UTF-8")
     }
-
+    
     private fun request(
         method: String,
         path: String,
@@ -598,9 +711,50 @@ fun LiraGroupMusicPlayer(
     onEnqueue: (String) -> Unit,
     onPreferenceChange: (String) -> Unit,
     onRefresh: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    groupId: String = ""
 ) {
-    val currentTrack = tracks.firstOrNull {
+    val context = LocalContext.current
+
+    var folders by remember(groupId) {
+        mutableStateOf<List<LiraGroupMusicFolder>>(emptyList())
+    }
+
+    var selectedFolderId by remember(groupId) {
+        mutableStateOf<String?>(null)
+    }
+
+    var folderTracks by remember(groupId) {
+        mutableStateOf<List<LiraGroupMusicTrack>>(emptyList())
+    }
+
+    var isLoadingFolders by remember(groupId) {
+        mutableStateOf(false)
+    }
+
+    var isLoadingFolderTracks by remember(groupId) {
+        mutableStateOf(false)
+    }
+
+    var libraryError by remember(groupId) {
+        mutableStateOf("")
+    }
+
+    var sliderPosition by remember(playback.currentTrackId) {
+        mutableStateOf(currentPositionMs.toFloat().coerceAtLeast(0f))
+    }
+
+    var isSeeking by remember(playback.currentTrackId) {
+        mutableStateOf(false)
+    }
+
+    val selectedFolder = folders.firstOrNull {
+        it.id == selectedFolderId
+    }
+
+    val currentTrack = (
+        folderTracks + tracks
+    ).firstOrNull {
         it.id == playback.currentTrackId
     }
 
@@ -608,12 +762,95 @@ fun LiraGroupMusicPlayer(
         (currentTrack?.durationSeconds ?: 0L) * 1000L
     ).coerceAtLeast(0L)
 
-    var sliderPosition by remember(currentTrack?.id) {
-        mutableStateOf(currentPositionMs.toFloat().coerceAtLeast(0f))
+    fun loadFolderTracks(folder: LiraGroupMusicFolder) {
+        if (groupId.isBlank()) {
+            libraryError = "No se pudo identificar el grupo."
+            return
+        }
+
+        selectedFolderId = folder.id
+        isLoadingFolderTracks = true
+        libraryError = ""
+
+        LiraGroupMusicApi.getFolderTracks(
+            groupId = groupId,
+            folderId = folder.id
+        ) { result ->
+            result.fold(
+                onSuccess = { loadedTracks ->
+                    folderTracks = loadedTracks
+                    isLoadingFolderTracks = false
+                },
+                onFailure = { error ->
+                    folderTracks = emptyList()
+                    isLoadingFolderTracks = false
+                    libraryError = error.message
+                        ?: "No se pudieron cargar las canciones."
+                }
+            )
+        }
     }
 
-    var isSeeking by remember(currentTrack?.id) {
-        mutableStateOf(false)
+    fun loadFolders() {
+        if (groupId.isBlank()) {
+            libraryError = "No se pudo identificar el grupo."
+            return
+        }
+
+        isLoadingFolders = true
+        libraryError = ""
+
+        LiraGroupMusicApi.getFolders(groupId) { result ->
+            result.fold(
+                onSuccess = { loadedFolders ->
+                    folders = loadedFolders
+                    isLoadingFolders = false
+
+                    val currentFolder = loadedFolders.firstOrNull {
+                        it.id == selectedFolderId
+                    }
+
+                    val nextFolder = currentFolder
+                        ?: loadedFolders.firstOrNull()
+
+                    if (nextFolder == null) {
+                        selectedFolderId = null
+                        folderTracks = emptyList()
+                    } else {
+                        loadFolderTracks(nextFolder)
+                    }
+                },
+                onFailure = { error ->
+                    isLoadingFolders = false
+                    libraryError = error.message
+                        ?: "No se pudieron cargar las bibliotecas."
+                }
+            )
+        }
+    }
+
+    fun openPlaylistWeb() {
+        try {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse(
+                    "https://lira-assistent-production-c3bb890d.up.railway.app/playlist.html"
+                )
+            )
+
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            libraryError = "No hay un navegador disponible para abrir Playlist Web."
+        } catch (error: Exception) {
+            libraryError = error.message
+                ?: "No se pudo abrir Playlist Web."
+        }
+    }
+
+    LaunchedEffect(groupId) {
+        if (groupId.isNotBlank()) {
+            loadFolders()
+        }
     }
 
     LaunchedEffect(currentPositionMs, isSeeking) {
@@ -641,22 +878,25 @@ fun LiraGroupMusicPlayer(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "LIRA PLAYLIST",
+                    text = "PLAYLIST",
                     color = Color(0xFFF1F2F4),
-                    fontSize = 17.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
-                    text = "Música compartida del grupo",
+                    text = "Biblioteca musical compartida",
                     color = Color(0xFFA8AFB9),
                     fontSize = 12.sp
                 )
             }
 
             Button(
-                onClick = onRefresh,
-                enabled = !isLoading
+                onClick = {
+                    onRefresh()
+                    loadFolders()
+                },
+                enabled = !isLoading && !isLoadingFolders
             ) {
                 Text("Actualizar")
             }
@@ -665,15 +905,207 @@ fun LiraGroupMusicPlayer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF1B1E23))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "TUS OPCIONES",
+                color = Color(0xFFF1F2F4),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Button(
+                    onClick = {
+                        selectedFolderId = null
+                        folderTracks = emptyList()
+                        loadFolders()
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !isLoadingFolders
+                ) {
+                    Text(
+                        text = "Bibliotecas musicales",
+                        fontSize = 11.sp
+                    )
+                }
+
+                Button(
+                    onClick = ::openPlaylistWeb,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Añadir música",
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Text(
+                text = "Crea y administra tus carpetas desde Playlist Web. Aquí puedes explorar y reproducir la música compartida.",
+                color = Color(0xFFA8AFB9),
+                fontSize = 11.sp
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF1B1E23))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "CARPETAS COMPARTIDAS",
+                    color = Color(0xFFF1F2F4),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    text = "${folders.size} bibliotecas",
+                    color = Color(0xFFA8AFB9),
+                    fontSize = 10.sp
+                )
+            }
+
+            if (isLoadingFolders && folders.isEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color(0xFFB7C5D8),
+                        strokeWidth = 2.dp
+                    )
+
+                    Spacer(modifier = Modifier.size(9.dp))
+
+                    Text(
+                        text = "Cargando bibliotecas...",
+                        color = Color(0xFFA8AFB9),
+                        fontSize = 12.sp
+                    )
+                }
+            } else if (folders.isEmpty()) {
+                Text(
+                    text = "Todavía no hay carpetas compartidas. Puedes añadir música desde Playlist Web.",
+                    color = Color(0xFFA8AFB9),
+                    fontSize = 12.sp
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(190.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(
+                        items = folders,
+                        key = { folder -> folder.id }
+                    ) { folder ->
+                        val selected = folder.id == selectedFolderId
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) {
+                                        Color(0xFF303640)
+                                    } else {
+                                        Color(0xFF101215)
+                                    }
+                                )
+                                .clickable {
+                                    loadFolderTracks(folder)
+                                }
+                                .padding(
+                                    horizontal = 11.dp,
+                                    vertical = 10.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(39.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(Color(0xFF303640)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "♫",
+                                    color = Color(0xFFB7C5D8),
+                                    fontSize = 21.sp
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.size(10.dp))
+
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = folder.name,
+                                    color = Color(0xFFF1F2F4),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                Text(
+                                    text = "${folder.trackCount} canciones",
+                                    color = Color(0xFFA8AFB9),
+                                    fontSize = 10.sp
+                                )
+                            }
+
+                            Text(
+                                text = if (selected) "Abierta" else "Abrir",
+                                color = Color(0xFFB7C5D8),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF1B1E23))
-                .padding(16.dp),
+                .padding(15.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
+            Text(
+                text = "REPRODUCIENDO EN EL GRUPO",
+                color = Color(0xFFF1F2F4),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
             Box(
                 modifier = Modifier
-                    .size(82.dp)
+                    .size(86.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xFF303640)),
                 contentAlignment = Alignment.Center
@@ -681,7 +1113,7 @@ fun LiraGroupMusicPlayer(
                 Text(
                     text = "♫",
                     color = Color(0xFFB7C5D8),
-                    fontSize = 42.sp,
+                    fontSize = 44.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -699,9 +1131,9 @@ fun LiraGroupMusicPlayer(
             Text(
                 text = currentTrack?.artist
                     ?.ifBlank { "Artista desconocido" }
-                    ?: "Selecciona una canción de la biblioteca",
+                    ?: "Selecciona una canción de las carpetas compartidas",
                 color = Color(0xFFA8AFB9),
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -773,7 +1205,7 @@ fun LiraGroupMusicPlayer(
                     )
                 }
 
-                Spacer(modifier = Modifier.size(12.dp))
+                Spacer(modifier = Modifier.size(10.dp))
 
                 Button(
                     onClick = onNext,
@@ -795,13 +1227,244 @@ fun LiraGroupMusicPlayer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF1B1E23))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = selectedFolder?.name
+                        ?: "CANCIONES DE LA BIBLIOTECA",
+                    color = Color(0xFFF1F2F4),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    text = "${folderTracks.size} canciones",
+                    color = Color(0xFFA8AFB9),
+                    fontSize = 10.sp
+                )
+            }
+
+            if (selectedFolder == null) {
+                Text(
+                    text = "Selecciona una carpeta para explorar sus canciones.",
+                    color = Color(0xFFA8AFB9),
+                    fontSize = 12.sp
+                )
+            } else if (isLoadingFolderTracks) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color(0xFFB7C5D8),
+                        strokeWidth = 2.dp
+                    )
+
+                    Spacer(modifier = Modifier.size(9.dp))
+
+                    Text(
+                        text = "Cargando canciones...",
+                        color = Color(0xFFA8AFB9),
+                        fontSize = 12.sp
+                    )
+                }
+            } else if (folderTracks.isEmpty()) {
+                Text(
+                    text = "Esta carpeta todavía no contiene canciones.",
+                    color = Color(0xFFA8AFB9),
+                    fontSize = 12.sp
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(
+                        items = folderTracks,
+                        key = { track -> track.id }
+                    ) { track ->
+                        val isCurrent =
+                            track.id == playback.currentTrackId
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isCurrent) {
+                                        Color(0xFF303640)
+                                    } else {
+                                        Color(0xFF101215)
+                                    }
+                                )
+                                .padding(
+                                    horizontal = 10.dp,
+                                    vertical = 9.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(37.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF303640)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isCurrent && playback.isPlaying) {
+                                        "♫"
+                                    } else {
+                                        "♪"
+                                    },
+                                    color = Color(0xFFB7C5D8),
+                                    fontSize = 19.sp
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.size(9.dp))
+
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = track.title,
+                                    color = Color(0xFFF1F2F4),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                Text(
+                                    text = track.artist.ifBlank {
+                                        "Artista desconocido"
+                                    },
+                                    color = Color(0xFFA8AFB9),
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (isController) {
+                                Button(
+                                    onClick = {
+                                        if (isCurrent) {
+                                            onTogglePlayback()
+                                        } else {
+                                            onPlayTrack(track.id)
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        if (isCurrent && playback.isPlaying) {
+                                            "Pausar"
+                                        } else {
+                                            "Reproducir"
+                                        },
+                                        fontSize = 10.sp
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.size(4.dp))
+
+                                Button(
+                                    onClick = {
+                                        onEnqueue(track.id)
+                                    }
+                                ) {
+                                    Text(
+                                        "+ Cola",
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            } else if (isCurrent) {
+                                Text(
+                                    text = "Sonando",
+                                    color = Color(0xFFB7C5D8),
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(17.dp))
                 .background(Color(0xFF1B1E23))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "TU ESCUCHA",
+                text = "COLA DE REPRODUCCIÓN",
+                color = Color(0xFFF1F2F4),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (playback.queue.isEmpty()) {
+                Text(
+                    text = "No hay canciones pendientes.",
+                    color = Color(0xFFA8AFB9),
+                    fontSize = 12.sp
+                )
+            } else {
+                playback.queue.take(12).forEachIndexed { index, id ->
+                    val queuedTrack = (
+                        folderTracks + tracks
+                    ).firstOrNull {
+                        it.id == id
+                    }
+
+                    Text(
+                        text = "${index + 1}. ${
+                            queuedTrack?.title ?: "Canción en otra carpeta"
+                        }",
+                        color = Color(0xFFA8AFB9),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (playback.queue.size > 12) {
+                    Text(
+                        text = "+ ${playback.queue.size - 12} canciones más",
+                        color = Color(0xFFA8AFB9),
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF1B1E23))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "PREFERENCIAS DE ESCUCHA",
                 color = Color(0xFFF1F2F4),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
@@ -843,171 +1506,7 @@ fun LiraGroupMusicPlayer(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1B1E23))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "BIBLIOTECA DEL GRUPO",
-                color = Color(0xFFF1F2F4),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            if (tracks.isEmpty()) {
-                Text(
-                    text = "Todavía no hay canciones en esta biblioteca.",
-                    color = Color(0xFFA8AFB9),
-                    fontSize = 12.sp
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(250.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(
-                        items = tracks,
-                        key = { track -> track.id }
-                    ) { track ->
-                        val isCurrent =
-                            track.id == playback.currentTrackId
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isCurrent) {
-                                        Color(0xFF303640)
-                                    } else {
-                                        Color(0xFF101215)
-                                    }
-                                )
-                                .padding(
-                                    horizontal = 10.dp,
-                                    vertical = 9.dp
-                                ),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = track.title,
-                                    color = Color(0xFFF1F2F4),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                                Text(
-                                    text = track.artist.ifBlank {
-                                        "Artista desconocido"
-                                    },
-                                    color = Color(0xFFA8AFB9),
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (isController) {
-                                Button(
-                                    onClick = {
-                                        if (isCurrent) {
-                                            onTogglePlayback()
-                                        } else {
-                                            onPlayTrack(track.id)
-                                        }
-                                    }
-                                ) {
-                                    Text(
-                                        if (isCurrent && playback.isPlaying) {
-                                            "Pausar"
-                                        } else {
-                                            "Reproducir"
-                                        }
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.size(5.dp))
-
-                                Button(
-                                    onClick = {
-                                        onEnqueue(track.id)
-                                    }
-                                ) {
-                                    Text("+ Cola")
-                                }
-                            } else if (isCurrent) {
-                                Text(
-                                    text = "Sonando",
-                                    color = Color(0xFFB7C5D8),
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1B1E23))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Text(
-                text = "COLA DE REPRODUCCIÓN",
-                color = Color(0xFFF1F2F4),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            if (playback.queue.isEmpty()) {
-                Text(
-                    text = "No hay canciones pendientes.",
-                    color = Color(0xFFA8AFB9),
-                    fontSize = 12.sp
-                )
-            } else {
-                playback.queue.take(12).forEachIndexed { index, id ->
-                    val queuedTrack = tracks.firstOrNull {
-                        it.id == id
-                    }
-
-                    Text(
-                        text = "${index + 1}. ${
-                            queuedTrack?.title ?: "Canción no disponible"
-                        }",
-                        color = Color(0xFFA8AFB9),
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (playback.queue.size > 12) {
-                    Text(
-                        text = "+ ${playback.queue.size - 12} canciones más",
-                        color = Color(0xFFA8AFB9),
-                        fontSize = 11.sp
-                    )
-                }
-            }
-        }
-
-        if (isLoading) {
+        if (isLoading || isLoadingFolders || isLoadingFolderTracks) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
@@ -1029,16 +1528,20 @@ fun LiraGroupMusicPlayer(
             }
         }
 
-        if (!errorMessage.isNullOrBlank()) {
+        val visibleError = libraryError.ifBlank {
+            errorMessage.orEmpty()
+        }
+
+        if (visibleError.isNotBlank()) {
             Text(
-                text = errorMessage,
+                text = visibleError,
                 color = Color(0xFFFF8585),
                 fontSize = 12.sp
             )
         }
 
         Text(
-            text = "La reproducción compartida conserva su estado aunque un miembro salga, cambie de pantalla o silencie la música.",
+            text = "La biblioteca es compartida. Las carpetas y canciones se administran desde Playlist Web; la reproducción del grupo conserva su propia cola y preferencias.",
             color = Color(0xFFA8AFB9),
             fontSize = 11.sp
         )
