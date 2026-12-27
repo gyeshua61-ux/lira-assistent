@@ -530,32 +530,7 @@ private fun HomeNavigationShortcuts(
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        HomeShortcut(
-            symbol = "▶",
-            title = "Videos",
-            subtitle = "Ver contenido",
-            onClick = { onNavigate("videos") }
-        )
-
-        HomeShortcut(
-            symbol = "▦",
-            title = "Proyectos",
-            subtitle = "Ideas y trabajo",
-            onClick = { onNavigate("projects") }
-        )
-
-        HomeShortcut(
-            symbol = "◎",
-            title = "Comunidades",
-            subtitle = "Grupos LIRA",
-            onClick = { onNavigate("group") }
-        )
-        HomeShortcut(
-            symbol = "♫",
-            title = "Playlist",
-            subtitle = "Biblioteca musical",
-            onClick = { onNavigate("playlist") }
+    
         )
         HomeShortcut(
             symbol = "◉",
