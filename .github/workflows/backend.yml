@@ -63,6 +63,8 @@ jobs:
           node --check api/group-github-route.js
           node --check api/groups-route.js
           node --check api/group-playlist-route.js
+          node --check api/playlist-route.js
+          node --check api/cloudinary-service.js
           node --check api/voice-route.js
           node --check brain/api-regulator.js
           node --check brain/ai-client.js
@@ -73,6 +75,7 @@ jobs:
           node --check lira-group-assistant.js
           node --check memory/groups.js
           node --check memory/group-playlist.js
+          node --check memory/playlist.js
           node --check voice/providers/elevenlabs-conversation.js
           node --check voice/lira-voice-library-store.js
           node --check api/lira-voice-library-route.js
@@ -81,6 +84,7 @@ jobs:
           node --check test/chat-route.test.js
           node --check test/lira-voice-library.test.js
           node --check test/group-playlist.test.js
+          node --check test/playlist.test.js
 
       - name: Ejecutar pruebas del regulador de API
         run: node --test test/api-regulator.test.js
@@ -97,5 +101,8 @@ jobs:
       - name: Ejecutar pruebas de biblioteca privada LIRA VOICE
         run: node --test test/lira-voice-library.test.js
 
-      - name: Ejecutar pruebas de LIRA Playlist
+      - name: Ejecutar pruebas de Playlist de Grupos
         run: node --test test/group-playlist.test.js
+
+      - name: Ejecutar pruebas de biblioteca independiente LIRA Playlist
+        run: node --test test/playlist.test.js
