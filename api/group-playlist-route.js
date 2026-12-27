@@ -90,8 +90,6 @@ async function execute(
   }
 }
 
-// Respuesta directa para la interfaz de biblioteca,
-// que consume tracks en el nivel principal.
 async function executeLibrary(res, operation) {
   try {
     const result = await operation();
@@ -101,9 +99,9 @@ async function executeLibrary(res, operation) {
   }
 }
 
-function parseLimit(value) {
+function parseLimit(value, defaultValue = 100) {
   if (value === undefined) {
-    return 100;
+    return defaultValue;
   }
 
   if (
@@ -126,14 +124,86 @@ function parseLimit(value) {
   return limit;
 }
 
+function serializeTrack(track) {
+  return {
+    id: track.id,
+    trackId: track.trackId || track.id,
+    folderId: track.folderId || null,
+    folderName: track.folderName || '',
+    name: track.title,
+    title: track.title,
+    artist: track.artist || '',
+    album: track.album || '',
+    duration: track.duration || 0,
+    format: track.format || '',
+    bytes: track.bytes || 0,
+    source: 'library',
+    url: track.secureUrl
+  };
+}
+
 // ============================================================
 // BIBLIOTECA MUSICAL COMPARTIDA
 // ============================================================
 
+// Lista las carpetas públicas/compartidas de Playlist.
+// La membresía del grupo se comprueba en el almacén.
+router.get(
+  '/groups/:groupId/playlist/folders',
+  (req, res) => {
+    const limit = parseLimit(req.query.limit, 100);
+
+    if (limit === null) {
+      return res.status(400).json({
+        success: false,
+        error: 'El límite de carpetas no es válido.'
+      });
+    }
+
+    return execute(res, () =>
+      playlistStore.listFolders(
+        getUserId(req),
+        getGroupId(req),
+        limit
+      )
+    );
+  }
+);
+
+// Lista las canciones de una carpeta compartida.
+router.get(
+  '/groups/:groupId/playlist/folders/:folderId/tracks',
+  (req, res) => {
+    const limit = parseLimit(req.query.limit, 200);
+
+    if (limit === null) {
+      return res.status(400).json({
+        success: false,
+        error: 'El límite de canciones no es válido.'
+      });
+    }
+
+    return execute(res, async () => {
+      const tracks = await playlistStore.listFolderTracks(
+        getUserId(req),
+        getGroupId(req),
+        req.params.folderId,
+        limit
+      );
+
+      return tracks.map(serializeTrack);
+    }
+    );
+  }
+);
+
+// Compatibilidad con la pantalla Android existente.
+// Devuelve canciones globales, no una colección duplicada
+// dentro del grupo.
 router.get(
   '/groups/:groupId/playlist/library',
   (req, res) => {
-    const limit = parseLimit(req.query.limit);
+    const limit = parseLimit(req.query.limit, 100);
 
     if (limit === null) {
       return res.status(400).json({
@@ -151,35 +221,14 @@ router.get(
         playback,
         preference
       ] = await Promise.all([
-        playlistStore.listTracks(
-          uid,
-          groupId,
-          limit
-        ),
-        playlistStore.getPlaybackState(
-          uid,
-          groupId
-        ),
-        playlistStore.getListeningPreference(
-          uid,
-          groupId
-        )
+        playlistStore.listTracks(uid, groupId, limit),
+        playlistStore.getPlaybackState(uid, groupId),
+        playlistStore.getListeningPreference(uid, groupId)
       ]);
 
       return {
         groupId,
-        tracks: tracks.map(track => ({
-          id: track.id,
-          name: track.title,
-          title: track.title,
-          artist: track.artist,
-          album: track.album,
-          duration: track.duration,
-          format: track.format,
-          bytes: track.bytes,
-          source: 'library',
-          url: track.secureUrl
-        })),
+        tracks: tracks.map(serializeTrack),
         playback,
         preference
       };
@@ -221,12 +270,38 @@ router.post(
 
     const payload = {};
 
-    if (body.trackId !== undefined) {
-      payload.trackId = body.trackId;
-    }
-
     if (body.positionMs !== undefined) {
       payload.positionMs = body.positionMs;
+    }
+
+    // El ID compuesto identifica carpeta y canción.
+    // También se admite el formato separado.
+    if (body.trackId !== undefined) {
+      if (typeof body.trackId !== 'string') {
+        return res.status(400).json({
+          success: false,
+          error: 'La referencia musical no es válida.'
+        });
+      }
+
+      if (body.trackId.includes(':')) {
+        try {
+          const parsed = playlistStore.parseTrackKey(
+            body.trackId
+          );
+
+          payload.folderId = parsed.folderId;
+          payload.trackId = parsed.trackId;
+        } catch (error) {
+          return sendError(res, error);
+        }
+      } else {
+        payload.trackId = body.trackId;
+      }
+    }
+
+    if (body.folderId !== undefined) {
+      payload.folderId = body.folderId;
     }
 
     return execute(res, () =>
@@ -279,7 +354,6 @@ router.put(
     );
   }
 );
-
 // ============================================================
 // PERMISOS MUSICALES DEL GRUPO
 // ============================================================
@@ -337,9 +411,12 @@ router.patch(
 );
 
 // ============================================================
-// ELIMINACIÓN DE CANCIONES
+// PROTECCIÓN DE LA BIBLIOTECA GLOBAL
 // ============================================================
 
+// No se permite borrar canciones desde Grupos.
+// La eliminación corresponde exclusivamente al propietario
+// desde la administración de Playlist.
 router.delete(
   '/groups/:groupId/playlist/tracks/:trackId',
   (req, res) =>
@@ -352,15 +429,8 @@ router.delete(
     )
 );
 
-// ============================================================
-// SUBIDA DE ARCHIVOS MUSICALES
-// ============================================================
-
-// La subida multipart se habilitará al integrar el
-// almacenamiento seguro en el archivo 3/10.
-//
-// Por ahora se verifica la membresía y se rechaza
-// la operación. No se acepta una URL del cliente.
+// No se permite subir archivos directamente al grupo.
+// La carga se realiza desde Playlist Web.
 router.post(
   '/groups/:groupId/playlist/tracks',
   async (req, res) => {
@@ -372,7 +442,7 @@ router.post(
 
       return res.status(501).json({
         success: false,
-        error: 'La subida segura de música todavía no está habilitada.'
+        error: 'Añade música desde Bibliotecas musicales.'
       });
     } catch (error) {
       return sendError(res, error);
@@ -408,9 +478,9 @@ router.get(
         },
         {
           provider: 'library',
-          available: false,
-          connected: false,
-          status: 'storage_pending'
+          available: true,
+          connected: true,
+          status: 'connected'
         }
       ];
     })
