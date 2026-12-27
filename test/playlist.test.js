@@ -21,13 +21,20 @@ authModule.requireAuth = (req, res, next) => {
 const originalUpload = cloudinaryService.uploadPlaylistTrack;
 const originalDelete = cloudinaryService.deletePlaylistTrack;
 
-cloudinaryService.uploadPlaylistTrack = async () => ({
-  secureUrl: 'https://example.com/audio.mp3',
-  publicId: 'lira/playlists/playlist-test-user/test-audio',
-  bytes: 4000000,
-  duration: 185,
-  format: 'mp3'
-});
+// La variable permite comprobar si Cloudinary fue llamado.
+let uploadCalled = false;
+
+cloudinaryService.uploadPlaylistTrack = async () => {
+  uploadCalled = true;
+
+  return {
+    secureUrl: 'https://example.com/audio.mp3',
+    publicId: 'lira/playlists/playlist-test-user/test-audio',
+    bytes: 4000000,
+    duration: 185,
+    format: 'mp3'
+  };
+};
 
 cloudinaryService.deletePlaylistTrack = async () => ({
   success: true
@@ -169,8 +176,13 @@ test.after(async () => {
   }
 });
 
+test.beforeEach(() => {
+  uploadCalled = false;
+});
+
 test.afterEach(() => {
   restoreStore();
+  uploadCalled = false;
 });
 
 test('consulta la biblioteca compartida', async () => {
@@ -342,6 +354,7 @@ test('rechaza subidas con formatos no permitidos', async () => {
 
   assert.equal(result.status, 415);
   assert.equal(called, false);
+  assert.equal(uploadCalled, false);
 });
 
 test('rechaza subidas sin contenido de audio', async () => {
@@ -357,11 +370,10 @@ test('rechaza subidas sin contenido de audio', async () => {
   );
 
   assert.equal(result.status, 400);
+  assert.equal(uploadCalled, false);
 });
 
 test('impide subir canciones a carpetas ajenas', async () => {
-  let uploadCalled = false;
-
   mockStore({
     getFolder: async () => createFolder({
       ownerUid: OTHER_USER_ID
@@ -378,8 +390,6 @@ test('impide subir canciones a carpetas ajenas', async () => {
       body: Buffer.from('audio de prueba')
     }
   );
-
-  uploadCalled = false;
 
   assert.equal(result.status, 403);
   assert.equal(uploadCalled, false);
@@ -410,6 +420,7 @@ test('registra una canción después de subirla', async () => {
 
   assert.equal(result.status, 201);
   assert.equal(result.body.success, true);
+  assert.equal(uploadCalled, true);
   assert.equal(received[0], USER_ID);
   assert.equal(received[1], FOLDER_ID);
   assert.equal(received[2].title, 'Prueba');
@@ -455,7 +466,6 @@ test('elimina una canción propia', async () => {
   assert.equal(result.body.result.deleted, true);
   assert.equal(deleted, true);
 });
-
 test('impide eliminar carpetas ajenas', async () => {
   mockStore({
     getFolder: async () => createFolder({
@@ -517,6 +527,8 @@ test('elimina canciones y finaliza una carpeta propia', async () => {
 });
 
 test('mantiene la carpeta en eliminación si falla una operación', async () => {
+  let finished = false;
+
   mockStore({
     getFolder: async () => createFolder(),
 
@@ -533,6 +545,7 @@ test('mantiene la carpeta en eliminación si falla una operación', async () => 
     },
 
     finishFolderDeletion: async () => {
+      finished = true;
       throw new Error('No debería finalizar');
     }
   });
@@ -546,4 +559,5 @@ test('mantiene la carpeta en eliminación si falla una operación', async () => 
 
   assert.equal(result.status, 500);
   assert.equal(result.body.success, false);
+  assert.equal(finished, false);
 });
