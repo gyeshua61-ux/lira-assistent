@@ -464,6 +464,27 @@ fun LiraGroupAssistantSection(
                     fontSize = 11.sp
                 )
             }
+            // BLOQUE NUEVO LIVE
+TextButton(
+    onClick = onOpenLive,
+    enabled = hasAdminAccess && isInitialized && isLiraEnabled,
+    contentPadding = PaddingValues(
+        horizontal = 6.dp,
+        vertical = 4.dp
+    )
+) {
+    Text(
+        "LIVE",
+        color = if (
+            hasAdminAccess && isInitialized && isLiraEnabled
+        ) LiraGroupAccent else LiraGroupMuted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+// BLOQUE QUE YA EXISTÍA: NO LO BORRES
+TextButton(onClick = { showWorkspace = true }
 
             TextButton(
                 onClick = { showWorkspace = true },
