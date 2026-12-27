@@ -8,6 +8,7 @@ const { askAIStream } = require('./brain/ai-stream');
 const { runWithToolContext } = require('./brain/tool-manager');
 const groupMessages = require('./memory/group-messages');
 const groupPlaylist = require('./memory/group-playlist');
+const playlistStore = require('./memory/playlist');
 const {
   createTask,
   getTasks,
@@ -32,8 +33,6 @@ const MAX_MESSAGE_LENGTH = 10000;
 const MAX_HISTORY = 30;
 const LOCK_TIMEOUT_MS = 15000;
 const LOCK_STALE_MS = 300000;
-const MAX_MUSIC_FOLDERS = 20;
-const MAX_MUSIC_TRACKS_PER_FOLDER = 100;
 const MAX_MUSIC_RESULTS = 30;
 
 const GROUP_ALLOWED_TOOLS = Object.freeze([
@@ -274,7 +273,6 @@ async function readStateFile(file, groupId) {
     );
   }
 }
-
 async function writeStateFile(file, state) {
   state.updatedAt = new Date().toISOString();
 
@@ -312,65 +310,68 @@ function createGroupAssistant(options = {}) {
   const streamAI = options.streamAI || askAIStream;
 
   const musicService = options.musicService || {
-    async searchGroupMusic({ actorId, groupId, query }) {
-      const normalizedQuery = String(query || '')
-        .trim()
-        .toLocaleLowerCase();
-
-      if (!normalizedQuery) return [];
+    async searchGroupMusic({
+      actorId,
+      groupId,
+      query,
+      folderId
+    }) {
+      const safeQuery = requireText(
+        query,
+        'query',
+        200
+      );
 
       const folders = await groupPlaylist.listFolders(
         actorId,
         groupId,
-        MAX_MUSIC_FOLDERS
+        200
       );
 
-      const results = [];
-
-      for (const folder of folders || []) {
-        if (results.length >= MAX_MUSIC_RESULTS) break;
-
-        const tracks = await groupPlaylist.listFolderTracks(
-          actorId,
-          groupId,
+      const visibleFolders = new Map(
+        (folders || []).map(folder => [
           folder.id,
-          MAX_MUSIC_TRACKS_PER_FOLDER
-        );
+          folder
+        ])
+      );
 
-        for (const track of tracks || []) {
-          const searchable = [
-            track.title,
-            track.artist,
-            track.album,
-            folder.name
-          ]
-            .filter(Boolean)
-            .join(' ')
-            .toLocaleLowerCase();
-
-          if (
-            searchable.includes(normalizedQuery) ||
-            normalizedQuery.split(/\s+/).some(term =>
-              term.length > 1 && searchable.includes(term)
-            )
-          ) {
-            results.push({
-              ...track,
-              folderId: folder.id,
-              folderName: folder.name,
-              trackId: track.id,
-              id: groupPlaylist.createTrackKey(
-                folder.id,
-                track.id
-              )
-            });
-
-            if (results.length >= MAX_MUSIC_RESULTS) break;
-          }
-        }
+      if (folderId && !visibleFolders.has(folderId)) {
+        return [];
       }
 
-      return results;
+      const matches = await playlistStore.searchTracks(
+        safeQuery,
+        { limit: MAX_MUSIC_RESULTS }
+      );
+
+      return matches
+        .filter(track => {
+          if (!visibleFolders.has(track.folderId)) {
+            return false;
+          }
+
+          if (
+            folderId &&
+            track.folderId !== folderId
+          ) {
+            return false;
+          }
+
+          return true;
+        })
+        .slice(0, MAX_MUSIC_RESULTS)
+        .map(track => ({
+          ...track,
+          folderName:
+            visibleFolders.get(track.folderId)?.name ||
+            track.folderName ||
+            '',
+          trackId: track.id,
+          id: groupPlaylist.createTrackKey(
+            track.folderId,
+            track.id
+          )
+        }));
     },
 
     async controlGroupMusic({
@@ -448,7 +449,8 @@ function createGroupAssistant(options = {}) {
       'El servicio musical de LIRA Grupos no está configurado correctamente.'
     );
   }
-    async function getRole(groupId, actorId) {
+
+  async function getRole(groupId, actorId) {
     const role = await authorize({
       groupId,
       actorId
@@ -558,8 +560,7 @@ function createGroupAssistant(options = {}) {
       updatedAt: state.updatedAt
     };
   }
-
-  async function getGroupSettings({
+    async function getGroupSettings({
     groupId,
     actorId
   }) {
@@ -1002,8 +1003,7 @@ function createGroupAssistant(options = {}) {
         }
       );
     };
-
-    const verifyMusicAccess = async () => {
+        const verifyMusicAccess = async () => {
       const currentRole = await getRole(groupId, actorId);
 
       if (!currentRole.isMember) {
@@ -1027,7 +1027,7 @@ function createGroupAssistant(options = {}) {
     };
 
     const musicToolContext = {
-      searchGroupMusic: async ({ query }) => {
+      searchGroupMusic: async ({ query, folderId }) => {
         await verifyMusicAccess();
 
         const safeQuery = requireText(
@@ -1036,10 +1036,23 @@ function createGroupAssistant(options = {}) {
           200
         );
 
+        if (
+          folderId !== undefined &&
+          (
+            typeof folderId !== 'string' ||
+            folderId.length > 128
+          )
+        ) {
+          throw new Error(
+            'La carpeta indicada no es válida.'
+          );
+        }
+
         const results = await musicService.searchGroupMusic({
           actorId,
           groupId,
-          query: safeQuery
+          query: safeQuery,
+          folderId
         });
 
         return Array.isArray(results)
