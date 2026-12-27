@@ -9,20 +9,16 @@ const authModule = require('../api/auth');
 const playlistStore = require('../memory/playlist');
 const cloudinaryService = require('../api/cloudinary-service');
 
-// Autenticación simulada: no consulta Firebase real.
 const originalRequireAuth = authModule.requireAuth;
+const originalUpload = cloudinaryService.uploadPlaylistTrack;
+const originalDelete = cloudinaryService.deletePlaylistTrack;
+
+let uploadCalled = false;
 
 authModule.requireAuth = (req, res, next) => {
   req.user = { uid: 'playlist-test-user' };
   next();
 };
-
-// Simular Cloudinary antes de cargar el router.
-const originalUpload = cloudinaryService.uploadPlaylistTrack;
-const originalDelete = cloudinaryService.deletePlaylistTrack;
-
-// La variable permite comprobar si Cloudinary fue llamado.
-let uploadCalled = false;
 
 cloudinaryService.uploadPlaylistTrack = async () => {
   uploadCalled = true;
@@ -246,7 +242,7 @@ test('crea una carpeta vinculada al usuario autenticado', async () => {
   assert.equal(received[1].name, 'Música de prueba');
 });
 
-test('rechaza la creación de carpetas sin datos válidos', async () => {
+test('rechaza cuerpos inválidos al crear carpetas', async () => {
   let called = false;
 
   mockStore({
@@ -260,10 +256,11 @@ test('rechaza la creación de carpetas sin datos válidos', async () => {
     headers: {
       'content-type': 'application/json'
     },
-    body: jsonBody({})
+    body: jsonBody(null)
   });
 
   assert.equal(result.status, 400);
+  assert.equal(result.body.success, false);
   assert.equal(called, false);
 });
 test('consulta una carpeta activa', async () => {
