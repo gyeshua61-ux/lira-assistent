@@ -64,7 +64,8 @@ fun LiraInformaticaScreen(
     onBack: () -> Unit,
     onOpenProjects: () -> Unit,
     groupId: String = "",
-    canManageGroup: Boolean = false
+    canManageGroup: Boolean = false,
+    onOpenLive: () -> Unit = {}
 ) {
     var selectedSection by rememberSaveable {
         mutableStateOf("lira")
