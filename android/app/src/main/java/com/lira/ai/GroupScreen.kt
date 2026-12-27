@@ -153,6 +153,9 @@ fun GroupScreen(
     var showLiraVoiceConversation by remember {
         mutableStateOf(false)
     }
+    var voiceReturnSection by remember { mutableStateOf("text") }
+    var voiceReturnChannel by remember { mutableStateOf("general") }
+    var voiceArea by remember { mutableStateOf("groups") }
     var messageText by remember { mutableStateOf("") }
 
     var groupMusicLibrary by remember {
@@ -375,7 +378,7 @@ fun GroupScreen(
                     loadedCommunityProjectGroupIds.add(groupId)
                 }
             }.onFailure { error ->
-                communityProjectErrors[groupId] = error.message
+                               communityProjectErrors[groupId] = error.message
                     ?: "No se pudieron cargar los proyectos de esta comunidad."
             }
         }
@@ -754,8 +757,7 @@ fun GroupScreen(
                     groupMusicLibrary = library
                     groupMusicPositionMs = library.playback.positionMs
                     groupMusicError = ""
-
-                    val activeTrack = library.tracks.firstOrNull {
+                                        val activeTrack = library.tracks.firstOrNull {
                         it.id == library.playback.currentTrackId
                     }
 
@@ -1135,7 +1137,7 @@ fun GroupScreen(
                         }
                         .padding(vertical = 3.dp)
                 ) {
-                    Text(
+                                       Text(
                         selectedGroup.name,
                         color = GroupWhite,
                         fontSize = 15.sp,
@@ -1514,8 +1516,8 @@ fun GroupScreen(
                                                         respondToGroupInvitation(
                                                             invitation,
                                                             false
-                                                        )
-                                                    }
+                                                        ) 
+                                                                                                            }
                                                 ) {
                                                     Text(
                                                         "Rechazar",
@@ -1871,8 +1873,10 @@ fun GroupScreen(
                                 LiraVoiceConversationScreen(
                                     onBack = {
                                         showLiraVoiceConversation = false
+                                        selectedSection = voiceReturnSection
+                                        selectedChannel = voiceReturnChannel
                                     },
-                                    area = "groups",
+                                    area = voiceArea,
                                     groupId = selectedGroupId,
                                     groupName = selectedGroup.name
                                 )
@@ -1893,7 +1897,7 @@ fun GroupScreen(
                                 error = communityProjectError,
                                 notice = communityProjectNotice,
                                 canCreate = canManageGroup,
-                                onRefresh = {
+                                                                onRefresh = {
                                     loadCommunityProjects(
                                         selectedGroupId,
                                         force = true
@@ -1922,7 +1926,14 @@ fun GroupScreen(
                                             selectedSection = "projects"
                                         },
                                         groupId = selectedGroupId,
-                                        canManageGroup = canManageGroup
+                                        canManageGroup = canManageGroup,
+                                        onOpenLive = {
+                                            voiceReturnSection = "github"
+                                            voiceReturnChannel = selectedChannel
+                                            voiceArea = "informatica"
+                                            showLiraVoiceConversation = true
+                                            selectedSection = "voice"
+                                        }
                                     )
                                 } else {
                                     Text(
@@ -1944,7 +1955,14 @@ fun GroupScreen(
                                 if (canManageGroup) {
                                     LiraGroupAssistantSection(
                                         groupId = selectedGroupId,
-                                        groupName = selectedGroup.name
+                                        groupName = selectedGroup.name,
+                                        onOpenLive = {
+                                            voiceReturnSection = "lira"
+                                            voiceReturnChannel = selectedChannel
+                                            voiceArea = "groups"
+                                            showLiraVoiceConversation = true
+                                            selectedSection = "voice"
+                                        }
                                     )
                                 } else {
                                     Text(
@@ -2205,7 +2223,22 @@ fun GroupScreen(
                                     }
                                 )
 
-                                Spacer(Modifier.width(9.dp))
+                                if (selectedChannel == "lira") {
+                                    Text(
+                                        "LIVE",
+                                        color = GroupWhite,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clickable {
+                                            voiceReturnSection = "text"
+                                            voiceReturnChannel = "lira"
+                                            voiceArea = "groups"
+                                            showLiraVoiceConversation = true
+                                            selectedSection = "voice"
+                                        }
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                }
 
                                 Text(
                                     if (isSendingMessage) "…" else "➤",
@@ -2244,7 +2277,7 @@ fun GroupScreen(
             },
             text = {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
                         value = newGroupName,
@@ -2624,7 +2657,7 @@ fun GroupScreen(
                         value = inviteSearchQuery,
                         onValueChange = {
                             inviteSearchQuery = it
-                            foundInviteAccount = null
+                                                        foundInviteAccount = null
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = {
@@ -3003,8 +3036,7 @@ private fun VoiceChannelsSection(
         )
 
         Spacer(Modifier.height(7.dp))
-
-        Text(
+                Text(
             "Espacios para conversar en directo.",
             color = GroupMuted,
             fontSize = 12.sp
@@ -3379,4 +3411,4 @@ private fun GroupMessageItem(
             )
         }
     }
-}
+}                
