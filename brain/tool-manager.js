@@ -1,3 +1,4 @@
+
 'use strict';
 
 const { AsyncLocalStorage } = require('node:async_hooks');
@@ -7,6 +8,44 @@ const memory = require('../memory');
 const memoryStore = require('../memory/store');
 
 const groupToolContext = new AsyncLocalStorage();
+
+const SEARCH_GROUP_MUSIC_TOOL = Object.freeze({
+  type: 'function',
+  function: {
+    name: 'searchGroupMusic',
+    description: 'Busca canciones disponibles en las carpetas musicales compartidas de este grupo. Usa título, artista o palabras aproximadas.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Título, artista o palabras para encontrar música.' },
+        folderId: { type: 'string', description: 'Identificador opcional de una carpeta concreta.' }
+      },
+      required: ['query'],
+      additionalProperties: false
+    }
+  }
+});
+
+const CONTROL_GROUP_MUSIC_TOOL = Object.freeze({
+  type: 'function',
+  function: {
+    name: 'controlGroupMusic',
+    description: 'Controla la reproducción musical compartida del grupo: reproducir una canción encontrada, pausar, reanudar, avanzar, retroceder o gestionar la cola.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['play', 'pause', 'resume', 'next', 'previous', 'enqueue', 'clear_queue']
+        },
+        trackId: { type: 'string', description: 'ID compuesto de la canción, requerido para play y enqueue.' },
+        positionMs: { type: 'integer', description: 'Posición de reproducción en milisegundos, opcional.' }
+      },
+      required: ['action'],
+      additionalProperties: false
+    }
+  }
+});
 
 const PUBLISH_GROUP_MESSAGE_TOOL = Object.freeze({
   type: 'function',
@@ -276,62 +315,6 @@ const TOOL_SCHEMAS = Object.freeze([
         additionalProperties: false
       }
     }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'getTasks',
-      description: 'Consulta las tareas del usuario.',
-      parameters: {
-        type: 'object',
-        properties: {
-          projectId: { type: 'string' }
-        },
-        additionalProperties: false
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'completeTask',
-      description: 'Marca una tarea del usuario como completada.',
-      parameters: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' }
-        },
-        required: ['id'],
-        additionalProperties: false
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'searchTasks',
-      description: 'Busca tareas del usuario por su contenido.',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string' }
-        },
-        required: ['query'],
-        additionalProperties: false
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'getPendingTasks',
-      description: 'Consulta las tareas pendientes del usuario.',
-      parameters: {
-        type: 'object',
-        properties: {},
-        additionalProperties: false
-      }
-    }
   }
 ]);
 
@@ -377,21 +360,34 @@ function getToolDefinitions() {
   const definitions = [...TOOL_SCHEMAS];
   const context = groupToolContext.getStore();
 
+  if (context && typeof context.publishGroupMessage === 'function') {
+    definitions.push(PUBLISH_GROUP_MESSAGE_TOOL);
+  }
+
   if (
     context &&
-    typeof context.publishGroupMessage === 'function'
+    typeof context.searchGroupMusic === 'function' &&
+    typeof context.controlGroupMusic === 'function'
   ) {
-    definitions.push(PUBLISH_GROUP_MESSAGE_TOOL);
+    definitions.push(SEARCH_GROUP_MUSIC_TOOL, CONTROL_GROUP_MUSIC_TOOL);
   }
 
   return definitions;
 }
 
 function runWithToolContext(context, callback) {
+  const hasPublisher =
+    context && typeof context.publishGroupMessage === 'function';
+  const hasMusicSearch =
+    context && typeof context.searchGroupMusic === 'function';
+  const hasMusicControl =
+    context && typeof context.controlGroupMusic === 'function';
+
   if (
     !context ||
     typeof context !== 'object' ||
-    typeof context.publishGroupMessage !== 'function' ||
+    (!hasPublisher && !(hasMusicSearch && hasMusicControl)) ||
+    (hasMusicSearch !== hasMusicControl) ||
     typeof callback !== 'function'
   ) {
     throw new Error('El contexto de herramientas del grupo no es válido.');
@@ -449,6 +445,78 @@ function requireUserId(userId) {
 }
 
 async function executeTool(name, args = {}, userId) {
+  if (name === 'searchGroupMusic') {
+    const context = groupToolContext.getStore();
+
+    if (!context || typeof context.searchGroupMusic !== 'function') {
+      throw new Error('La búsqueda musical no está autorizada en este contexto.');
+    }
+
+    validateArguments(args, ['query', 'folderId']);
+    const query = validateText(args.query, 'query', 200);
+    const folderId = validateOptionalText(args.folderId, 'folderId', 128);
+    const result = await context.searchGroupMusic({ query, folderId });
+
+    if (!Array.isArray(result)) {
+      throw new Error('La búsqueda musical no devolvió resultados válidos.');
+    }
+
+    return {
+      success: true,
+      results: result.slice(0, 30)
+    };
+  }
+
+  if (name === 'controlGroupMusic') {
+    const context = groupToolContext.getStore();
+
+    if (!context || typeof context.controlGroupMusic !== 'function') {
+      throw new Error('El control musical no está autorizado en este contexto.');
+    }
+
+    validateArguments(args, ['action', 'trackId', 'positionMs']);
+    const allowedActions = new Set([
+      'play',
+      'pause',
+      'resume',
+      'next',
+      'previous',
+      'enqueue',
+      'clear_queue'
+    ]);
+
+    const action = validateText(args.action, 'action', 30);
+
+    if (!allowedActions.has(action)) {
+      throw new Error('La acción musical solicitada no está permitida.');
+    }
+
+    const trackId = validateOptionalText(args.trackId, 'trackId', 256);
+
+    if (['play', 'enqueue'].includes(action) && !trackId) {
+      throw new Error('Debes indicar una canción para esa acción.');
+    }
+
+    if (
+      args.positionMs !== undefined &&
+      (!Number.isInteger(args.positionMs) || args.positionMs < 0)
+    ) {
+      throw new Error('La posición de reproducción no es válida.');
+    }
+
+    const result = await context.controlGroupMusic({
+      action,
+      trackId,
+      positionMs: args.positionMs
+    });
+
+    if (!result || result.success !== true) {
+      throw new Error('No se pudo confirmar el cambio de reproducción.');
+    }
+
+    return result;
+  }
+
   if (name === 'publishGroupMessage') {
     const context = groupToolContext.getStore();
 
@@ -594,7 +662,8 @@ async function executeTool(name, args = {}, userId) {
 
       return await tools.listFiles(directory, userId);
     }
-        case 'saveNote': {
+     
+    case 'saveNote': {
       validateArguments(args, ['text', 'projectId']);
 
       const text = validateText(args.text, 'text', 5000);
@@ -749,7 +818,8 @@ async function executeTool(name, args = {}, userId) {
 
       return results.slice(-50);
     }
-        case 'updateMemory': {
+
+    case 'updateMemory': {
       validateArguments(args, [
         'memoryId',
         'content',
@@ -815,7 +885,7 @@ async function executeTool(name, args = {}, userId) {
         changes
       );
     }
-
+     
     case 'createProject': {
       validateArguments(args, [
         'name',
@@ -916,4 +986,8 @@ module.exports = {
   getToolDefinitions,
   executeTool,
   runWithToolContext
-};  
+};
+ 
+ 
+
+      
