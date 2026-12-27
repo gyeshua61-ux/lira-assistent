@@ -230,6 +230,14 @@ fun LiraInformaticaScreen(
                     fontSize = 11.sp
                 )
             }
+            TextButton(onClick = onOpenLive) {
+    Text(
+        text = "LIVE",
+        color = InformaticaAccent,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold
+    )
+            }
 
             TextButton(onClick = onOpenProjects) {
                 Text(
