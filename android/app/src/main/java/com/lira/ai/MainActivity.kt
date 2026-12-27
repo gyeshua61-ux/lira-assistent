@@ -303,13 +303,14 @@ fun LIRAApp() {
                             "projects" -> currentScreen = "projects"
                             "notifications" -> currentScreen = "notifications"
                             "profile" -> currentScreen = "profile"
-                            "group" -> currentScreen = "group"
+                                                        "group" -> currentScreen = "group"
                             "voice" -> currentScreen = "voice"
+                            "playlist" -> currentScreen = "playlist"
                         }
                     }
                 )
 
-                "voice" -> LiraVoiceConversationScreen(
+                                "playlist" -> LiraPlaylistScreen(
                     onBack = { currentScreen = "home" }
                 )
 
