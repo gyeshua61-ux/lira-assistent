@@ -1,3 +1,4 @@
+
 'use strict';
 
 const express = require('express');
@@ -9,6 +10,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 const MAX_LIMIT = 200;
+const MAX_TRACKS_PER_FOLDER = 500;
 
 const PLAYBACK_ACTIONS = new Set([
   'play',
@@ -99,7 +101,11 @@ async function executeLibrary(res, operation) {
   }
 }
 
-function parseLimit(value, defaultValue = 100) {
+function parseLimit(
+  value,
+  defaultValue = 100,
+  max = MAX_LIMIT
+) {
   if (value === undefined) {
     return defaultValue;
   }
@@ -116,7 +122,7 @@ function parseLimit(value, defaultValue = 100) {
   if (
     !Number.isInteger(limit) ||
     limit < 1 ||
-    limit > MAX_LIMIT
+    limit > max
   ) {
     return null;
   }
@@ -171,10 +177,15 @@ router.get(
 );
 
 // Lista las canciones de una carpeta compartida.
+// Esta ruta admite el máximo de 500 canciones por carpeta.
 router.get(
   '/groups/:groupId/playlist/folders/:folderId/tracks',
   (req, res) => {
-    const limit = parseLimit(req.query.limit, 200);
+    const limit = parseLimit(
+      req.query.limit,
+      200,
+      MAX_TRACKS_PER_FOLDER
+    );
 
     if (limit === null) {
       return res.status(400).json({
@@ -192,8 +203,7 @@ router.get(
       );
 
       return tracks.map(serializeTrack);
-    }
-    );
+    });
   }
 );
 
@@ -354,6 +364,7 @@ router.put(
     );
   }
 );
+
 // ============================================================
 // PERMISOS MUSICALES DEL GRUPO
 // ============================================================
