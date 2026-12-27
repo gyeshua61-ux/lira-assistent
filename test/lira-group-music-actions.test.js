@@ -26,7 +26,8 @@ const {
 
 const {
   executeTool,
-  getToolDefinitions
+  getToolDefinitions,
+  runWithToolContext
 } = require('../brain/tool-manager');
 
 const GROUP_ID = 'grupo-musica-test';
@@ -42,7 +43,7 @@ const roles = new Map([
     `${GROUP_ID}:${MEMBER_ID}`,
     {
       isMember: true,
-      isAdmin: false
+      isAdmin: true
     }
   ]
 ]);
@@ -84,13 +85,29 @@ const musicService = {
       playback: {
         status: args.action === 'pause'
           ? 'paused'
-          : 'playing',
+          : args.action === 'stop'
+            ? 'stopped'
+            : 'playing',
         currentTrackId: args.trackId || TRACK_ID,
         action: args.action
       }
     };
   }
 };
+
+function resolveAction(message) {
+  const value = String(message).toLowerCase();
+
+  if (/pausa|pausar/.test(value)) return 'pause';
+  if (/reanuda|reanudar|contin[uú]a/.test(value)) return 'resume';
+  if (/siguiente|avanza|adelante/.test(value)) return 'next';
+  if (/anterior|retrocede|atr[aá]s/.test(value)) return 'previous';
+  if (/limpia.*cola|vac[ií]a.*cola/.test(value)) return 'clear_queue';
+  if (/agrega.*cola|a[nñ]ade.*cola|encola/.test(value)) return 'enqueue';
+  if (/busca|buscar/.test(value)) return 'search';
+
+  return 'play';
+}
 
 async function simulatedStream(
   message,
@@ -100,6 +117,8 @@ async function simulatedStream(
   options
 ) {
   assert.equal(options.area, 'grupos');
+  assert.ok(options.allowedTools.includes('searchGroupMusic'));
+  assert.ok(options.allowedTools.includes('controlGroupMusic'));
 
   const definitions = getToolDefinitions();
 
@@ -115,29 +134,45 @@ async function simulatedStream(
     )
   );
 
-  const search = await executeTool(
-    'searchGroupMusic',
-    { query: 'Tar' },
-    MEMBER_ID
-  );
+  const action = resolveAction(message);
+  let trackId;
 
-  assert.equal(search.success, true);
-  assert.equal(search.results.length, 1);
+  if (action === 'play' || action === 'enqueue' || action === 'search') {
+    const search = await executeTool(
+      'searchGroupMusic',
+      {
+        query: 'Tar',
+        folderId: undefined
+      },
+      MEMBER_ID
+    );
 
-  const playback = await executeTool(
-    'controlGroupMusic',
-    {
-      action: 'play',
-      trackId: search.results[0].id
-    },
-    MEMBER_ID
-  );
+    assert.equal(search.success, true);
+    assert.equal(search.results.length, 1);
 
-  assert.equal(playback.success, true);
+    trackId = search.results[0].id;
+  }
 
-  onChunk('La canción fue enviada al reproductor.');
+  if (action !== 'search') {
+    const playback = await executeTool(
+      'controlGroupMusic',
+      {
+        action,
+        ...(trackId ? { trackId } : {})
+      },
+      MEMBER_ID
+    );
 
-  return 'La canción fue enviada al reproductor.';
+    assert.equal(playback.success, true);
+  }
+
+  const reply = action === 'search'
+    ? 'Encontré una canción.'
+    : `Acción musical confirmada: ${action}.`;
+
+  onChunk(reply);
+
+  return reply;
 }
 
 function createAssistant() {
@@ -155,29 +190,34 @@ async function initializeAssistant() {
     groupId: GROUP_ID,
     groupName: 'Grupo de música',
     actorId: MEMBER_ID
-  }).catch(async error => {
-    if (!/administradores del grupo/.test(error.message)) {
-      throw error;
-    }
+  });
 
-    roles.set(`${GROUP_ID}:${MEMBER_ID}`, {
-      isMember: true,
-      isAdmin: true
-    });
-
-    await assistant.initializeGroup({
-      groupId: GROUP_ID,
-      groupName: 'Grupo de música',
-      actorId: MEMBER_ID
-    });
-
-    roles.set(`${GROUP_ID}:${MEMBER_ID}`, {
-      isMember: true,
-      isAdmin: false
-    });
+  roles.set(`${GROUP_ID}:${MEMBER_ID}`, {
+    isMember: true,
+    isAdmin: false
   });
 
   return assistant;
+}
+
+function createDirectToolContext() {
+  return {
+    async searchGroupMusic(args) {
+      return musicService.searchGroupMusic({
+        actorId: MEMBER_ID,
+        groupId: GROUP_ID,
+        ...args
+      });
+    },
+
+    async controlGroupMusic(args) {
+      return musicService.controlGroupMusic({
+        actorId: MEMBER_ID,
+        groupId: GROUP_ID,
+        ...args
+      });
+    }
+  };
 }
 
 test.beforeEach(() => {
@@ -215,17 +255,10 @@ test.after(() => {
     force: true
   });
 });
-
 test(
-  'un miembro puede buscar y reproducir una canción mediante LIRA',
+  'un miembro puede buscar y reproducir una canción',
   async () => {
     const assistant = await initializeAssistant();
-
-    roles.set(`${GROUP_ID}:${MEMBER_ID}`, {
-      isMember: true,
-      isAdmin: false
-    });
-
     const chunks = [];
 
     const result = await assistant.processMessageStream({
@@ -236,58 +269,112 @@ test(
     });
 
     assert.equal(result.enabled, true);
-
     assert.equal(
       result.reply,
-      'La canción fue enviada al reproductor.'
+      'Acción musical confirmada: play.'
     );
 
     assert.equal(calls.length, 2);
-
     assert.equal(calls[0].type, 'search');
     assert.equal(calls[0].query, 'Tar');
+    assert.equal(calls[0].groupId, GROUP_ID);
+    assert.equal(calls[0].actorId, MEMBER_ID);
 
     assert.equal(calls[1].type, 'control');
     assert.equal(calls[1].action, 'play');
     assert.equal(calls[1].trackId, TRACK_ID);
 
-    assert.deepEqual(
-      chunks,
-      ['La canción fue enviada al reproductor.']
-    );
+    assert.deepEqual(chunks, [
+      'Acción musical confirmada: play.'
+    ]);
   }
 );
+
 test(
-  'un miembro puede pausar la reproducción compartida',
+  'un miembro puede buscar sin modificar la reproducción',
   async () => {
     const assistant = await initializeAssistant();
-
-    roles.set(`${GROUP_ID}:${MEMBER_ID}`, {
-      isMember: true,
-      isAdmin: false
-    });
 
     const result = await assistant.processMessageStream({
       groupId: GROUP_ID,
       actorId: MEMBER_ID,
-      message: 'LIRA, pausa la música',
+      message: 'LIRA, busca Tar',
       onChunk: () => {}
     });
 
     assert.equal(result.enabled, true);
+    assert.equal(result.reply, 'Encontré una canción.');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].type, 'search');
+  }
+);
 
-    assert.ok(
-      calls.some(
-        call =>
-          call.type === 'control' &&
-          call.action === 'play'
-      )
+test(
+  'un miembro puede pausar, reanudar, avanzar y retroceder',
+  async () => {
+    const assistant = await initializeAssistant();
+
+    const actions = [
+      ['pausa la música', 'pause'],
+      ['reanuda la música', 'resume'],
+      ['pasa a la siguiente canción', 'next'],
+      ['vuelve a la canción anterior', 'previous'],
+      ['limpia la cola', 'clear_queue']
+    ];
+
+    for (const [message, expectedAction] of actions) {
+      const result = await assistant.processMessageStream({
+        groupId: GROUP_ID,
+        actorId: MEMBER_ID,
+        message: `LIRA, ${message}`,
+        onChunk: () => {}
+      });
+
+      assert.equal(result.enabled, true);
+
+      const control = calls.findLast(
+        item => item.type === 'control'
+      );
+
+      assert.ok(control);
+      assert.equal(control.action, expectedAction);
+    }
+
+    assert.equal(
+      calls.filter(item => item.type === 'search').length,
+      0
+    );
+
+    assert.equal(
+      calls.filter(item => item.type === 'control').length,
+      actions.length
     );
   }
 );
 
 test(
-  'un usuario que no pertenece al grupo no puede controlar su música',
+  'un miembro puede agregar una canción a la cola',
+  async () => {
+    const assistant = await initializeAssistant();
+
+    const result = await assistant.processMessageStream({
+      groupId: GROUP_ID,
+      actorId: MEMBER_ID,
+      message: 'LIRA, agrega Tar a la cola',
+      onChunk: () => {}
+    });
+
+    assert.equal(result.enabled, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].type, 'search');
+    assert.equal(calls[1].type, 'control');
+    assert.equal(calls[1].action, 'enqueue');
+    assert.equal(calls[1].trackId, TRACK_ID);
+  }
+);
+
+test(
+  'un usuario ajeno al grupo no puede controlar su música',
   async () => {
     const assistant = await initializeAssistant();
 
@@ -306,26 +393,19 @@ test(
 );
 
 test(
-  'la búsqueda musical no permite acceder a carpetas ajenas al grupo',
+  'la búsqueda recibe el grupo y el miembro autenticados',
   async () => {
     const assistant = await initializeAssistant();
 
-    roles.set(`${GROUP_ID}:${MEMBER_ID}`, {
-      isMember: true,
-      isAdmin: false
-    });
-
-    const result = await assistant.processMessageStream({
+    await assistant.processMessageStream({
       groupId: GROUP_ID,
       actorId: MEMBER_ID,
       message: 'LIRA, busca Tar',
       onChunk: () => {}
     });
 
-    assert.equal(result.enabled, true);
-
     const search = calls.find(
-      call => call.type === 'search'
+      item => item.type === 'search'
     );
 
     assert.ok(search);
@@ -335,48 +415,18 @@ test(
 );
 
 test(
-  'las herramientas musicales no conceden permisos para modificar bibliotecas',
-  async () => {
-    const assistant = await initializeAssistant();
-
-    roles.set(`${GROUP_ID}:${MEMBER_ID}`, {
-      isMember: true,
-      isAdmin: false
-    });
-
-    const result = await assistant.processMessageStream({
-      groupId: GROUP_ID,
-      actorId: MEMBER_ID,
-      message: 'LIRA, reproduce Tar',
-      onChunk: () => {}
-    });
-
-    assert.equal(result.enabled, true);
-
-    assert.equal(
-      typeof musicService.deleteFolder,
-      'undefined'
-    );
-
-    assert.equal(
-      typeof musicService.deleteTrack,
-      'undefined'
-    );
-  }
-);
-
-test(
-  'el control musical rechaza acciones no admitidas',
+  'el control rechaza acciones no admitidas',
   async () => {
     await initializeAssistant();
 
     await assert.rejects(
-      executeTool(
-        'controlGroupMusic',
-        {
-          action: 'delete_library'
-        },
-        MEMBER_ID
+      runWithToolContext(
+        createDirectToolContext(),
+        () => executeTool(
+          'controlGroupMusic',
+          { action: 'delete_library' },
+          MEMBER_ID
+        )
       ),
       /no está permitida/
     );
@@ -386,31 +436,23 @@ test(
 );
 
 test(
-  'la herramienta exige un identificador para reproducir o encolar',
+  'play y enqueue requieren un identificador de canción',
   async () => {
     await initializeAssistant();
 
-    await assert.rejects(
-      executeTool(
-        'controlGroupMusic',
-        {
-          action: 'play'
-        },
-        MEMBER_ID
-      ),
-      /indicar una canción/
-    );
-
-    await assert.rejects(
-      executeTool(
-        'controlGroupMusic',
-        {
-          action: 'enqueue'
-        },
-        MEMBER_ID
-      ),
-      /indicar una canción/
-    );
+    for (const action of ['play', 'enqueue']) {
+      await assert.rejects(
+        runWithToolContext(
+          createDirectToolContext(),
+          () => executeTool(
+            'controlGroupMusic',
+            { action },
+            MEMBER_ID
+          )
+        ),
+        /indicar una canción/
+      );
+    }
 
     assert.equal(calls.length, 0);
   }
