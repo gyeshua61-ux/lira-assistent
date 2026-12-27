@@ -7,6 +7,7 @@ const libraryStore = require('./playlist');
 
 const COLLECTION = 'groupPlaylists';
 const MAX_QUEUE_SIZE = 200;
+const MAX_HISTORY_SIZE = 50;
 const MAX_TRACK_ID_LENGTH = 80;
 
 const LISTENING_PREFERENCES = Object.freeze([
@@ -119,6 +120,7 @@ function defaultPlaybackState() {
     positionMs: 0,
     startedAtMs: null,
     queue: [],
+    previousQueue: [],
     revision: 0,
     updatedAtMs: Date.now(),
     updatedBy: null
@@ -165,6 +167,13 @@ function normalizePlaybackState(data = {}) {
         .slice(0, MAX_QUEUE_SIZE)
     : [];
 
+  const previousQueue = Array.isArray(data.previousQueue)
+    ? data.previousQueue
+        .map(normalizeTrackKey)
+        .filter(Boolean)
+        .slice(-MAX_HISTORY_SIZE)
+    : [];
+
   return {
     currentTrackId,
     status: currentTrackId ? status : 'stopped',
@@ -173,6 +182,7 @@ function normalizePlaybackState(data = {}) {
       ? Number(data.startedAtMs)
       : null,
     queue,
+    previousQueue,
     revision: Math.max(0, Number(data.revision) || 0),
     updatedAtMs: Number(data.updatedAtMs) || Date.now(),
     updatedBy: typeof data.updatedBy === 'string'
@@ -329,7 +339,6 @@ async function setUserAuthorization(
     enabled
   };
 }
-
 async function setControllerAuthorization(
   actorId,
   groupId,
@@ -359,6 +368,7 @@ async function setUploaderAuthorization(
     enabled
   );
 }
+
 // La biblioteca global es la única fuente de carpetas.
 // La membresía del grupo autoriza escuchar, no modificar.
 async function listFolders(uid, groupId, limit = 100) {
@@ -561,12 +571,13 @@ async function getListeningPreference(uid, groupId) {
       : 'IN_GROUP'
   };
 }
-
 async function updatePlayback(uid, groupId, command, payload = {}) {
   const actorId = validateUid(uid);
   const cleanGroupId = validateGroupId(groupId);
 
-  await requireController(actorId, cleanGroupId);
+  // Cualquier miembro puede controlar la reproducción compartida.
+  // Esto no concede permisos para modificar la biblioteca global.
+  await requireMember(actorId, cleanGroupId);
 
   const allowedCommands = [
     'play',
@@ -574,12 +585,22 @@ async function updatePlayback(uid, groupId, command, payload = {}) {
     'resume',
     'seek',
     'next',
+    'previous',
     'stop',
-    'enqueue'
+    'enqueue',
+    'clear_queue'
   ];
 
   if (!allowedCommands.includes(command)) {
     throw createError('La orden de reproducción no es válida.');
+  }
+
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload)
+  ) {
+    throw createError('Los datos de reproducción no son válidos.');
   }
 
   const rootRef = getRootRef(cleanGroupId);
@@ -619,6 +640,7 @@ async function updatePlayback(uid, groupId, command, payload = {}) {
       state.status = 'playing';
       state.positionMs = 0;
       state.startedAtMs = now;
+      state.previousQueue = [];
     }
 
     if (command === 'pause') {
@@ -658,12 +680,40 @@ async function updatePlayback(uid, groupId, command, payload = {}) {
     }
 
     if (command === 'next') {
+      if (state.currentTrackId) {
+        state.previousQueue.push(state.currentTrackId);
+
+        state.previousQueue = state.previousQueue.slice(
+          -MAX_HISTORY_SIZE
+        );
+      }
+
       const nextTrackId = state.queue.shift() || null;
 
       state.currentTrackId = nextTrackId;
       state.positionMs = 0;
       state.startedAtMs = nextTrackId ? now : null;
       state.status = nextTrackId ? 'playing' : 'stopped';
+    }
+
+    if (command === 'previous') {
+      const previousTrackId = state.previousQueue.pop();
+
+      if (!previousTrackId) {
+        throw createError(
+          'No hay una canción anterior en el historial.'
+        );
+      }
+
+      if (state.currentTrackId) {
+        state.queue.unshift(state.currentTrackId);
+        state.queue = state.queue.slice(0, MAX_QUEUE_SIZE);
+      }
+
+      state.currentTrackId = previousTrackId;
+      state.positionMs = 0;
+      state.startedAtMs = now;
+      state.status = 'playing';
     }
 
     if (command === 'stop') {
@@ -681,6 +731,10 @@ async function updatePlayback(uid, groupId, command, payload = {}) {
       state.queue.push(requestedTrack.id);
     }
 
+    if (command === 'clear_queue') {
+      state.queue = [];
+    }
+
     state.revision += 1;
     state.updatedAtMs = now;
     state.updatedBy = actorId;
@@ -696,6 +750,7 @@ async function updatePlayback(uid, groupId, command, payload = {}) {
 
   return result;
 }
+
 module.exports = {
   LISTENING_PREFERENCES,
   PLAYBACK_STATUSES,
