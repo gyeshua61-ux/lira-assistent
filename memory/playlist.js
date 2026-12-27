@@ -1,4 +1,3 @@
-
 'use strict';
 
 const crypto = require('node:crypto');
@@ -14,6 +13,8 @@ const MAX_FOLDER_NAME = 60;
 const MAX_TRACK_TITLE = 160;
 const MAX_TRACK_ARTIST = 160;
 const MAX_TRACK_ALBUM = 160;
+const MAX_SEARCH_RESULTS = 30;
+const MAX_SEARCH_QUERY = 120;
 
 function createError(message, statusCode = 400) {
   const error = new Error(message);
@@ -78,6 +79,21 @@ function cleanText(value, maxLength, field, required = false) {
   }
 
   return result;
+}
+
+function normalizeSearchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function getSearchTerms(value) {
+  return normalizeSearchText(value)
+    .split(/\s+/)
+    .filter(term => term.length > 1);
 }
 
 function getFolderRef(folderId) {
@@ -241,7 +257,6 @@ async function listTracksForOwner(uid, folderId) {
 
   return snapshot.docs.map(serializeDocument);
 }
-
 async function createTrack(uid, folderId, metadata) {
   const ownerUid = validateUid(uid);
   const cleanFolderId = validateFolderId(folderId);
@@ -328,6 +343,9 @@ async function createTrack(uid, folderId, metadata) {
     title,
     artist,
     album,
+    searchTitle: normalizeSearchText(title),
+    searchArtist: normalizeSearchText(artist),
+    searchAlbum: normalizeSearchText(album),
     secureUrl,
     publicId,
     resourceType: 'video',
@@ -387,6 +405,93 @@ async function getTrack(folderId, trackId) {
   return serializeDocument(snapshot);
 }
 
+async function searchTracks(query, options = {}) {
+  const normalizedQuery = normalizeSearchText(query);
+
+  if (!normalizedQuery) return [];
+
+  if (normalizedQuery.length > MAX_SEARCH_QUERY) {
+    throw createError('La búsqueda musical es demasiado larga.', 400);
+  }
+
+  const terms = getSearchTerms(normalizedQuery);
+
+  if (!terms.length) return [];
+
+  const limit = Number.isInteger(options.limit)
+    ? Math.max(1, Math.min(options.limit, MAX_SEARCH_RESULTS))
+    : MAX_SEARCH_RESULTS;
+
+  const folders = await listFolders(200);
+  const results = [];
+  const seen = new Set();
+
+  for (const folder of folders) {
+    if (results.length >= limit) break;
+
+    const tracks = await listTracks(
+      folder.id,
+      MAX_TRACKS_PER_FOLDER
+    );
+
+    for (const track of tracks) {
+      const title = normalizeSearchText(
+        track.searchTitle || track.title
+      );
+      const artist = normalizeSearchText(
+        track.searchArtist || track.artist
+      );
+      const album = normalizeSearchText(
+        track.searchAlbum || track.album
+      );
+      const folderName = normalizeSearchText(folder.name);
+
+      const fields = [
+        title,
+        artist,
+        album,
+        folderName
+      ].filter(Boolean);
+
+      const combined = fields.join(' ');
+      const matchedTerms = terms.filter(term =>
+        combined.includes(term)
+      );
+
+      const exactMatch = combined.includes(normalizedQuery);
+      const allTermsMatch = matchedTerms.length === terms.length;
+
+      if (!exactMatch && !allTermsMatch) continue;
+
+      const key = `${folder.id}:${track.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const score =
+        (title === normalizedQuery ? 100 : 0) +
+        (title.includes(normalizedQuery) ? 60 : 0) +
+        (artist.includes(normalizedQuery) ? 45 : 0) +
+        (album.includes(normalizedQuery) ? 25 : 0) +
+        (folderName.includes(normalizedQuery) ? 15 : 0) +
+        matchedTerms.length * 5;
+
+      results.push({
+        ...track,
+        folderId: folder.id,
+        folderName: folder.name,
+        score
+      });
+    }
+  }
+
+  return results
+    .sort((a, b) =>
+      b.score - a.score ||
+      String(a.title).localeCompare(String(b.title))
+    )
+    .slice(0, limit);
+}
+
 async function deleteTrack(uid, folderId, trackId) {
   const ownerUid = validateUid(uid);
   const cleanFolderId = validateFolderId(folderId);
@@ -420,14 +525,16 @@ async function deleteTrack(uid, folderId, trackId) {
 
     transaction.delete(trackRef);
     transaction.update(folderRef, {
-      trackCount: Math.max(0, (Number(folder.trackCount) || 0) - 1),
+      trackCount: Math.max(
+        0,
+        (Number(folder.trackCount) || 0) - 1
+      ),
       updatedAtMs: Date.now()
     });
 
     return serializeDocument(trackSnapshot);
   });
 }
-
 async function beginFolderDeletion(uid, folderId) {
   const ownerUid = validateUid(uid);
   const folderRef = getFolderRef(folderId);
@@ -496,21 +603,33 @@ async function finishFolderDeletion(uid, folderId) {
     throw createError('No se puede completar esta eliminación.', 403);
   }
 
-  const tracks = await getTracksRef(cleanFolderId)
-    .limit(MAX_TRACKS_PER_FOLDER)
-    .get();
+  const db = getDb();
+  const tracksRef = getTracksRef(cleanFolderId);
+  let deletedTracks = 0;
 
-  const batch = getDb().batch();
+  while (true) {
+    const snapshot = await tracksRef
+      .limit(400)
+      .get();
 
-  tracks.docs.forEach(document => batch.delete(document.ref));
-  batch.delete(folderRef);
+    if (snapshot.empty) break;
 
-  await batch.commit();
+    const batch = db.batch();
+
+    snapshot.docs.forEach(document => {
+      batch.delete(document.ref);
+    });
+
+    await batch.commit();
+    deletedTracks += snapshot.size;
+  }
+
+  await folderRef.delete();
 
   return {
     success: true,
     folderId: cleanFolderId,
-    deletedTracks: tracks.size
+    deletedTracks
   };
 }
 
@@ -522,6 +641,9 @@ module.exports = {
   listTracksForOwner,
   createTrack,
   getTrack,
+  searchTracks,
+  normalizeSearchText,
+  getSearchTerms,
   deleteTrack,
   beginFolderDeletion,
   cancelFolderDeletion,
