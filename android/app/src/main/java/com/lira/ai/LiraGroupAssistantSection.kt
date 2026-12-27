@@ -483,8 +483,7 @@ TextButton(
     )
 }
 
-// BLOQUE QUE YA EXISTÍA: NO LO BORRES
-TextButton(onClick = { showWorkspace = true }
+
 
             TextButton(
                 onClick = { showWorkspace = true },
