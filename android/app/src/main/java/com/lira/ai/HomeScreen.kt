@@ -531,12 +531,7 @@ private fun HomeNavigationShortcuts(
             .padding(horizontal = 16.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     
-                ) {
-        HomeShortcut(
-            symbol = "◉",
-            title = "Hablar con LIRA",
-            subtitle = "Conversación por voz",
-            onClick = { onNavigate("voice") }
+
         )
     }
 }
