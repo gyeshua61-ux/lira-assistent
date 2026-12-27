@@ -1,4 +1,3 @@
-
 'use strict';
 
 const test = require('node:test');
@@ -97,7 +96,6 @@ test.before(async () => {
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-
     server.listen(0, '127.0.0.1', resolve);
   });
 
@@ -408,7 +406,7 @@ test('la subida permanece deshabilitada y no acepta URLs del cliente', async () 
   assert.equal(result.body.success, false);
 });
 
-test('los conectores informan que todavía no están configurados', async () => {
+test('los conectores reflejan la disponibilidad real', async () => {
   mockStore({
     getPlaybackState: async () => ({
       status: 'stopped'
@@ -432,10 +430,27 @@ test('los conectores informan que todavía no están configurados', async () => 
     'library'
   ]);
 
-  assert.equal(
-    result.body.result.every(item => item.available === false),
-    true
+  const spotify = result.body.result.find(
+    item => item.provider === 'spotify'
   );
+
+  const youtube = result.body.result.find(
+    item => item.provider === 'youtube'
+  );
+
+  const library = result.body.result.find(
+    item => item.provider === 'library'
+  );
+
+  assert.equal(spotify.available, false);
+  assert.equal(spotify.connected, false);
+
+  assert.equal(youtube.available, false);
+  assert.equal(youtube.connected, false);
+
+  assert.equal(library.available, true);
+  assert.equal(library.connected, true);
+  assert.equal(library.status, 'connected');
 });
 
 test('un error del servicio se convierte en respuesta controlada', async () => {
