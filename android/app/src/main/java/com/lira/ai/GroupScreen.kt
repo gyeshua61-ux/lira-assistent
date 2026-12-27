@@ -1973,7 +1973,7 @@ fun GroupScreen(
                                     )
 
                             LiraGroupMusicPlayer(
-                                groupId = selectedGroupId
+                                groupId = selectedGroupId,
                                 tracks = groupMusicLibrary?.tracks.orEmpty(),
                                 playback = playlistPlayback,
                                 preference = groupMusicLibrary
