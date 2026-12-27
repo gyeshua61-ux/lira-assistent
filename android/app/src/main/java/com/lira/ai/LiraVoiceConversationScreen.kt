@@ -156,8 +156,7 @@ fun LiraVoiceConversationScreen(
                 val cleanTranscript = transcript.trim()
                 if (cleanTranscript.isNotBlank()) {
                     val interruptedAssistant = speechStartedDuringAssistant.getAndSet(false)
-                    if (interruptedAssistant && !isIntentionalInterruptionTranscript(cleanTranscript)) {
-                        return@transcriptCallback
+                    
                     }
                     if (interruptedAssistant) {
                         preserveCurrentTurn()
