@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('fs');
@@ -8,6 +7,7 @@ const { askAI } = require('./brain/ai-client');
 const { askAIStream } = require('./brain/ai-stream');
 const { runWithToolContext } = require('./brain/tool-manager');
 const groupMessages = require('./memory/group-messages');
+const groupPlaylist = require('./memory/group-playlist');
 const {
   createTask,
   getTasks,
@@ -32,16 +32,10 @@ const MAX_MESSAGE_LENGTH = 10000;
 const MAX_HISTORY = 30;
 const LOCK_TIMEOUT_MS = 15000;
 const LOCK_STALE_MS = 300000;
+const MAX_MUSIC_FOLDERS = 20;
+const MAX_MUSIC_TRACKS_PER_FOLDER = 100;
+const MAX_MUSIC_RESULTS = 30;
 
-/*
- * Herramientas autorizadas para el espacio compartido.
- *
- * Todas reciben el identificador sintético de memoria del grupo.
- * No se habilitan herramientas de GitHub ni de archivos privados.
- *
- * publishGroupMessage NO se agrega aquí: solo se habilita durante
- * una conversación administrativa y mediante contexto aislado.
- */
 const GROUP_ALLOWED_TOOLS = Object.freeze([
   'saveNote',
   'getNotes',
@@ -55,7 +49,9 @@ const GROUP_ALLOWED_TOOLS = Object.freeze([
   'getTasks',
   'completeTask',
   'searchTasks',
-  'getPendingTasks'
+  'getPendingTasks',
+  'searchGroupMusic',
+  'controlGroupMusic'
 ]);
 
 function requireText(value, field, maxLength) {
@@ -94,10 +90,6 @@ function getGroupMemoryId(groupId) {
     MAX_GROUP_ID_LENGTH
   );
 
-  /*
-   * Cada comunidad obtiene un espacio de memoria independiente.
-   * Nunca se utiliza el UID real de un miembro como memoria grupal.
-   */
   return `lira-group-${hashId(safeId)}`;
 }
 
@@ -319,6 +311,124 @@ function createGroupAssistant(options = {}) {
   const authorize = options.authorize;
   const streamAI = options.streamAI || askAIStream;
 
+  const musicService = options.musicService || {
+    async searchGroupMusic({ actorId, groupId, query }) {
+      const normalizedQuery = String(query || '')
+        .trim()
+        .toLocaleLowerCase();
+
+      if (!normalizedQuery) return [];
+
+      const folders = await groupPlaylist.listFolders(
+        actorId,
+        groupId,
+        MAX_MUSIC_FOLDERS
+      );
+
+      const results = [];
+
+      for (const folder of folders || []) {
+        if (results.length >= MAX_MUSIC_RESULTS) break;
+
+        const tracks = await groupPlaylist.listFolderTracks(
+          actorId,
+          groupId,
+          folder.id,
+          MAX_MUSIC_TRACKS_PER_FOLDER
+        );
+
+        for (const track of tracks || []) {
+          const searchable = [
+            track.title,
+            track.artist,
+            track.album,
+            folder.name
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLocaleLowerCase();
+
+          if (
+            searchable.includes(normalizedQuery) ||
+            normalizedQuery.split(/\s+/).some(term =>
+              term.length > 1 && searchable.includes(term)
+            )
+          ) {
+            results.push({
+              ...track,
+              folderId: folder.id,
+              folderName: folder.name,
+              trackId: track.id,
+              id: groupPlaylist.createTrackKey(
+                folder.id,
+                track.id
+              )
+            });
+
+            if (results.length >= MAX_MUSIC_RESULTS) break;
+          }
+        }
+      }
+
+      return results;
+    },
+
+    async controlGroupMusic({
+      actorId,
+      groupId,
+      action,
+      trackId,
+      positionMs
+    }) {
+      const supportedActions = [
+        'play',
+        'pause',
+        'resume',
+        'next',
+        'previous',
+        'enqueue',
+        'clear_queue'
+      ];
+
+      if (!supportedActions.includes(action)) {
+        throw new Error(
+          'La acción musical solicitada no está permitida.'
+        );
+      }
+
+      const payload = {};
+
+      if (trackId) {
+        const parsed = groupPlaylist.parseTrackKey(trackId);
+
+        if (!parsed || !parsed.folderId || !parsed.trackId) {
+          throw new Error(
+            'No se pudo identificar la canción solicitada.'
+          );
+        }
+
+        payload.folderId = parsed.folderId;
+        payload.trackId = parsed.trackId;
+      }
+
+      if (positionMs !== undefined) {
+        payload.positionMs = positionMs;
+      }
+
+      const playback = await groupPlaylist.updatePlayback(
+        actorId,
+        groupId,
+        action,
+        payload
+      );
+
+      return {
+        success: true,
+        playback
+      };
+    }
+  };
+
   if (typeof streamAI !== 'function') {
     throw new Error('El motor de streaming de LIRA Grupos no es válido.');
   }
@@ -329,7 +439,16 @@ function createGroupAssistant(options = {}) {
     );
   }
 
-  async function getRole(groupId, actorId) {
+  if (
+    !musicService ||
+    typeof musicService.searchGroupMusic !== 'function' ||
+    typeof musicService.controlGroupMusic !== 'function'
+  ) {
+    throw new Error(
+      'El servicio musical de LIRA Grupos no está configurado correctamente.'
+    );
+  }
+    async function getRole(groupId, actorId) {
     const role = await authorize({
       groupId,
       actorId
@@ -390,7 +509,6 @@ function createGroupAssistant(options = {}) {
       'actorId',
       MAX_ACTOR_ID_LENGTH
     );
-    
 
     groupName = requireText(
       groupName,
@@ -399,7 +517,7 @@ function createGroupAssistant(options = {}) {
     );
 
     await requireAdmin(groupId, actorId);
-    
+
     return withGroupLock(groupId, async file => {
       let state = await readStateFile(file, groupId);
 
@@ -702,8 +820,7 @@ function createGroupAssistant(options = {}) {
       );
     });
   }
-
-  async function processConversation({
+    async function processConversation({
     groupId,
     actorId,
     message,
@@ -735,7 +852,8 @@ function createGroupAssistant(options = {}) {
 
     if (
       signal !== undefined &&
-      (!signal || typeof signal.aborted !== 'boolean' ||
+      (!signal ||
+        typeof signal.aborted !== 'boolean' ||
         typeof signal.addEventListener !== 'function')
     ) {
       throw new Error('La señal de cancelación de LIRA no es válida.');
@@ -803,7 +921,7 @@ function createGroupAssistant(options = {}) {
         reply: 'El asistente de LIRA está desactivado en este grupo.'
       };
     }
-    
+
     const groupMemoryId = getGroupMemoryId(groupId);
 
     const groupContext = [
@@ -822,6 +940,17 @@ function createGroupAssistant(options = {}) {
       '- Las notas, recuerdos, tareas y proyectos pertenecen al espacio compartido del grupo.',
       '- Utiliza las herramientas disponibles cuando una petición realmente requiera consultar o modificar ese espacio.',
       '- No confundas la memoria de esta comunidad con la memoria privada de un miembro.',
+      'MÚSICA COMPARTIDA:',
+      '- Puedes buscar canciones en las bibliotecas musicales compartidas del grupo.',
+      '- Para localizar una canción utiliza searchGroupMusic antes de intentar reproducirla.',
+      '- La búsqueda puede encontrar coincidencias por título, artista, álbum o nombre de carpeta.',
+      '- Si aparecen varias coincidencias, presenta opciones claras antes de elegir una canción.',
+      '- Para reproducir una canción utiliza controlGroupMusic con la acción play y el identificador devuelto por la búsqueda.',
+      '- Para añadir una canción a la cola utiliza enqueue.',
+      '- Para detener, pausar, reanudar o avanzar utiliza las acciones correspondientes de controlGroupMusic.',
+      '- No inventes canciones, identificadores, resultados de búsqueda ni estados de reproducción.',
+      '- No afirmes que una canción comenzó a sonar hasta que la herramienta confirme la operación.',
+      '- Controlar la reproducción compartida no concede permiso para editar o eliminar bibliotecas o canciones ajenas.',
       'PRIVACIDAD Y LÍMITES:',
       '- No reveles datos privados de cuentas individuales ni de otras comunidades.',
       '- No intentes acceder a repositorios, archivos privados o herramientas personales de los miembros.',
@@ -874,11 +1003,115 @@ function createGroupAssistant(options = {}) {
       );
     };
 
+    const verifyMusicAccess = async () => {
+      const currentRole = await getRole(groupId, actorId);
+
+      if (!currentRole.isMember) {
+        const error = new Error(
+          'Ya no tienes acceso a este grupo.'
+        );
+        error.statusCode = 403;
+        throw error;
+      }
+
+      const currentState = await withGroupLock(
+        groupId,
+        file => readStateFile(file, groupId)
+      );
+
+      if (!currentState || !currentState.enabled) {
+        throw new Error(
+          'LIRA no está activa en este grupo.'
+        );
+      }
+    };
+
+    const musicToolContext = {
+      searchGroupMusic: async ({ query }) => {
+        await verifyMusicAccess();
+
+        const safeQuery = requireText(
+          query,
+          'query',
+          200
+        );
+
+        const results = await musicService.searchGroupMusic({
+          actorId,
+          groupId,
+          query: safeQuery
+        });
+
+        return Array.isArray(results)
+          ? results.slice(0, MAX_MUSIC_RESULTS)
+          : [];
+      },
+
+      controlGroupMusic: async ({
+        action,
+        trackId,
+        positionMs
+      }) => {
+        await verifyMusicAccess();
+
+        const safeAction = requireText(
+          action,
+          'action',
+          40
+        );
+
+        const supportedActions = [
+          'play',
+          'pause',
+          'resume',
+          'next',
+          'previous',
+          'enqueue',
+          'clear_queue'
+        ];
+
+        if (!supportedActions.includes(safeAction)) {
+          throw new Error(
+            'La acción musical solicitada no está permitida.'
+          );
+        }
+
+        if (
+          trackId !== undefined &&
+          trackId !== null &&
+          (typeof trackId !== 'string' || trackId.length > 300)
+        ) {
+          throw new Error(
+            'El identificador de la canción no es válido.'
+          );
+        }
+
+        if (
+          positionMs !== undefined &&
+          (!Number.isFinite(positionMs) || positionMs < 0)
+        ) {
+          throw new Error(
+            'La posición de reproducción no es válida.'
+          );
+        }
+
+        return musicService.controlGroupMusic({
+          actorId,
+          groupId,
+          action: safeAction,
+          trackId: trackId || undefined,
+          positionMs
+        });
+      }
+    };
+
     let reply;
 
     if (adminOnly) {
       reply = await runWithToolContext(
         {
+          ...musicToolContext,
+
           publishGroupMessage: async publishedMessage => {
             await requireAdmin(groupId, actorId);
 
@@ -906,7 +1139,10 @@ function createGroupAssistant(options = {}) {
         runAssistant
       );
     } else {
-      reply = await runAssistant();
+      reply = await runWithToolContext(
+        musicToolContext,
+        runAssistant
+      );
     }
 
     if (signal?.aborted) {
@@ -963,9 +1199,8 @@ function createGroupAssistant(options = {}) {
         reply
       };
     });
-  }
-
-  async function processMessage({
+    }
+    async function processMessage({
     groupId,
     actorId,
     message
@@ -991,13 +1226,6 @@ function createGroupAssistant(options = {}) {
     });
   }
 
-  /*
-   * Streaming exclusivo del canal público #lira.
-   * El historial se obtiene del estado persistente del grupo;
-   * nunca se acepta historial enviado por el cliente, evitando
-   * mezclar conversaciones privadas o de otras comunidades.
-   * No se expone streaming administrativo por esta ruta.
-   */
   async function processMessageStream({
     groupId,
     actorId,
@@ -1018,7 +1246,7 @@ function createGroupAssistant(options = {}) {
       signal
     });
   }
-  
+
   async function createGroupTask({
     groupId,
     actorId,
@@ -1264,6 +1492,3 @@ module.exports = {
   getGroupMemoryId,
   GROUP_ALLOWED_TOOLS
 };
-
-  
-
