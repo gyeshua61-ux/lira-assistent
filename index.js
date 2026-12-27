@@ -27,6 +27,7 @@ const postsRoute = require('./api/posts-route');
 const storiesRoute = require('./api/stories-route');
 const notificationsRoute = require('./api/notifications-route');
 const projectsRoute = require('./api/projects-route');
+const playlistRoute = require('./api/playlist-route');
 
 // Cerebro principal de LIRA Informática.
 const {
@@ -296,7 +297,6 @@ app.use(
     }
   )
 );
-
 app.use('/api', apiLimiter);
 
 app.get('/', (req, res) => {
@@ -346,6 +346,10 @@ app.use('/api', groupsRoute);
 // API de Playlist musical compartida de grupos.
 // El router aplica autenticación Firebase internamente.
 app.use('/api', groupPlaylistRoute);
+
+// Biblioteca musical compartida e independiente.
+// El router aplica autenticación Firebase internamente.
+app.use('/api', playlistRoute);
 
 // Integración GitHub+LIRA para comunidades.
 app.use('/api', groupGitHubRoute);
