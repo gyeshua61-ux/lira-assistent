@@ -256,7 +256,7 @@ test('rechaza cuerpos inválidos al crear carpetas', async () => {
     headers: {
       'content-type': 'application/json'
     },
-    body: jsonBody(null)
+    body: jsonBody([])
   });
 
   assert.equal(result.status, 400);
