@@ -530,9 +530,8 @@ private fun HomeNavigationShortcuts(
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp)
-    
-
-        )
+    ) {
+        // Sin acceso independiente a Hablar con LIRA.
     }
 }
 
