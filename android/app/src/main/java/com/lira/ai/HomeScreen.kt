@@ -551,7 +551,12 @@ private fun HomeNavigationShortcuts(
             subtitle = "Grupos LIRA",
             onClick = { onNavigate("group") }
         )
-
+        HomeShortcut(
+            symbol = "♫",
+            title = "Playlist",
+            subtitle = "Biblioteca musical",
+            onClick = { onNavigate("playlist") }
+        )
         HomeShortcut(
             symbol = "◉",
             title = "Hablar con LIRA",
