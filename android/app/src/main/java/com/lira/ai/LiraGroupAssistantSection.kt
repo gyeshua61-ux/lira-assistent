@@ -40,7 +40,8 @@ private data class LiraGroupAdminChatMessage(
 fun LiraGroupAssistantSection(
     groupId: String,
     groupName: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenLive: () -> Unit = {}
 ) {
     val adminMessages = remember(groupId) {
         mutableStateListOf<LiraGroupAdminChatMessage>()
