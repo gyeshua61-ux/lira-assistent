@@ -157,7 +157,6 @@ fun LiraVoiceConversationScreen(
                 if (cleanTranscript.isNotBlank()) {
                     val interruptedAssistant = speechStartedDuringAssistant.getAndSet(false)
                     
-                    }
                     if (interruptedAssistant) {
                         preserveCurrentTurn()
                         activeTurnId.incrementAndGet()
