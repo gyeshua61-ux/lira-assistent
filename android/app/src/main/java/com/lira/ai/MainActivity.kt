@@ -310,7 +310,11 @@ fun LIRAApp() {
                     }
                 )
 
-                                "playlist" -> LiraPlaylistScreen(
+                            "voice" -> LiraVoiceConversationScreen(
+                    onBack = { currentScreen = "home" }
+                )
+
+                "playlist" -> LiraPlaylistScreen(
                     onBack = { currentScreen = "home" }
                 )
 
