@@ -1930,13 +1930,14 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                         },
                                         groupId = selectedGroupId,
                                         canManageGroup = canManageGroup,
-                                        onOpenLive = {
+                                                                                onOpenLive = {
                                             voiceReturnSection = "github"
                                             voiceReturnChannel = selectedChannel
                                             voiceArea = "informatica"
+                                            voiceConversationType = "member"
                                             showLiraVoiceConversation = true
                                             selectedSection = "voice"
-                                        }
+                                                                                }
                                     )
                                 } else {
                                     Text(
