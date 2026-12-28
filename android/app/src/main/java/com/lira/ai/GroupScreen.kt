@@ -1883,13 +1883,14 @@ var voiceConversationType by remember { mutableStateOf("member") }
     conversationType = voiceConversationType
 )
                             } else {
-                                VoiceChannelsSection(
-                                    modifier = Modifier.weight(1f),
-     voiceArea = "groups"                               onTalkToLira = {
-    voiceConversationType = "member"
-    showLiraVoiceConversation = true
-                                    }
-                                )
+                             VoiceChannelsSection(
+    modifier = Modifier.weight(1f),
+    onTalkToLira = {
+        voiceArea = "groups"
+        voiceConversationType = "member"
+        showLiraVoiceConversation = true
+    }
+)   
                             }
                         }
                                                 "projects" -> {
