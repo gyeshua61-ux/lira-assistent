@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.Manifest
@@ -63,7 +64,8 @@ fun LiraVoiceConversationScreen(
     onBack: () -> Unit,
     area: String = "informatica",
     groupId: String? = null,
-    groupName: String? = null
+    groupName: String? = null,
+    conversationType: String = "member"
 ) {
     val context = LocalContext.current
 
@@ -217,6 +219,7 @@ fun LiraVoiceConversationScreen(
 
                 statusText =
                     "Audio pausado temporalmente; esperando al sistema..."
+                
             }
         )
     }
@@ -437,8 +440,22 @@ fun LiraVoiceConversationScreen(
         }
 
         if (isGroupArea && groupId.isNullOrBlank()) {
+            
             errorMessage =
                 "No se recibió el identificador de la comunidad."
+            return
+        }
+
+        if (
+            conversationType != "member" &&
+            conversationType != "admin"
+        ) {
+            errorMessage = "El modo de conversación de LIRA LIVE no es válido."
+            return
+        }
+
+        if (!isGroupArea && conversationType != "member") {
+            errorMessage = "El modo administrativo solo está disponible en Grupos."
             return
         }
 
@@ -469,6 +486,7 @@ fun LiraVoiceConversationScreen(
                 "informatica"
             },
             groupId = groupId,
+            conversationType = conversationType,
             onAssistantText = { assistantText ->
                 // El texto final se conserva para validar el cierre.
                 // La voz se alimenta exclusivamente con fragmentos SSE.
@@ -643,6 +661,7 @@ fun LiraVoiceConversationScreen(
                 Spacer(Modifier.weight(1f))
 
                 if (isLiveActive) {
+                    
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
