@@ -1,3 +1,4 @@
+
 'use strict';
 
 const fs = require('fs');
@@ -378,6 +379,7 @@ function createGroupAssistant(options = {}) {
       actorId,
       groupId,
       action,
+      
       trackId,
       positionMs
     }) {
@@ -821,7 +823,8 @@ function createGroupAssistant(options = {}) {
       );
     });
   }
-    async function processConversation({
+ 
+  async function processConversation({
     groupId,
     actorId,
     message,
@@ -1138,6 +1141,7 @@ function createGroupAssistant(options = {}) {
             });
 
             if (!saved || !saved.id) {
+             
               throw new Error(
                 'No se pudo confirmar el almacenamiento del mensaje en el chat general.'
               );
@@ -1243,18 +1247,43 @@ function createGroupAssistant(options = {}) {
     groupId,
     actorId,
     message,
+    conversationType = 'member',
+    adminOnly,
     signal,
     onChunk
   }) {
     if (typeof onChunk !== 'function') {
-      throw new Error('El receptor de fragmentos de LIRA no es válido.');
+      throw new Error(
+        'El receptor de fragmentos de LIRA no es válido.'
+      );
     }
+
+    if (
+      !['member', 'admin'].includes(conversationType)
+    ) {
+      throw new Error(
+        'El tipo de conversación de LIRA no es válido.'
+      );
+    }
+
+    if (
+      adminOnly !== undefined &&
+      typeof adminOnly !== 'boolean'
+    ) {
+      throw new Error(
+        'El contexto administrativo de LIRA no es válido.'
+      );
+    }
+
+    const useAdminContext =
+      conversationType === 'admin' ||
+      adminOnly === true;
 
     return processConversation({
       groupId,
       actorId,
       message,
-      adminOnly: false,
+      adminOnly: useAdminContext,
       onChunk,
       signal
     });
