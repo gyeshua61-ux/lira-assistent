@@ -1,3 +1,4 @@
+
 package com.lira.ai
 
 import android.os.Handler
@@ -59,6 +60,7 @@ object LiraLiveApi {
         history: List<LiraLiveMessage> = emptyList(),
         area: String = "informatica",
         groupId: String? = null,
+        conversationType: String = "member",
         onAssistantText: (String) -> Unit = {},
         onAudioChunk: (ByteArray) -> Unit,
         onComplete: () -> Unit,
@@ -81,7 +83,8 @@ object LiraLiveApi {
             text = cleanText,
             history = history,
             area = area,
-            groupId = groupId
+            groupId = groupId,
+            conversationType = conversationType
         )
 
         if (validationError != null) {
@@ -112,6 +115,7 @@ object LiraLiveApi {
                         history = history,
                         area = area,
                         groupId = groupId,
+                        conversationType = conversationType,
                         onAssistantText = onAssistantText,
                         onComplete = onComplete,
                         onError = onError,
@@ -138,6 +142,7 @@ object LiraLiveApi {
         history: List<LiraLiveMessage>,
         area: String,
         groupId: String?,
+        conversationType: String,
         onAssistantText: (String) -> Unit,
         onComplete: () -> Unit,
         onError: (String) -> Unit,
@@ -153,7 +158,8 @@ object LiraLiveApi {
                 text,
                 history,
                 area,
-                groupId
+                groupId,
+                conversationType
             )
 
             connection = URL(LIVE_ENDPOINT)
@@ -380,8 +386,7 @@ object LiraLiveApi {
             )
         }
     }
-
-    private fun extractChunk(rawData: String): String {
+        private fun extractChunk(rawData: String): String {
         return try {
             val json = JSONObject(rawData)
 
@@ -417,7 +422,8 @@ object LiraLiveApi {
         text: String,
         history: List<LiraLiveMessage>,
         area: String,
-        groupId: String?
+        groupId: String?,
+        conversationType: String
     ): String {
 
         val messages = JSONArray()
@@ -442,6 +448,7 @@ object LiraLiveApi {
             put("text", text)
             put("messages", messages)
             put("area", area)
+            put("conversationType", conversationType)
 
             if (area == "groups") {
                 put("groupId", groupId)
@@ -453,7 +460,8 @@ object LiraLiveApi {
         text: String,
         history: List<LiraLiveMessage>,
         area: String,
-        groupId: String?
+        groupId: String?,
+        conversationType: String
     ): String? {
 
         if (text.isBlank() || text.length > MAX_TEXT_LENGTH) {
@@ -462,6 +470,14 @@ object LiraLiveApi {
 
         if (area != "informatica" && area != "groups") {
             return "El área de LIRA no es válida."
+        }
+
+        if (conversationType != "member" && conversationType != "admin") {
+            return "El tipo de conversación de LIRA LIVE no es válido."
+        }
+
+        if (area != "groups" && conversationType != "member") {
+            return "El modo administrativo solo está disponible en Grupos."
         }
 
         if (area == "groups") {
