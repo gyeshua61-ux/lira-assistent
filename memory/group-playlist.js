@@ -339,6 +339,7 @@ async function setUserAuthorization(
     enabled
   };
 }
+
 async function setControllerAuthorization(
   actorId,
   groupId,
@@ -571,13 +572,14 @@ async function getListeningPreference(uid, groupId) {
       : 'IN_GROUP'
   };
 }
+
 async function updatePlayback(uid, groupId, command, payload = {}) {
   const actorId = validateUid(uid);
   const cleanGroupId = validateGroupId(groupId);
 
-  // Cualquier miembro puede controlar la reproducción compartida.
-  // Esto no concede permisos para modificar la biblioteca global.
-  await requireMember(actorId, cleanGroupId);
+  // Solo propietarios, administradores o miembros autorizados
+  // pueden controlar el estado de reproducción compartida.
+  await requireController(actorId, cleanGroupId);
 
   const allowedCommands = [
     'play',
