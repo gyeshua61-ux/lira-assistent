@@ -11,6 +11,7 @@ const { createChatRouter } = require('./api/chat-route');
 const adminRoute = require('./api/admin-route');
 const liraVoiceLibraryRoute = require('./api/lira-voice-library-route');
 const githubConnectRoute = require('./api/github-connect-route');
+const musicConnectRoute = require('./api/music-connect-route');
 const groupsRoute = require('./api/groups-route');
 const groupPlaylistRoute = require('./api/group-playlist-route');
 const groupGitHubRoute = require('./api/group-github-route');
@@ -300,6 +301,7 @@ app.use(
     }
   )
 );
+
 app.use('/api', apiLimiter);
 
 app.get('/', (req, res) => {
@@ -323,6 +325,9 @@ app.use('/api/voice', voiceRoute);
 
 // Conexión individual de GitHub.
 app.use('/api', githubConnectRoute);
+
+// Conexiones musicales individuales Spotify y SoundCloud.
+app.use('/api', musicConnectRoute);
 
 // API de conversaciones privadas.
 app.use('/api', privateChatRoute);
