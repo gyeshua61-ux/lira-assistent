@@ -1,3 +1,4 @@
+
 'use strict';
 
 const test = require('node:test');
@@ -225,6 +226,34 @@ test('el control acepta una orden admitida y reenvía su payload', async () => {
   assert.equal(received[2], 'play');
   assert.equal(received[3].trackId, TRACK_ID);
 });
+
+for (const action of ['previous', 'clear_queue']) {
+  test(`el control acepta la orden ${action} y la reenvía al almacén`, async () => {
+    let received;
+
+    mockStore({
+      updatePlayback: async (...args) => {
+        received = args;
+        return { status: 'playing', queue: [] };
+      }
+    });
+
+    const result = await request(
+      `/api/groups/${GROUP_ID}/playlist/control`,
+      {
+        method: 'POST',
+        body: jsonBody({ action })
+      }
+    );
+
+    assert.equal(result.status, 200);
+    assert.equal(result.body.success, true);
+    assert.equal(received[0], 'playlist-test-user');
+    assert.equal(received[1], GROUP_ID);
+    assert.equal(received[2], action);
+    assert.deepEqual(received[3], {});
+  });
+}
 
 test('el control rechaza órdenes desconocidas', async () => {
   let called = false;
