@@ -156,6 +156,7 @@ fun GroupScreen(
     var voiceReturnSection by remember { mutableStateOf("text") }
     var voiceReturnChannel by remember { mutableStateOf("general") }
     var voiceArea by remember { mutableStateOf("groups") }
+var voiceConversationType by remember { mutableStateOf("member") }
     var messageText by remember { mutableStateOf("") }
 
     var groupMusicLibrary by remember {
@@ -1871,20 +1872,22 @@ fun GroupScreen(
                         "voice" -> {
                             if (showLiraVoiceConversation) {
                                 LiraVoiceConversationScreen(
-                                    onBack = {
-                                        showLiraVoiceConversation = false
-                                        selectedSection = voiceReturnSection
-                                        selectedChannel = voiceReturnChannel
-                                    },
-                                    area = voiceArea,
-                                    groupId = selectedGroupId,
-                                    groupName = selectedGroup.name
-                                )
+    onBack = {
+        showLiraVoiceConversation = false
+        selectedSection = voiceReturnSection
+        selectedChannel = voiceReturnChannel
+    },
+    area = voiceArea,
+    groupId = selectedGroupId,
+    groupName = selectedGroup.name,
+    conversationType = voiceConversationType
+)
                             } else {
                                 VoiceChannelsSection(
                                     modifier = Modifier.weight(1f),
                                     onTalkToLira = {
-                                        showLiraVoiceConversation = true
+    voiceConversationType = "member"
+    showLiraVoiceConversation = true
                                     }
                                 )
                             }
@@ -1960,6 +1963,7 @@ fun GroupScreen(
                                             voiceReturnSection = "lira"
                                             voiceReturnChannel = selectedChannel
                                             voiceArea = "groups"
+                                            voiceConversationType = "admin"
                                             showLiraVoiceConversation = true
                                             selectedSection = "voice"
                                         }
@@ -2233,6 +2237,7 @@ fun GroupScreen(
                                             voiceReturnSection = "text"
                                             voiceReturnChannel = "lira"
                                             voiceArea = "groups"
+                                            voiceConversationType = "member"
                                             showLiraVoiceConversation = true
                                             selectedSection = "voice"
                                         }
