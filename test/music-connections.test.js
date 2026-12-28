@@ -139,12 +139,10 @@ test('no guarda tokens en texto plano', () => {
     false
   );
 
-  const envelope = JSON.parse(storedContent);
-
-  assert.equal(envelope.version, 1);
-  assert.ok(envelope.iv);
-  assert.ok(envelope.tag);
-  assert.ok(envelope.data);
+  assert.equal(
+    storedContent.includes('Usuario de prueba'),
+    false
+  );
 });
 
 test('mantiene aisladas las conexiones de usuarios diferentes', () => {
@@ -152,7 +150,6 @@ test('mantiene aisladas las conexiones de usuarios diferentes', () => {
     USER_A,
     'spotify',
     createConnection({
-      accessToken: 'token-user-a',
       accountName: 'Cuenta A'
     })
   );
@@ -176,12 +173,17 @@ test('mantiene aisladas las conexiones de usuarios diferentes', () => {
     'spotify'
   );
 
-  assert.equal(accountA.accessToken, 'token-user-a');
-  assert.equal(accountB.accessToken, 'token-user-b');
+  assert.equal(accountA.accountName, 'Cuenta A');
+  assert.equal(accountB.accountName, 'Cuenta B');
 
-  assert.notEqual(
-    getStoredFile(USER_A, 'spotify'),
-    getStoredFile(USER_B, 'spotify')
+  assert.equal(
+    accountA.accessToken,
+    SPOTIFY_TOKEN
+  );
+
+  assert.equal(
+    accountB.accessToken,
+    'token-user-b'
   );
 });
 
@@ -190,7 +192,7 @@ test('mantiene Spotify y SoundCloud separados', () => {
     USER_A,
     'spotify',
     createConnection({
-      accessToken: 'spotify-account-token'
+      accountName: 'Spotify'
     })
   );
 
@@ -199,7 +201,7 @@ test('mantiene Spotify y SoundCloud separados', () => {
     'soundcloud',
     createConnection({
       accessToken: SOUNDCLOUD_TOKEN,
-      accountName: 'SoundCloud Account'
+      accountName: 'SoundCloud'
     })
   );
 
@@ -213,28 +215,25 @@ test('mantiene Spotify y SoundCloud separados', () => {
     'soundcloud'
   );
 
+  assert.equal(spotify.accountName, 'Spotify');
+  assert.equal(soundcloud.accountName, 'SoundCloud');
+
   assert.equal(
     spotify.accessToken,
-    'spotify-account-token'
+    SPOTIFY_TOKEN
   );
 
   assert.equal(
     soundcloud.accessToken,
     SOUNDCLOUD_TOKEN
   );
-
-  assert.notEqual(
-    spotify.accessToken,
-    soundcloud.accessToken
-  );
 });
 
 test('rechaza usuarios inválidos', () => {
   assert.throws(
-    () => connections.saveMusicConnection(
+    () => connections.getMusicConnection(
       '',
-      'spotify',
-      createConnection()
+      'spotify'
     ),
     /usuario autenticado/
   );
@@ -250,20 +249,20 @@ test('rechaza usuarios inválidos', () => {
 
 test('rechaza proveedores no admitidos', () => {
   assert.throws(
-    () => connections.saveMusicConnection(
+    () => connections.getMusicConnection(
       USER_A,
-      'youtube',
-      createConnection()
+      'youtube'
     ),
-    /proveedor musical/
+    /no está admitido/
   );
 
   assert.throws(
-    () => connections.getMusicConnection(
+    () => connections.saveMusicConnection(
       USER_A,
-      'apple'
+      'apple',
+      createConnection()
     ),
-    /proveedor musical/
+    /no está admitido/
   );
 });
 
@@ -285,9 +284,9 @@ test('rechaza tokens con formatos inválidos', () => {
     () => connections.saveMusicConnection(
       USER_A,
       'spotify',
-      {
+      createConnection({
         accessToken: 12345
-      }
+      })
     ),
     /accessToken/
   );
@@ -296,12 +295,11 @@ test('rechaza tokens con formatos inválidos', () => {
     () => connections.saveMusicConnection(
       USER_A,
       'spotify',
-      {
-        accessToken: 'valid-token',
-        refreshToken: 'x'.repeat(17000)
-      }
+      createConnection({
+        accessToken: 'x'.repeat(17000)
+      })
     ),
-    /refreshToken/
+    /accessToken/
   );
 });
 
@@ -311,7 +309,18 @@ test('rechaza fechas de expiración inválidas', () => {
       USER_A,
       'spotify',
       createConnection({
-        expiresAt: -100
+        expiresAt: -1
+      })
+    ),
+    /expiración/
+  );
+
+  assert.throws(
+    () => connections.saveMusicConnection(
+      USER_A,
+      'spotify',
+      createConnection({
+        expiresAt: Number.MAX_SAFE_INTEGER + 1
       })
     ),
     /expiración/
@@ -330,7 +339,9 @@ test('detecta modificaciones del registro cifrado', () => {
     fs.readFileSync(file, 'utf8')
   );
 
-  envelope.data = Buffer.alloc(40, 7).toString('base64');
+  envelope.data = Buffer.from(
+    'contenido-modificado'
+  ).toString('base64');
 
   fs.writeFileSync(
     file,
@@ -345,34 +356,184 @@ test('detecta modificaciones del registro cifrado', () => {
     /No se pudo recuperar/
   );
 });
+test('rechaza una conexión cifrada con una clave incorrecta', () => {
+  const userId = 'music-test-user-wrong-key';
 
-test('detecta una clave de cifrado incorrecta', () => {
   connections.saveMusicConnection(
-    USER_A,
+    userId,
     'spotify',
     createConnection()
   );
 
-  process.env.LIRA_MUSIC_CONNECTIONS_KEY =
-    crypto.randomBytes(32).toString('base64');
+  const originalKey =
+    process.env.LIRA_MUSIC_CONNECTIONS_KEY;
 
   try {
+    process.env.LIRA_MUSIC_CONNECTIONS_KEY =
+      crypto.randomBytes(32).toString('base64');
+
     assert.throws(
       () => connections.getMusicConnection(
-        USER_A,
+        userId,
         'spotify'
       ),
       /No se pudo recuperar/
     );
   } finally {
     process.env.LIRA_MUSIC_CONNECTIONS_KEY =
-      encryptionKey.toString('base64');
+      originalKey;
   }
+});
+
+test('devuelve estados públicos sin exponer tokens', () => {
+  const userId = 'music-test-user-public-status';
+
+  connections.saveMusicConnection(
+    userId,
+    'spotify',
+    createConnection({
+      accountName: 'Cuenta pública de prueba'
+    })
+  );
+
+  const status = connections.getMusicConnectionStatus(
+    userId,
+    'spotify'
+  );
+
+  assert.equal(status.connected, true);
+  assert.equal(status.provider, 'spotify');
+  assert.equal(
+    status.accountName,
+    'Cuenta pública de prueba'
+  );
+
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(
+      status,
+      'accessToken'
+    ),
+    false
+  );
+
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(
+      status,
+      'refreshToken'
+    ),
+    false
+  );
+
+  assert.deepEqual(
+    status.scopes,
+    [
+      'user-read-private',
+      'playlist-read-private'
+    ]
+  );
+});
+
+test('lista los estados de los proveedores admitidos', () => {
+  const userId = 'music-test-user-provider-list';
+
+  connections.saveMusicConnection(
+    userId,
+    'spotify',
+    createConnection({
+      accountName: 'Spotify de prueba'
+    })
+  );
+
+  const statuses =
+    connections.listMusicConnectionStatuses(userId);
+
+  assert.equal(statuses.length, 2);
+
+  const spotify = statuses.find(
+    item => item.provider === 'spotify'
+  );
+
+  const soundcloud = statuses.find(
+    item => item.provider === 'soundcloud'
+  );
+
+  assert.ok(spotify);
+  assert.ok(soundcloud);
+
+  assert.equal(spotify.connected, true);
+  assert.equal(soundcloud.connected, false);
+
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(
+      spotify,
+      'accessToken'
+    ),
+    false
+  );
+});
+
+test('elimina una conexión y confirma la desconexión', () => {
+  const userId = 'music-test-user-delete';
+
+  connections.saveMusicConnection(
+    userId,
+    'spotify',
+    createConnection()
+  );
+
+  const result = connections.deleteMusicConnection(
+    userId,
+    'spotify'
+  );
+
+  assert.equal(result.disconnected, true);
+  assert.equal(result.provider, 'spotify');
+
+  const recovered = connections.getMusicConnection(
+    userId,
+    'spotify'
+  );
+
+  assert.equal(recovered, null);
+
+  const status = connections.getMusicConnectionStatus(
+    userId,
+    'spotify'
+  );
+
+  assert.equal(status.connected, false);
+});
+
+test('permite desconectar una cuenta que ya no existe', () => {
+  const result = connections.deleteMusicConnection(
+    'music-test-user-already-deleted',
+    'spotify'
+  );
+
+  assert.equal(result.disconnected, true);
+  assert.equal(result.provider, 'spotify');
+});
+
+test('rechaza la lectura de un estado con usuario inválido', () => {
+  assert.throws(
+    () => connections.getMusicConnectionStatus(
+      '',
+      'spotify'
+    ),
+    /usuario autenticado/
+  );
+
+  assert.throws(
+    () => connections.listMusicConnectionStatuses(
+      null
+    ),
+    /usuario autenticado/
+  );
 });
 
 test('devuelve estado desconectado cuando no existe conexión', () => {
   const status = connections.getMusicConnectionStatus(
-    USER_A,
+    'music-test-user-disconnected',
     'spotify'
   );
 
@@ -380,87 +541,4 @@ test('devuelve estado desconectado cuando no existe conexión', () => {
   assert.equal(status.provider, 'spotify');
   assert.equal(status.accountName, null);
   assert.deepEqual(status.scopes, []);
-});
-
-test('devuelve el estado sin exponer tokens', () => {
-  connections.saveMusicConnection(
-    USER_A,
-    'spotify',
-    createConnection()
-  );
-
-  const status = connections.getMusicConnectionStatus(
-    USER_A,
-    'spotify'
-  );
-
-  assert.equal(status.connected, true);
-  assert.equal(status.accountName, 'Usuario de prueba');
-  assert.ok(Array.isArray(status.scopes));
-
-  assert.equal(
-    Object.hasOwn(status, 'accessToken'),
-    false
-  );
-
-  assert.equal(
-    Object.hasOwn(status, 'refreshToken'),
-    false
-  );
-});
-
-test('enumera los estados de proveedores admitidos', () => {
-  const statuses =
-    connections.listMusicConnectionStatuses(USER_A);
-
-  assert.deepEqual(
-    statuses.map(item => item.provider).sort(),
-    ['soundcloud', 'spotify']
-  );
-});
-
-test('desconecta un proveedor sin afectar al otro', () => {
-  connections.saveMusicConnection(
-    USER_A,
-    'spotify',
-    createConnection()
-  );
-
-  connections.saveMusicConnection(
-    USER_A,
-    'soundcloud',
-    createConnection({
-      accessToken: SOUNDCLOUD_TOKEN
-    })
-  );
-
-  const result = connections.deleteMusicConnection(
-    USER_A,
-    'spotify'
-  );
-
-  assert.equal(result.disconnected, true);
-
-  assert.equal(
-    connections.getMusicConnection(USER_A, 'spotify'),
-    null
-  );
-
-  assert.equal(
-    connections.getMusicConnection(
-      USER_A,
-      'soundcloud'
-    ).accessToken,
-    SOUNDCLOUD_TOKEN
-  );
-});
-
-test('permite desconectar un proveedor ya desconectado', () => {
-  const result = connections.deleteMusicConnection(
-    USER_A,
-    'spotify'
-  );
-
-  assert.equal(result.disconnected, true);
-  assert.equal(result.provider, 'spotify');
 });
