@@ -6,6 +6,7 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const tools = require('../tools');
 const memory = require('../memory');
 const memoryStore = require('../memory/store');
+const playlistAgent = require('./playlist-agent');
 
 const groupToolContext = new AsyncLocalStorage();
 
@@ -67,6 +68,7 @@ const PUBLISH_GROUP_MESSAGE_TOOL = Object.freeze({
 });
 
 const TOOL_SCHEMAS = Object.freeze([
+  ...playlistAgent.getPlaylistToolDefinitions(),
   {
     type: 'function',
     function: {
@@ -208,6 +210,7 @@ const TOOL_SCHEMAS = Object.freeze([
       }
     }
   },
+ 
   {
     type: 'function',
     function: {
@@ -445,6 +448,20 @@ function requireUserId(userId) {
 }
 
 async function executeTool(name, args = {}, userId) {
+  if ([
+    'listPlaylistFolders',
+    'createPlaylistFolder',
+    'searchPlaylistTracks',
+    'listPlaylistTracks'
+  ].includes(name)) {
+    const context = groupToolContext.getStore();
+
+    return playlistAgent.executePlaylistTool(name, args, {
+      userId,
+      groupContext: context || null
+    });
+  }
+
   if (name === 'searchGroupMusic') {
     const context = groupToolContext.getStore();
 
@@ -596,7 +613,7 @@ async function executeTool(name, args = {}, userId) {
 
     case 'readGitHubFile': {
       validateArguments(args, ['owner', 'repo', 'filePath', 'branch']);
-
+      
       const owner = validateText(args.owner, 'owner', 100);
       const repo = validateText(args.repo, 'repo', 100);
       const filePath = validateText(args.filePath, 'filePath', 1000);
@@ -801,7 +818,7 @@ async function executeTool(name, args = {}, userId) {
           item => item.projectId === projectId
         );
       }
-
+     
       if (query) {
         const search = query.toLowerCase();
 
@@ -987,7 +1004,3 @@ module.exports = {
   executeTool,
   runWithToolContext
 };
- 
- 
-
-      
