@@ -12,6 +12,8 @@ const LIVE_MAX_TEXT_LENGTH = 10000;
 const LIVE_MAX_HISTORY_MESSAGES = 30;
 const LIVE_MAX_HISTORY_MESSAGE_LENGTH = 10000;
 
+const LIVE_CONVERSATION_TYPES = ['member', 'admin'];
+
 function createVoiceRouter({
   voiceService,
   createConversationToken = null,
@@ -402,7 +404,21 @@ function createVoiceRouter({
           groupId = body.groupId.trim();
         }
 
-        const text =
+        const conversationType =
+          body.conversationType === undefined
+            ? 'member'
+            : body.conversationType;
+
+        if (
+          !LIVE_CONVERSATION_TYPES.includes(conversationType) ||
+          (area !== 'groups' && conversationType !== 'member')
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: 'El tipo de conversación solicitado no es válido.'
+          });
+        }
+                const text =
           typeof body.text === 'string'
             ? body.text.trim()
             : '';
@@ -476,13 +492,14 @@ function createVoiceRouter({
         if (controller.signal.aborted) return;
 
         logLive('request_started', {
-          messageCount: messages.length
+          messageCount: messages.length,
+          conversationType
         });
 
         /*
-         * El método streamCustomLlm se implementará en el
-         * archivo 5. La ruta no divide respuestas completas
-         * para simular streaming.
+         * Streaming real de LIRA.
+         * El tipo de conversación se transmite al servicio.
+         * La autorización administrativa se verifica en backend.
          */
         if (useSse) {
           if (
@@ -498,7 +515,8 @@ function createVoiceRouter({
 
           await sendSse('start', {
             requestId,
-            area
+            area,
+            conversationType
           });
 
           const result = await voiceService.streamCustomLlm({
@@ -508,6 +526,7 @@ function createVoiceRouter({
             },
             area,
             groupId,
+            conversationType,
             signal: controller.signal,
             onChunk: async chunk => {
               if (
@@ -554,12 +573,14 @@ function createVoiceRouter({
           });
 
           logLive('stream_completed', {
-            responseCharacters: finalText.length
+            responseCharacters: finalText.length,
+            conversationType
           });
 
           return res.end();
         }
-                /*
+
+        /*
          * Respuesta JSON compatible con clientes anteriores.
          */
         if (useJson) {
