@@ -1,4 +1,3 @@
-
 'use strict';
 
 const express = require('express');
@@ -18,8 +17,10 @@ const PLAYBACK_ACTIONS = new Set([
   'resume',
   'seek',
   'next',
+  'previous',
   'stop',
-  'enqueue'
+  'enqueue',
+  'clear_queue'
 ]);
 
 const CONNECTED_PROVIDERS = new Set([
@@ -152,8 +153,6 @@ function serializeTrack(track) {
 // BIBLIOTECA MUSICAL COMPARTIDA
 // ============================================================
 
-// Lista las carpetas públicas/compartidas de Playlist.
-// La membresía del grupo se comprueba en el almacén.
 router.get(
   '/groups/:groupId/playlist/folders',
   (req, res) => {
@@ -176,8 +175,6 @@ router.get(
   }
 );
 
-// Lista las canciones de una carpeta compartida.
-// Esta ruta admite el máximo de 500 canciones por carpeta.
 router.get(
   '/groups/:groupId/playlist/folders/:folderId/tracks',
   (req, res) => {
@@ -208,8 +205,6 @@ router.get(
 );
 
 // Compatibilidad con la pantalla Android existente.
-// Devuelve canciones globales, no una colección duplicada
-// dentro del grupo.
 router.get(
   '/groups/:groupId/playlist/library',
   (req, res) => {
@@ -425,9 +420,6 @@ router.patch(
 // PROTECCIÓN DE LA BIBLIOTECA GLOBAL
 // ============================================================
 
-// No se permite borrar canciones desde Grupos.
-// La eliminación corresponde exclusivamente al propietario
-// desde la administración de Playlist.
 router.delete(
   '/groups/:groupId/playlist/tracks/:trackId',
   (req, res) =>
@@ -440,8 +432,6 @@ router.delete(
     )
 );
 
-// No se permite subir archivos directamente al grupo.
-// La carga se realiza desde Playlist Web.
 router.post(
   '/groups/:groupId/playlist/tracks',
   async (req, res) => {
