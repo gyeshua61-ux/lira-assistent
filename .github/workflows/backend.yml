@@ -60,6 +60,7 @@ jobs:
           node --check api/chat-route.js
           node --check api/github.js
           node --check api/github-connect-route.js
+          node --check api/music-connect-route.js
           node --check api/group-github-route.js
           node --check api/groups-route.js
           node --check api/group-playlist-route.js
@@ -71,6 +72,7 @@ jobs:
           node --check brain/ai-stream.js
           node --check brain/chat.js
           node --check integrations/github-connections.js
+          node --check integrations/music-connections.js
           node --check integrations/group-github.js
           node --check lira-group-assistant.js
           node --check memory/groups.js
@@ -85,6 +87,8 @@ jobs:
           node --check test/lira-voice-library.test.js
           node --check test/group-playlist.test.js
           node --check test/playlist.test.js
+          node --check test/music-connections.test.js
+          node --check test/music-connect-route.test.js
 
       - name: Ejecutar pruebas del regulador de API
         run: node --test test/api-regulator.test.js
@@ -106,3 +110,9 @@ jobs:
 
       - name: Ejecutar pruebas de biblioteca independiente LIRA Playlist
         run: node --test test/playlist.test.js
+
+      - name: Ejecutar pruebas de conexiones musicales cifradas
+        run: node --test test/music-connections.test.js
+
+      - name: Ejecutar pruebas de rutas OAuth musicales
+        run: node --test test/music-connect-route.test.js
