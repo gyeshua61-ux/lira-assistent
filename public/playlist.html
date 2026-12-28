@@ -727,7 +727,6 @@ main{padding-top:30px}
 .provider-action:hover{
  background:#ffffff25;
 }
-
 /* =====================================================
    IDENTIDAD VISUAL DE CADA SERVICIO
 ===================================================== */
@@ -1346,7 +1345,6 @@ main{padding-top:30px}
 </section>
 
 </main>
-
 <!-- =====================================================
      REPRODUCTOR FIJO
 ===================================================== -->
@@ -1423,6 +1421,7 @@ import {
  getAuth,
  onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { createMusicConnections } from "./music-connections.js";
 
 const firebaseConfig = {
  apiKey:"AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",
@@ -1540,6 +1539,38 @@ function setStatus(message, warning = false) {
  element.classList.toggle("warning",warning);
 }
 
+/* =====================================================
+   CONEXIONES MUSICALES EXTERNAS
+===================================================== */
+
+const musicConnections = createMusicConnections({
+ apiRequest,
+ showToast,
+ setStatus
+});
+
+function resetMusicConnectionUI() {
+ const providers = [
+  {provider:"spotify",stateId:"spotifyState"},
+  {provider:"soundcloud",stateId:"soundcloudState"}
+ ];
+
+ for (const item of providers) {
+  const button = document.querySelector(
+   `[data-provider="${item.provider}"]`
+  );
+  const status = $(item.stateId);
+
+  if (button) {
+   button.dataset.connected = "false";
+   button.disabled = false;
+   button.textContent = "Vincular cuenta ↗";
+  }
+
+  if (status) status.textContent = "No vinculado";
+ }
+}
+
 function escapeHTML(value) {
  return String(value ?? "").replace(/[&<>"']/g,char=>({
   "&":"&amp;",
@@ -1584,6 +1615,7 @@ onAuthStateChanged(auth,async user=>{
   state.currentFolder = null;
   state.tracks = [];
 
+  resetMusicConnectionUI();
   renderFolders();
 
   setStatus(
@@ -1598,6 +1630,16 @@ onAuthStateChanged(auth,async user=>{
   state.token = await user.getIdToken();
   setStatus("Sesión activa. Cargando tu biblioteca musical.");
   await loadFolders();
+
+  const callbackResult = new URLSearchParams(
+   window.location.search
+  ).get("result");
+
+  musicConnections.handleCallback();
+
+  if (callbackResult !== "success") {
+   await musicConnections.load();
+  }
  } catch(error) {
   setStatus(error.message,true);
   showToast(error.message);
@@ -1610,8 +1652,7 @@ onAuthStateChanged(auth,async user=>{
 
 async function loadFolders() {
  if (!state.token) return;
-
- try {
+  try {
   state.loading = true;
 
   const data = await apiRequest("/playlist/folders?limit=200");
@@ -1916,7 +1957,7 @@ $("openConnectButton").addEventListener("click",()=>{
 function updatePlayer(track) {
  $("playerTitle").textContent = getTrackName(track);
  $("playerArtist").textContent = getTrackArtist(track);
- $("playButton").textContent = "Ⅱ";
+  $("playButton").textContent = "Ⅱ";
 }
 
 async function playTrack(track) {
@@ -2176,7 +2217,9 @@ $("closeInfoButton").addEventListener("click",()=>{
  $("infoModal").classList.remove("open");
 });
 
-document.querySelectorAll("[data-provider]").forEach(button=>{
+document.querySelectorAll(
+ "[data-provider]:not([data-provider=\"spotify\"]):not([data-provider=\"soundcloud\"])"
+).forEach(button=>{
  button.addEventListener("click",()=>{
   const provider = button.dataset.provider;
   const info = providerInfo[provider];
@@ -2216,6 +2259,8 @@ window.addEventListener("beforeunload",()=>{
  if (state.objectUrl) {
   URL.revokeObjectURL(state.objectUrl);
  }
+
+ musicConnections.destroy();
 });
 
 /* =====================================================
