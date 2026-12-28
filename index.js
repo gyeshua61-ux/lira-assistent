@@ -1,3 +1,4 @@
+
 'use strict';
 
 require('dotenv').config();
@@ -151,6 +152,8 @@ const voiceService = createVoiceService({
     actorId,
     message,
     history,
+    conversationType = 'member',
+    adminOnly,
     signal,
     onChunk
   }) => {
@@ -167,6 +170,8 @@ const voiceService = createVoiceService({
       actorId,
       message,
       history,
+      conversationType,
+      adminOnly,
       signal,
       onChunk
     });
@@ -214,6 +219,7 @@ app.use(helmet({
       ],
 
       workerSrc: [
+       
         "'self'",
         'blob:'
       ],
