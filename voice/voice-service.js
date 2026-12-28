@@ -1,8 +1,10 @@
+
 'use strict';
 
 const MAX_MESSAGE_LENGTH = 10000;
 const MAX_HISTORY_MESSAGES = 30;
 const MAX_HISTORY_CONTENT_LENGTH = 10000;
+const LIVE_CONVERSATION_TYPES = ['member', 'admin'];
 
 function createVoiceService({
   config,
@@ -114,6 +116,17 @@ function createVoiceService({
     }
 
     return user.uid.trim();
+  }
+
+  function validateConversationType(conversationType = 'member') {
+    if (!LIVE_CONVERSATION_TYPES.includes(conversationType)) {
+      throw createServiceError(
+        'El tipo de conversación LIVE no es válido.',
+        400
+      );
+    }
+
+    return conversationType;
   }
 
   function getLastUserTurn(messages) {
@@ -299,11 +312,6 @@ function createVoiceService({
     };
   }
 
-  /*
-   * Compatibilidad PCM con clientes anteriores.
-   * LIRA LIVE Android utilizará el streaming textual
-   * y la síntesis local del dispositivo.
-   */
   async function streamSpeech({
     text,
     signal,
@@ -398,9 +406,9 @@ function createVoiceService({
     messages,
     user,
     area = 'informatica',
-    
     groupId = null,
-    adminOnly = false,
+    conversationType = 'member',
+    adminOnly,
     signal
   } = {}) {
     validateUser(user);
@@ -449,11 +457,15 @@ function createVoiceService({
         );
       }
 
+      const resolvedType = validateConversationType(
+        adminOnly === true ? 'admin' : conversationType
+      );
+
       const result = await processGroupMessage({
         groupId,
         actorId: user.uid,
         message: turn.message,
-        adminOnly: adminOnly === true
+        adminOnly: resolvedType === 'admin'
       });
 
       checkCancellation(signal);
@@ -494,20 +506,12 @@ function createVoiceService({
     };
   }
 
-  /*
-   * Streaming REAL del cerebro de LIRA.
-   *
-   * Los fragmentos llegan directamente desde el motor
-   * de IA. No se espera a completar la respuesta para
-   * dividirla artificialmente.
-   *
-   * La voz se sintetiza localmente en Android.
-   */
   async function streamCustomLlm({
     messages,
     user,
     area = 'informatica',
     groupId = null,
+    conversationType = 'member',
     signal,
     onChunk
   } = {}) {
@@ -526,6 +530,7 @@ function createVoiceService({
 
     let streamProcessor;
     let processorArguments;
+    let resolvedConversationType = 'member';
 
     if (area === 'informatica') {
       if (typeof processInformaticaMessageStream !== 'function') {
@@ -558,6 +563,9 @@ function createVoiceService({
         );
       }
 
+      resolvedConversationType =
+        validateConversationType(conversationType);
+
       if (typeof processGroupMessageStream !== 'function') {
         throw createServiceError(
           'El streaming de LIRA Grupos todavía no está conectado.',
@@ -572,6 +580,8 @@ function createVoiceService({
         actorId: user.uid,
         message: turn.message,
         history: turn.history,
+        conversationType: resolvedConversationType,
+        adminOnly: resolvedConversationType === 'admin',
         signal,
         onChunk
       }];
@@ -606,10 +616,6 @@ function createVoiceService({
       checkCancellation(signal);
     };
 
-    /*
-     * Sustituimos el callback por el protegido para
-     * comprobar cancelación y longitud de respuesta.
-     */
     if (area === 'informatica') {
       processorArguments[3] = guardedOnChunk;
     } else {
@@ -647,11 +653,6 @@ function createVoiceService({
       );
     }
 
-    /*
-     * El motor puede devolver el texto completo aunque
-     * sus fragmentos ya hayan sido enviados.
-     * No volvemos a transmitirlo para evitar duplicados.
-     */
     return {
       text: normalizedText,
       model: 'lira',
@@ -659,14 +660,12 @@ function createVoiceService({
     };
   }
 
-  /*
-   * Compatibilidad con el flujo PCM anterior.
-   */
   async function respondLive({
     messages,
     user,
     area = 'informatica',
     groupId = null,
+    conversationType = 'member',
     signal,
     onAudioChunk
   } = {}) {
@@ -687,6 +686,7 @@ function createVoiceService({
       user,
       area,
       groupId,
+      conversationType,
       signal
     });
 
