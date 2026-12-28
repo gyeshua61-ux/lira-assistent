@@ -208,7 +208,8 @@ app.use(helmet({
 
       styleSrc: [
         "'self'",
-        "'unsafe-inline'"
+        "'unsafe-inline'",
+        'https://fonts.googleapis.com'
       ],
 
       workerSrc: [
@@ -245,12 +246,14 @@ app.use(helmet({
 
       fontSrc: [
         "'self'",
-        'data:'
+        'data:',
+        'https://fonts.gstatic.com'
       ],
 
       mediaSrc: [
         "'self'",
-        'blob:'
+        'blob:',
+        'https://res.cloudinary.com'
       ]
     }
   }
