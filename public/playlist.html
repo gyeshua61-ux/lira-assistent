@@ -7,25 +7,461 @@
 <title>LIRA Playlist — Tu universo musical</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#090a10;--surface:#11131d;--surface2:#191c29;--surface3:#222638;--line:#ffffff12;--text:#f6f5fb;--muted:#969bad;--violet:#b7a0ff;--violet2:#7854df;--cyan:#83d9d4;--radius:24px}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 10% -5%,#513d802e,transparent 38%),radial-gradient(ellipse at 90% 15%,#245d6320,transparent 32%),var(--bg);color:var(--text);font-family:"DM Sans",sans-serif}button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--violet);outline-offset:3px}.app{max-width:1680px;margin:auto;padding:0 clamp(14px,3vw,46px) 130px}
-header{height:82px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;background:#090a10d9;backdrop-filter:blur(24px);margin:0 calc(clamp(14px,3vw,46px)*-1);padding:0 clamp(14px,3vw,46px)}
-.brand{display:flex;align-items:center;gap:13px;font:700 13px "Space Grotesk";letter-spacing:3px}.brand-mark{width:43px;height:43px;border-radius:15px;display:grid;place-items:center;color:#16131e;background:linear-gradient(145deg,#f7f4ff,#aaa1c4);font-size:25px;box-shadow:0 8px 30px #0008}.header-actions{display:flex;align-items:center;gap:10px}.btn{border:1px solid var(--line);border-radius:14px;padding:12px 17px;background:#ffffff08;color:var(--text);font-weight:600;font-size:12px;transition:.2s}.btn:hover{transform:translateY(-2px);border-color:#b7a0ff66;background:#ffffff12}.btn.primary{border:0;background:linear-gradient(115deg,#a78af7,#6948c9);box-shadow:0 10px 30px #7854df40}.btn.ghost{background:transparent}.connect-btn{display:flex;align-items:center;gap:9px;border-color:#b7a0ff55;background:#8e6be51c;color:#eee8ff}.connect-btn span{font-size:18px}
-main{padding-top:30px}.hero{position:relative;isolation:isolate;overflow:hidden;min-height:300px;padding:clamp(28px,5vw,64px);border:1px solid #ffffff17;border-radius:32px;background:linear-gradient(112deg,#29213f 0%,#1a2635 58%,#121722 100%);display:flex;align-items:center;justify-content:space-between;gap:30px;box-shadow:0 28px 90px #0006}.hero:before{content:"";position:absolute;z-index:-1;width:440px;height:440px;border-radius:50%;right:4%;top:-55%;background:radial-gradient(circle,#b7a0ff35,transparent 68%);filter:blur(8px)}.hero:after{content:"♫";position:absolute;z-index:-1;right:10%;bottom:-125px;font:700 clamp(220px,30vw,390px) "Space Grotesk";color:#ffffff09;transform:rotate(-12deg)}.eyebrow{color:#c9baff;font-size:10px;letter-spacing:3px;font-weight:700;text-transform:uppercase}.hero h1{font:600 clamp(38px,6vw,76px)/.99 "Space Grotesk";letter-spacing:-.065em;max-width:760px;margin:17px 0}.hero p{color:#c1c4d1;max-width:530px;font-size:14px;line-height:1.7;margin:0}.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:25px}.hero-art{width:min(30vw,290px);aspect-ratio:1;flex-shrink:0;border-radius:32px;display:grid;place-items:center;background:linear-gradient(145deg,#ffffff20,#ffffff03);border:1px solid #ffffff22;box-shadow:inset 0 1px #ffffff25,0 25px 70px #0005;transform:rotate(5deg)}.hero-art-inner{width:75%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e3d9ff,#8d72ce 32%,#352b50 70%);display:grid;place-items:center;box-shadow:0 0 70px #b7a0ff45}.hero-art-inner:after{content:"L";width:28%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:#171421;color:#eee8ff;font:700 35px "Space Grotesk"}
-.status{margin:18px 0;padding:13px 17px;border:1px solid #b7a0ff25;border-radius:15px;background:#8f70d51a;color:#d9cdfb;font-size:12px;line-height:1.6}.status.warning{border-color:#d8a95a44;background:#d8a95a12;color:#f0d9aa}
-.workspace{display:grid;grid-template-columns:250px minmax(0,1fr);gap:22px;margin-top:22px}.sidebar,.panel,.manager{border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(145deg,#151823ed,#10121aeb);box-shadow:0 20px 65px #0003;backdrop-filter:blur(18px)}.sidebar{padding:20px;height:max-content;position:sticky;top:100px}.side-label{font-size:10px;color:#777e92;letter-spacing:2px;font-weight:700;margin:7px 10px 15px}.nav{display:grid;gap:7px}.nav button{border:0;text-align:left;border-radius:14px;background:transparent;color:#b7bdcd;padding:15px;font-size:13px;display:flex;align-items:center;gap:13px;transition:.2s}.nav button .nav-icon{width:25px;text-align:center;color:#b9a4ff;font-size:18px}.nav button:hover,.nav button.active{background:linear-gradient(100deg,#9874e52b,#9874e508);color:white}.sidebar-note{margin:25px 8px 5px;padding:15px;border:1px solid var(--line);border-radius:16px;color:#9299ac;font-size:10px;line-height:1.7}
-.panel{padding:clamp(17px,2.5vw,30px);min-width:0;min-height:430px}.panel-top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:23px}.panel-top h2{font:600 24px "Space Grotesk";letter-spacing:-.04em;margin:0}.panel-top p{color:var(--muted);font-size:11px;margin:6px 0 0}.search{width:min(100%,330px);border:1px solid var(--line);border-radius:14px;background:#080a10;color:white;padding:13px 16px}.folder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:15px}.folder-card{position:relative;overflow:hidden;min-height:185px;text-align:left;border:1px solid #ffffff12;border-radius:21px;padding:19px;background:linear-gradient(145deg,#25283a,#171a25 78%);color:white;transition:transform .24s,border-color .24s,box-shadow .24s}.folder-card:before{content:"";position:absolute;width:150px;height:150px;right:-50px;bottom:-75px;border-radius:50%;background:#a78af72a;filter:blur(8px)}.folder-card:hover{transform:translateY(-5px);border-color:#b7a0ff77;box-shadow:0 18px 42px #0006}.folder-symbol{width:52px;height:52px;border-radius:17px;display:grid;place-items:center;font-size:23px;background:linear-gradient(145deg,#7157a8,#302743);box-shadow:inset 0 1px #ffffff35;margin-bottom:20px}.folder-card strong,.folder-card small{position:relative;display:block}.folder-card strong{font-size:14px;overflow-wrap:anywhere}.folder-card small{font-size:10px;line-height:1.7;color:#a5aabd;margin-top:8px}
-.track-list{display:grid;gap:8px}.track{display:flex;align-items:center;gap:13px;padding:11px;border:1px solid transparent;border-radius:16px;background:#ffffff06;transition:.2s;min-width:0}.track:hover{background:#9b7ae51b;border-color:#b7a0ff33}.track-art{width:51px;height:51px;flex-shrink:0;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#5b4a7b,#242033);font-size:20px}.track-meta{flex:1;min-width:0}.track-meta strong{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track-meta small{display:block;color:#989fb1;font-size:10px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track-actions{display:flex;gap:6px}.icon-btn{width:38px;height:38px;border:1px solid var(--line);border-radius:12px;background:#ffffff08;color:white}.icon-btn:hover{border-color:#b7a0ff66}.icon-btn.danger{color:#ffadb8}.empty{padding:55px 20px;text-align:center;border:1px dashed #ffffff24;border-radius:20px;color:#9299aa;font-size:12px;line-height:1.8}.empty strong{display:block;color:#f1eff8;font:600 18px "Space Grotesk";margin-bottom:8px}
-.manager{margin-top:20px;padding:23px}.manager h3{font:600 19px "Space Grotesk";margin:0 0 7px}.manager p{color:#9ba2b4;font-size:11px;line-height:1.6;margin:0 0 18px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form-grid .wide{grid-column:1/-1}.form-grid label{display:block;color:#aeb4c4;font-size:10px;margin-bottom:7px}.form-grid input{width:100%;padding:13px;border:1px solid var(--line);border-radius:13px;background:#090b12;color:white}.manager-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}.owner-tools{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px}
-.player{position:fixed;z-index:25;left:50%;bottom:14px;transform:translateX(-50%);width:min(1150px,calc(100% - 28px));display:grid;grid-template-columns:minmax(180px,1fr) auto minmax(180px,1fr);align-items:center;gap:18px;padding:13px 18px;border:1px solid #ffffff20;border-radius:22px;background:#171923eF;backdrop-filter:blur(25px);box-shadow:0 18px 65px #000b}.now{display:flex;align-items:center;gap:12px;min-width:0}.now-art{width:48px;height:48px;display:grid;place-items:center;flex-shrink:0;border-radius:14px;background:linear-gradient(145deg,#8267b7,#292238);font-size:20px}.now-meta{min-width:0}.now-meta strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.now-meta small{display:block;color:#969bad;font-size:10px;margin-top:5px}.controls{display:flex;align-items:center;gap:8px}.control{width:38px;height:38px;border:1px solid #ffffff18;border-radius:50%;background:#ffffff0b;color:white}.control.main{width:46px;height:46px;background:linear-gradient(135deg,#a88af4,#6948c7);border:0;font-size:17px}.timeline{display:flex;align-items:center;gap:9px;color:#9da3b3;font-size:10px}.timeline input{width:100%;accent-color:#b7a0ff}
-.toast{position:fixed;z-index:60;left:50%;bottom:110px;transform:translateX(-50%);max-width:90%;padding:13px 18px;border:1px solid #ffffff20;border-radius:14px;background:#242536;color:white;font-size:12px;box-shadow:0 15px 45px #0009}.hidden{display:none!important}
-.drawer-overlay{position:fixed;z-index:50;inset:0;background:#03040ac2;backdrop-filter:blur(9px);opacity:0;visibility:hidden;transition:.3s}.drawer-overlay.open{opacity:1;visibility:visible}.drawer{position:absolute;right:0;top:0;height:100%;width:min(590px,100%);overflow:auto;padding:clamp(23px,4vw,42px);background:radial-gradient(ellipse at 90% 0%,#7254b52b,transparent 38%),linear-gradient(155deg,#1b1e2b,#0d1018 75%);border-left:1px solid #ffffff1c;box-shadow:-30px 0 90px #000a;transform:translateX(105%);transition:transform .42s cubic-bezier(.2,.8,.2,1)}.drawer-overlay.open .drawer{transform:translateX(0)}.drawer-head{display:flex;justify-content:space-between;gap:15px;margin-bottom:28px}.drawer-kicker{font-size:10px;letter-spacing:2.5px;color:#bdaaff;font-weight:700}.drawer h2{font:600 clamp(29px,5vw,39px) "Space Grotesk";letter-spacing:-.05em;margin:10px 0}.drawer-head p{font-size:12px;line-height:1.7;color:#a7adbf;max-width:390px;margin:0}.close-drawer{width:43px;height:43px;flex-shrink:0;border:1px solid #ffffff20;border-radius:14px;background:#ffffff0b;color:white;font-size:23px}.section-label{font-size:10px;letter-spacing:1.8px;color:#aeb4c4;text-transform:uppercase;margin:25px 0 12px}.source-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}.source{display:flex;align-items:center;gap:12px;min-width:0;text-align:left;padding:15px;border:1px solid #ffffff15;border-radius:17px;background:linear-gradient(145deg,#252938,#171a24);color:white;transition:.2s}.source:hover{transform:translateY(-3px);border-color:#b7a0ff77}.source.device{grid-column:1/-1;padding:18px;background:linear-gradient(110deg,#604a943d,#1e38404d);border-color:#b7a0ff55}.source-icon{width:43px;height:43px;flex-shrink:0;display:grid;place-items:center;border-radius:14px;background:#ffffff0e;font-size:19px;font-weight:700}.source-meta{min-width:0;flex:1}.source-meta strong{display:block;font-size:12px}.source-meta small{display:block;color:#a1a8b9;font-size:10px;line-height:1.5;margin-top:5px}.source-state{font-size:9px;color:#c7b7ff;white-space:nowrap}.drawer-note{padding:15px;margin-top:20px;border:1px solid #ffffff12;border-radius:15px;background:#ffffff07;color:#9ea6b8;font-size:10px;line-height:1.75}
-.swipe-hint{display:none;position:fixed;z-index:18;right:0;top:46%;padding:14px 9px;border:1px solid #ffffff20;border-right:0;border-radius:14px 0 0 14px;background:#33294d;color:#eee7ff;writing-mode:vertical-rl;font-size:9px;letter-spacing:1px}
-@media(max-width:900px){.workspace{grid-template-columns:1fr}.sidebar{position:static}.nav{grid-template-columns:repeat(2,1fr)}.sidebar-note{display:none}.hero-art{width:210px}}
-@media(max-width:620px){.app{padding-left:12px;padding-right:12px}.hero{min-height:0;flex-direction:column;align-items:flex-start;padding:29px 23px;border-radius:24px}.hero-art{position:absolute;right:-35px;bottom:-28px;width:155px;opacity:.62}.hero h1{font-size:43px;max-width:90%}.hero p{max-width:90%;font-size:12px}.hero-actions{position:relative;z-index:2}.panel{padding:15px;border-radius:19px}.folder-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.folder-card{min-height:157px;padding:14px}.folder-symbol{width:43px;height:43px;margin-bottom:15px}.panel-top{align-items:flex-start}.panel-top h2{font-size:21px}.search{width:100%}.nav{grid-template-columns:1fr 1fr}.nav button{padding:12px 9px;font-size:11px}.form-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:auto}.player{bottom:7px;grid-template-columns:1fr auto;gap:8px;padding:10px 12px;border-radius:19px}.controls{grid-column:2;grid-row:1}.now-art{width:42px;height:42px}.timeline{grid-column:1/-1}.control{width:34px;height:34px}.control.main{width:40px;height:40px}.swipe-hint{display:block}.source-grid{grid-template-columns:1fr}.source.device{grid-column:auto}.drawer{width:100%;border:0}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+:root{
+ --bg:#090a10;--surface:#11131d;--surface2:#191c29;--surface3:#222638;
+ --line:#ffffff12;--text:#f6f5fb;--muted:#969bad;
+ --violet:#b7a0ff;--violet2:#7854df;--cyan:#83d9d4;
+ --radius:24px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+ margin:0;min-height:100vh;
+ background:
+ radial-gradient(ellipse at 10% -5%,#513d802e,transparent 38%),
+ radial-gradient(ellipse at 90% 15%,#245d6320,transparent 32%),
+ var(--bg);
+ color:var(--text);font-family:"DM Sans",sans-serif
+}
+button,input{font:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{
+ outline:2px solid var(--violet);outline-offset:3px
+}
+.app{max-width:1680px;margin:auto;padding:0 clamp(14px,3vw,46px) 145px}
+header{
+ height:82px;display:flex;align-items:center;justify-content:space-between;
+ border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;
+ background:#090a10e8;backdrop-filter:blur(24px);
+ margin:0 calc(clamp(14px,3vw,46px)*-1);
+ padding:0 clamp(14px,3vw,46px)
+}
+.brand{
+ display:flex;align-items:center;gap:13px;
+ font:700 13px "Space Grotesk";letter-spacing:3px
+}
+.brand-mark{
+ width:43px;height:43px;border-radius:15px;display:grid;place-items:center;
+ color:#16131e;background:linear-gradient(145deg,#f7f4ff,#aaa1c4);
+ font-size:25px;box-shadow:0 8px 30px #0008
+}
+.header-actions{display:flex;align-items:center;gap:10px}
+.btn{
+ border:1px solid var(--line);border-radius:14px;padding:12px 17px;
+ background:#ffffff08;color:var(--text);font-weight:600;font-size:12px;
+ transition:.2s
+}
+.btn:hover{transform:translateY(-2px);border-color:#b7a0ff66;background:#ffffff12}
+.btn.primary{
+ border:0;background:linear-gradient(115deg,#a78af7,#6948c9);
+ box-shadow:0 10px 30px #7854df40
+}
+.btn.ghost{background:transparent}
+.connect-btn{
+ display:flex;align-items:center;gap:9px;
+ border-color:#b7a0ff55;background:#8e6be51c;color:#eee8ff
+}
+.connect-btn span{font-size:18px}
+main{padding-top:30px}
+.hero{
+ position:relative;isolation:isolate;overflow:hidden;min-height:300px;
+ padding:clamp(28px,5vw,64px);border:1px solid #ffffff17;
+ border-radius:32px;
+ background:linear-gradient(112deg,#29213f 0%,#1a2635 58%,#121722 100%);
+ display:flex;align-items:center;justify-content:space-between;gap:30px;
+ box-shadow:0 28px 90px #0006
+}
+.hero:before{
+ content:"";position:absolute;z-index:-1;width:440px;height:440px;
+ border-radius:50%;right:4%;top:-55%;
+ background:radial-gradient(circle,#b7a0ff35,transparent 68%);
+ filter:blur(8px)
+}
+.hero:after{
+ content:"♫";position:absolute;z-index:-1;right:10%;bottom:-125px;
+ font:700 clamp(220px,30vw,390px) "Space Grotesk";
+ color:#ffffff09;transform:rotate(-12deg)
+}
+.eyebrow{
+ color:#c9baff;font-size:10px;letter-spacing:3px;
+ font-weight:700;text-transform:uppercase
+}
+.hero h1{
+ font:600 clamp(38px,6vw,76px)/.99 "Space Grotesk";
+ letter-spacing:-.065em;max-width:760px;margin:17px 0
+}
+.hero p{color:#c1c4d1;max-width:530px;font-size:14px;line-height:1.7;margin:0}
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:25px}
+.hero-art{
+ width:min(30vw,290px);aspect-ratio:1;flex-shrink:0;border-radius:32px;
+ display:grid;place-items:center;background:linear-gradient(145deg,#ffffff20,#ffffff03);
+ border:1px solid #ffffff22;box-shadow:inset 0 1px #ffffff25,0 25px 70px #0005;
+ transform:rotate(5deg)
+}
+.hero-art-inner{
+ width:75%;aspect-ratio:1;border-radius:50%;
+ background:radial-gradient(circle at 35% 30%,#e3d9ff,#8d72ce 32%,#352b50 70%);
+ display:grid;place-items:center;box-shadow:0 0 70px #b7a0ff45
+}
+.hero-art-inner:after{
+ content:"L";width:28%;aspect-ratio:1;border-radius:50%;
+ display:grid;place-items:center;background:#171421;color:#eee8ff;
+ font:700 35px "Space Grotesk"
+}
+.status{
+ margin:18px 0;padding:13px 17px;border:1px solid #b7a0ff25;
+ border-radius:15px;background:#8f70d51a;color:#d9cdfb;
+ font-size:12px;line-height:1.6
+}
+.status.warning{border-color:#d8a95a44;background:#d8a95a12;color:#f0d9aa}
+.workspace{
+ display:grid;grid-template-columns:250px minmax(0,1fr);
+ gap:22px;margin-top:22px
+}
+.sidebar,.panel,.manager{
+ border:1px solid var(--line);border-radius:var(--radius);
+ background:linear-gradient(145deg,#151823ed,#10121aeb);
+ box-shadow:0 20px 65px #0003;backdrop-filter:blur(18px)
+}
+.sidebar{padding:20px;height:max-content;position:sticky;top:100px}
+.side-label{
+ font-size:10px;color:#777e92;letter-spacing:2px;
+ font-weight:700;margin:7px 10px 15px
+}
+.nav{display:grid;gap:7px}
+.nav button{
+ border:0;text-align:left;border-radius:14px;background:transparent;
+ color:#b7bdcd;padding:15px;font-size:13px;
+ display:flex;align-items:center;gap:13px;transition:.2s
+}
+.nav button .nav-icon{width:25px;text-align:center;color:#b9a4ff;font-size:18px}
+.nav button:hover,.nav button.active{
+ background:linear-gradient(100deg,#9874e52b,#9874e508);color:white
+}
+.sidebar-note{
+ margin:25px 8px 5px;padding:15px;border:1px solid var(--line);
+ border-radius:16px;color:#9299ac;font-size:10px;line-height:1.7
+}
+.panel{padding:clamp(17px,2.5vw,30px);min-width:0;min-height:430px}
+.panel-top{
+ display:flex;justify-content:space-between;align-items:center;
+ gap:15px;flex-wrap:wrap;margin-bottom:23px
+}
+.panel-top h2{font:600 24px "Space Grotesk";letter-spacing:-.04em;margin:0}
+.panel-top p{color:var(--muted);font-size:11px;margin:6px 0 0}
+.search{
+ width:min(100%,330px);border:1px solid var(--line);
+ border-radius:14px;background:#080a10;color:white;padding:13px 16px
+}
+.folder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:15px}
+.folder-card{
+ position:relative;overflow:hidden;min-height:185px;text-align:left;
+ border:1px solid #ffffff12;border-radius:21px;padding:19px;
+ background:linear-gradient(145deg,#25283a,#171a25 78%);
+ color:white;transition:transform .24s,border-color .24s,box-shadow .24s
+}
+.folder-card:before{
+ content:"";position:absolute;width:150px;height:150px;right:-50px;
+ bottom:-75px;border-radius:50%;background:#a78af72a;filter:blur(8px)
+}
+.folder-card:hover{
+ transform:translateY(-5px);border-color:#b7a0ff77;
+ box-shadow:0 18px 42px #0006
+}
+.folder-symbol{
+ width:52px;height:52px;border-radius:17px;display:grid;place-items:center;
+ font-size:23px;background:linear-gradient(145deg,#7157a8,#302743);
+ box-shadow:inset 0 1px #ffffff35;margin-bottom:20px
+}
+.folder-card strong,.folder-card small{position:relative;display:block}
+.folder-card strong{font-size:14px;overflow-wrap:anywhere}
+.folder-card small{font-size:10px;line-height:1.7;color:#a5aabd;margin-top:8px}
+.track-list{display:grid;gap:8px}
+.track{
+ display:flex;align-items:center;gap:13px;padding:11px;
+ border:1px solid transparent;border-radius:16px;background:#ffffff06;
+ transition:.2s;min-width:0
+}
+.track:hover{background:#9b7ae51b;border-color:#b7a0ff33}
+.track-art{
+ width:51px;height:51px;flex-shrink:0;border-radius:14px;
+ display:grid;place-items:center;background:linear-gradient(145deg,#5b4a7b,#242033);
+ font-size:20px
+}
+.track-meta{flex:1;min-width:0}
+.track-meta strong{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-meta small{display:block;color:#989fb1;font-size:10px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-actions{display:flex;gap:6px}
+.icon-btn{
+ width:38px;height:38px;border:1px solid var(--line);
+ border-radius:12px;background:#ffffff08;color:white
+}
+.icon-btn:hover{border-color:#b7a0ff66}
+.icon-btn.danger{color:#ffadb8}
+.empty{
+ padding:55px 20px;text-align:center;border:1px dashed #ffffff24;
+ border-radius:20px;color:#9299aa;font-size:12px;line-height:1.8
+}
+.empty strong{display:block;color:#f1eff8;font:600 18px "Space Grotesk";margin-bottom:8px}
+</style>
+</head>
+
+.manager{margin-top:20px;padding:23px}
+.manager h3{font:600 20px "Space Grotesk";margin:0 0 8px}
+.manager p{color:#9ba2b4;font-size:11px;line-height:1.7;margin:0 0 19px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.form-grid .wide{grid-column:1/-1}
+.form-grid label{display:block;color:#aeb4c4;font-size:10px;margin-bottom:8px}
+.form-grid input{width:100%;padding:13px;border:1px solid var(--line);border-radius:13px;background:#090b12;color:white}
+.manager-actions,.owner-tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.hidden{display:none!important}
+
+/* CENTRO DE VINCULACIÓN */
+.connect-overlay{
+ position:fixed;z-index:50;inset:0;background:#03040acb;
+ backdrop-filter:blur(12px);opacity:0;visibility:hidden;transition:.3s
+}
+.connect-overlay.open{opacity:1;visibility:visible}
+.connect-drawer{
+ position:absolute;right:0;top:0;width:min(760px,100%);
+ height:100%;overflow-y:auto;padding:clamp(20px,4vw,42px);
+ background:
+ radial-gradient(ellipse at 90% 0%,#7254b52b,transparent 36%),
+ linear-gradient(155deg,#1b1e2b,#0d1018 75%);
+ border-left:1px solid #ffffff1c;box-shadow:-30px 0 90px #000a;
+ transform:translateX(105%);transition:transform .4s cubic-bezier(.2,.8,.2,1)
+}
+.connect-overlay.open .connect-drawer{transform:translateX(0)}
+.connect-heading{display:flex;justify-content:space-between;gap:15px;margin-bottom:30px}
+.connect-kicker{font-size:9px;letter-spacing:2.5px;color:#bdaaff;font-weight:700}
+.connect-heading h2{
+ font:600 clamp(30px,5vw,43px) "Space Grotesk";
+ letter-spacing:-.055em;margin:11px 0
+}
+.connect-heading p{font-size:12px;line-height:1.7;color:#a7adbf;max-width:490px;margin:0}
+.close-connect{
+ width:43px;height:43px;flex-shrink:0;border:1px solid #ffffff20;
+ border-radius:14px;background:#ffffff0b;color:white;font-size:24px
+}
+.connect-section{margin-top:28px}
+.connect-section-title{
+ display:flex;align-items:center;justify-content:space-between;
+ gap:10px;margin-bottom:13px
+}
+.connect-section-title h3{
+ color:#d6d0e9;font-size:10px;letter-spacing:2px;margin:0;font-weight:700
+}
+.connect-section-title span{font-size:9px;color:#858ca0}
+.provider-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.provider-card{
+ position:relative;overflow:hidden;min-height:188px;
+ border:1px solid #ffffff18;border-radius:21px;padding:18px;
+ display:flex;flex-direction:column;justify-content:space-between;
+ color:white;text-align:left;transition:transform .23s,border-color .23s,box-shadow .23s
+}
+.provider-card:hover{
+ transform:translateY(-4px);border-color:#ffffff55;
+ box-shadow:0 18px 40px #0007
+}
+.provider-card:before{
+ content:"";position:absolute;width:190px;height:190px;
+ right:-75px;top:-95px;border-radius:50%;filter:blur(2px);
+ pointer-events:none
+}
+.provider-card:after{
+ content:"";position:absolute;inset:0;
+ background:linear-gradient(120deg,#ffffff0c,transparent 50%);
+ pointer-events:none
+}
+.provider-top,.provider-bottom{position:relative;z-index:1}
+.provider-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.provider-logo{
+ width:48px;height:48px;display:grid;place-items:center;
+ border-radius:15px;background:#ffffff18;
+ border:1px solid #ffffff24;font-size:25px;font-weight:800;
+ box-shadow:inset 0 1px #ffffff30
+}
+.provider-status{
+ padding:6px 9px;border:1px solid #ffffff25;
+ border-radius:30px;background:#0003;color:#ffffffc9;
+ font-size:9px;white-space:nowrap
+}
+.provider-bottom strong{display:block;font:600 20px "Space Grotesk";letter-spacing:-.04em}
+.provider-bottom small{display:block;margin-top:5px;font-size:10px;color:#ffffffb8;line-height:1.5}
+.provider-action{
+ display:inline-flex;align-items:center;gap:7px;margin-top:13px;
+ padding:8px 12px;border:1px solid #ffffff38;border-radius:10px;
+ background:#0003;color:white;font-size:10px;font-weight:700
+}
+
+/* SPOTIFY */
+.provider-card.spotify{
+ background:
+ radial-gradient(ellipse at 85% 10%,#39d76b48,transparent 55%),
+ linear-gradient(135deg,#183d2a,#101b17 75%)
+}
+.provider-card.spotify:before{background:#1ed76045}
+.provider-card.spotify .provider-logo{color:#1ed760}
+.provider-card.spotify .provider-status{color:#a8ffc1}
+
+/* SOUNDCLOUD */
+.provider-card.soundcloud{
+ background:
+ radial-gradient(ellipse at 90% 0%,#ff7a283e,transparent 58%),
+ linear-gradient(135deg,#482817,#21150f 78%)
+}
+.provider-card.soundcloud:before{background:#ff6a1b55}
+.provider-card.soundcloud .provider-logo{color:#ff8b36}
+.provider-card.soundcloud .provider-status{color:#ffd1a8}
+
+/* YOUTUBE MUSIC */
+.provider-card.youtube{
+ background:
+ radial-gradient(ellipse at 90% 0%,#ff263b45,transparent 58%),
+ linear-gradient(135deg,#451a24,#211319 78%)
+}
+.provider-card.youtube:before{background:#ff233d4d}
+.provider-card.youtube .provider-logo{color:#ff4054}
+.provider-card.youtube .provider-status{color:#ffb4bd}
+
+/* APPLE MUSIC */
+.provider-card.apple{
+ background:
+ radial-gradient(ellipse at 90% 0%,#f06a9b43,transparent 58%),
+ linear-gradient(135deg,#452036,#211521 78%)
+}
+.provider-card.apple:before{background:#ff6ba544}
+.provider-card.apple .provider-logo{color:#ff9fc1}
+.provider-card.apple .provider-status{color:#ffd1e1}
+
+/* LARK PLAYER */
+.provider-card.lark{
+ min-height:175px;grid-column:1/-1;
+ background:
+ radial-gradient(ellipse at 90% 0%,#8e75ed48,transparent 55%),
+ radial-gradient(ellipse at 15% 100%,#277b8c35,transparent 55%),
+ linear-gradient(120deg,#25213d,#14232b)
+}
+.provider-card.lark:before{background:#a78aff45}
+.provider-card.lark .provider-logo{color:#c8b6ff}
+.provider-card.lark .provider-bottom strong{font-size:21px}
+.provider-card.lark .provider-bottom small{max-width:440px}
+
+/* ARCHIVOS LOCALES */
+.provider-card.local{
+ min-height:145px;grid-column:1/-1;
+ background:
+ radial-gradient(ellipse at 90% 0%,#62c9c442,transparent 55%),
+ linear-gradient(120deg,#17383b,#142127)
+}
+.provider-card.local:before{background:#72e2d54a}
+.provider-card.local .provider-logo{color:#8be6d9}
+.provider-card.local .provider-status{color:#a8fff0}
+.provider-card.local .provider-bottom strong{font-size:19px}
+.provider-card.local .provider-bottom small{max-width:460px}
+.provider-explanation{
+ margin-top:17px;padding:16px;border:1px solid #ffffff14;
+ border-radius:15px;background:#ffffff07;
+ color:#a6adbf;font-size:10px;line-height:1.8
+}
+.provider-explanation strong{color:#e6e0f6}
+.toast{
+ position:fixed;z-index:70;left:50%;bottom:110px;transform:translateX(-50%);
+ max-width:90%;padding:13px 18px;border:1px solid #ffffff20;
+ border-radius:14px;background:#242536;color:white;font-size:11px;
+ box-shadow:0 15px 45px #0009
+}
+.swipe-hint{
+ display:none;position:fixed;z-index:18;right:0;top:46%;
+ padding:14px 8px;border:1px solid #ffffff20;border-right:0;
+ border-radius:13px 0 0 13px;background:#33294d;color:#eee7ff;
+ writing-mode:vertical-rl;font-size:9px;letter-spacing:1px
+}
+
+/* REPRODUCTOR FIJO */
+.player{
+ position:fixed;z-index:25;left:50%;bottom:13px;
+ transform:translateX(-50%);width:min(1120px,calc(100% - 26px));
+ display:grid;grid-template-columns:minmax(170px,1fr) auto minmax(170px,1fr);
+ align-items:center;gap:17px;padding:12px 16px;
+ border:1px solid #ffffff20;border-radius:21px;
+ background:#171923ef;backdrop-filter:blur(25px);
+ box-shadow:0 18px 65px #000b
+}
+.now-playing{display:flex;align-items:center;gap:11px;min-width:0}
+.now-art{
+ width:46px;height:46px;display:grid;place-items:center;
+ flex-shrink:0;border-radius:13px;
+ background:linear-gradient(145deg,#8267b7,#292238);font-size:20px
+}
+.now-meta{min-width:0}
+.now-meta strong{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now-meta small{display:block;color:#969bad;font-size:9px;margin-top:5px}
+.controls{display:flex;align-items:center;gap:7px}
+.control{
+ width:36px;height:36px;border:1px solid #ffffff18;
+ border-radius:50%;background:#ffffff0b;color:white
+}
+.control.main{
+ width:43px;height:43px;background:linear-gradient(135deg,#a88af4,#6948c7);
+ border:0;font-size:16px
+}
+.timeline{display:flex;align-items:center;gap:8px;color:#9da3b3;font-size:9px}
+.timeline input{width:100%;accent-color:#b7a0ff}
+.player audio{display:none}
+@media(max-width:900px){
+ .workspace{grid-template-columns:1fr}
+ .sidebar{position:static}
+ .nav{grid-template-columns:repeat(2,1fr)}
+ .sidebar-note{display:none}
+ .hero-art{width:200px}
+}
+@media(max-width:620px){
+ .app{padding-left:11px;padding-right:11px}
+ header{height:70px}
+ .brand{font-size:11px;letter-spacing:2px}
+ .brand-mark{width:38px;height:38px}
+ .header-actions{gap:6px}
+ .header-actions .btn{padding:10px;font-size:10px}
+ .hero{
+  min-height:0;flex-direction:column;align-items:flex-start;
+  padding:27px 21px;border-radius:23px
+ }
+ .hero-art{position:absolute;right:-35px;bottom:-28px;width:150px;opacity:.6}
+ .hero h1{font-size:42px;max-width:90%}
+ .hero p{max-width:90%;font-size:11px}
+ .hero-actions{position:relative;z-index:2}
+ .panel{padding:14px;border-radius:18px}
+ .folder-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .folder-card{min-height:151px;padding:13px}
+ .folder-symbol{width:42px;height:42px;margin-bottom:14px}
+ .panel-top{align-items:flex-start}
+ .panel-top h2{font-size:20px}
+ .search{width:100%}
+ .nav{grid-template-columns:1fr 1fr}
+ .nav button{padding:11px 8px;font-size:10px}
+ .form-grid{grid-template-columns:1fr}
+ .form-grid .wide{grid-column:auto}
+ .provider-grid{grid-template-columns:1fr}
+ .provider-card{min-height:165px}
+ .provider-card.lark,.provider-card.local{grid-column:auto}
+ .connect-drawer{width:100%;border:0}
+ .player{
+  bottom:6px;grid-template-columns:1fr auto;gap:7px;
+  padding:9px 11px;border-radius:18px
+ }
+ .now-art{width:40px;height:40px}
+ .controls{grid-column:2;grid-row:1}
+ .timeline{grid-column:1/-1}
+ .control{width:32px;height:32px}
+ .control.main{width:38px;height:38px}
+ .swipe-hint{display:block}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{scroll-behavior:auto!important;transition:none!important}
+}
 </style>
 </head>
 <body>
@@ -35,20 +471,26 @@ main{padding-top:30px}.hero{position:relative;isolation:isolate;overflow:hidden;
  <div class="header-actions">
   <button class="btn ghost" id="backBtn">Volver a LIRA</button>
   <button class="btn connect-btn" id="openConnect"><span>✧</span> Vincular</button>
-  <button class="btn" id="logoutBtn">Salir</button>
+  <button class="btn ghost" id="logoutBtn">Salir</button>
  </div>
 </header>
+
 <main>
  <section class="hero">
   <div>
    <div class="eyebrow">LIRA AUDIO EXPERIENCE · YOUR MUSIC SPACE</div>
-   <h1>Tu música.<br>Sin fronteras.</h1>
-   <p>Un espacio para descubrir, organizar y compartir música. Crea tus bibliotecas, conecta tus fuentes y convierte cada carpeta en una colección.</p>
-   <div class="hero-actions"><button class="btn primary" id="newFolderTop">＋ Crear carpeta</button><button class="btn" id="heroConnect">✧ Conectar música</button></div>
+   <h1>Tu música.<br>Tu universo.</h1>
+   <p>Descubre, organiza y comparte música. Crea bibliotecas, guarda tus canciones y conecta tus fuentes musicales desde un solo espacio.</p>
+   <div class="hero-actions">
+    <button class="btn primary" id="newFolderTop">＋ Crear carpeta</button>
+    <button class="btn" id="heroConnect">✧ Conectar música</button>
+   </div>
   </div>
-  <div class="hero-art" aria-hidden="true"><div class="hero-art-inner"></div></div>
+  <div class="hero-art"><div class="hero-art-inner"></div></div>
  </section>
- <div class="status" id="authNotice" role="status">Verificando tu sesión segura de LIRA...</div>
+
+ <div class="status" id="authNotice">Verificando tu sesión segura de LIRA...</div>
+
  <div class="workspace">
   <aside class="sidebar">
    <div class="side-label">TU ESPACIO MUSICAL</div>
@@ -56,98 +498,642 @@ main{padding-top:30px}.hero{position:relative;isolation:isolate;overflow:hidden;
     <button class="active" data-view="shared"><span class="nav-icon">◈</span>Descubrir bibliotecas</button>
     <button data-view="mine"><span class="nav-icon">▣</span>Mis carpetas</button>
    </nav>
-   <div class="sidebar-note">Tu biblioteca pública reúne las carpetas compartidas de la comunidad. Cada creador conserva el control de su música.</div>
+   <div class="sidebar-note">Explora las colecciones compartidas de la comunidad. Cada creador conserva el control de sus propias carpetas y canciones.</div>
   </aside>
+
   <section class="panel">
-   <div class="panel-top"><div><h2 id="viewTitle">Descubrir bibliotecas</h2><p id="viewSubtitle">Colecciones musicales de la comunidad LIRA</p></div><input id="searchInput" class="search" type="search" placeholder="Buscar carpetas..."></div>
+   <div class="panel-top">
+    <div>
+     <h2 id="viewTitle">Descubrir bibliotecas</h2>
+     <p id="viewSubtitle">Colecciones musicales de la comunidad LIRA</p>
+    </div>
+    <input id="searchInput" class="search" type="search" placeholder="Buscar carpetas...">
+   </div>
    <div id="mainView"></div>
   </section>
  </div>
+
  <section class="manager hidden" id="folderManager">
-  <h3>Crear una nueva carpeta</h3><p>Dale identidad a tu colección. Tu carpeta aparecerá en la biblioteca pública.</p>
-  <form id="folderForm"><div class="form-grid"><div class="wide"><label for="folderName">NOMBRE DE LA CARPETA</label><input id="folderName" maxlength="60" required placeholder="Ej. Noches de jazz, Favoritas..."></div></div><div class="manager-actions"><button class="btn primary" id="saveFolderBtn" type="submit">Crear carpeta</button><button class="btn" id="cancelFolder" type="button">Cancelar</button></div></form>
+  <h3>Crear una nueva carpeta</h3>
+  <p>Dale identidad a tu colección musical.</p>
+  <form id="folderForm">
+   <div class="form-grid">
+    <div class="wide">
+     <label for="folderName">NOMBRE DE LA CARPETA</label>
+     <input id="folderName" maxlength="60" required placeholder="Ej. Noches de jazz, Favoritas...">
+    </div>
+   </div>
+   <div class="manager-actions">
+    <button class="btn primary" id="saveFolderBtn" type="submit">Crear carpeta</button>
+    <button class="btn" id="cancelFolder" type="button">Cancelar</button>
+   </div>
+  </form>
  </section>
+
  <section class="manager hidden" id="trackManager">
-  <h3>Añadir música a tu carpeta</h3><p>Solo el propietario puede añadir canciones. Formatos compatibles: MP3, M4A, AAC, OGG, WAV, FLAC y WEBM. Máximo 100 MB por archivo.</p>
-  <form id="uploadForm"><div class="form-grid"><div class="wide"><label for="audioFile">ARCHIVO DE AUDIO</label><input id="audioFile" type="file" accept=".mp3,.m4a,.aac,.ogg,.wav,.flac,.webm,audio/*" required></div><div><label for="trackTitle">TÍTULO</label><input id="trackTitle" maxlength="160" required placeholder="Nombre de la canción"></div><div><label for="trackArtist">ARTISTA</label><input id="trackArtist" maxlength="160" placeholder="Artista"></div><div class="wide"><label for="trackAlbum">ÁLBUM</label><input id="trackAlbum" maxlength="160" placeholder="Álbum (opcional)"></div></div><div class="manager-actions"><button class="btn primary" id="uploadBtn" type="submit">Subir canción</button><button class="btn" id="cancelUpload" type="button">Cancelar</button></div></form>
+  <h3>Añadir música a tu carpeta</h3>
+  <p>Importa audio desde tu dispositivo. Máximo 100 MB por archivo.</p>
+  <form id="uploadForm">
+   <div class="form-grid">
+    <div class="wide">
+     <label for="audioFile">ARCHIVO DE AUDIO</label>
+     <input id="audioFile" type="file" accept=".mp3,.m4a,.aac,.ogg,.wav,.flac,.webm,audio/*" required>
+    </div>
+    <div>
+     <label for="trackTitle">TÍTULO</label>
+     <input id="trackTitle" maxlength="160" required placeholder="Nombre de la canción">
+    </div>
+    <div>
+     <label for="trackArtist">ARTISTA</label>
+     <input id="trackArtist" maxlength="160" placeholder="Artista">
+    </div>
+    <div class="wide">
+     <label for="trackAlbum">ÁLBUM</label>
+     <input id="trackAlbum" maxlength="160" placeholder="Álbum (opcional)">
+    </div>
+   </div>
+   <div class="manager-actions">
+    <button class="btn primary" id="uploadBtn" type="submit">Subir canción</button>
+    <button class="btn" id="cancelUpload" type="button">Cancelar</button>
+   </div>
+  </form>
  </section>
 </main>
 </div>
+
 <div class="player">
- <div class="now"><div class="now-art">♫</div><div class="now-meta"><strong id="nowTitle">Ninguna canción seleccionada</strong><small id="nowSubtitle">Elige una canción para escucharla</small></div></div>
- <div class="controls"><button class="control" id="previousBtn" title="Anterior">|◀</button><button class="control main" id="playBtn" title="Reproducir">▶</button><button class="control" id="nextBtn" title="Siguiente">▶|</button></div>
- <div class="timeline"><span id="currentTime">0:00</span><input id="seekBar" type="range" min="0" max="1000" value="0"><span id="durationTime">0:00</span></div>
-</div>
-<div class="swipe-hint">DESLIZA → VINCULAR</div>
-<div class="drawer-overlay" id="drawerOverlay" aria-hidden="true">
- <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
-  <div class="drawer-head"><div><div class="drawer-kicker">LIRA PLAYLIST · SOURCE HUB</div><h2 id="drawerTitle">Conecta tu universo musical.</h2><p>Vincula plataformas compatibles o añade archivos de audio desde tu dispositivo. Tus fuentes, reunidas en un solo espacio.</p></div><button class="close-drawer" id="closeDrawer" aria-label="Cerrar">×</button></div>
-  <div class="section-label">PLATAFORMAS MUSICALES</div>
-  <div class="source-grid">
-   <button class="source" data-provider="spotify"><span class="source-icon">◉</span><span class="source-meta"><strong>Spotify</strong><small>Cuenta y funciones autorizadas</small></span><span class="source-state">Vincular</span></button>
-   <button class="source" data-provider="youtube-music"><span class="source-icon">▶</span><span class="source-meta"><strong>YouTube Music</strong><small>Funciones según API disponible</small></span><span class="source-state">Vincular</span></button>
-   <button class="source" data-provider="apple-music"><span class="source-icon">♫</span><span class="source-meta"><strong>Apple Music</strong><small>Integración oficial compatible</small></span><span class="source-state">Vincular</span></button>
-   <button class="source" data-provider="other"><span class="source-icon">＋</span><span class="source-meta"><strong>Otras plataformas</strong><small>Más servicios en el ecosistema</small></span><span class="source-state">Explorar</span></button>
+ <div class="now-playing">
+  <div class="now-art">♫</div>
+  <div class="now-meta">
+   <strong id="nowTitle">Ninguna canción seleccionada</strong>
+   <small id="nowSubtitle">Elige una canción para escucharla</small>
   </div>
-  <div class="section-label">FUENTES DE TU DISPOSITIVO</div>
-  <div class="source-grid"><button class="source device" id="chooseDevice"><span class="source-icon">▤</span><span class="source-meta"><strong>Música y archivos del dispositivo</strong><small>Abre el selector del teléfono o computadora y elige archivos de audio para subirlos a una carpeta tuya.</small></span><span class="source-state">Seleccionar →</span></button></div>
-  <div class="drawer-note">Importante: las plataformas externas requieren OAuth, API y permisos oficiales. Vincular una cuenta no permite copiar libremente canciones protegidas a la biblioteca de LIRA. Los archivos de audio locales que selecciones sí pueden importarse a una carpeta de tu propiedad. Los botones de servicios externos son puntos de integración visual; hasta configurar cada conexión, no se mostrará como vinculada.</div>
+ </div>
+ <div class="controls">
+  <button class="control" id="previousBtn" title="Anterior">|◀</button>
+  <button class="control main" id="playBtn" title="Reproducir">▶</button>
+  <button class="control" id="nextBtn" title="Siguiente">▶|</button>
+ </div>
+ <div class="timeline">
+  <span id="currentTime">0:00</span>
+  <input id="seekBar" type="range" min="0" max="1000" value="0">
+  <span id="durationTime">0:00</span>
+ </div>
+</div>
+
+<div class="connect-overlay" id="drawerOverlay" aria-hidden="true">
+ <aside class="connect-drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+  <div class="connect-heading">
+   <div>
+    <div class="connect-kicker">LIRA PLAYLIST · SOURCE HUB</div>
+    <h2 id="drawerTitle">Conecta tu universo musical.</h2>
+    <p>Elige tus plataformas y fuentes de audio. Cada servicio conserva su propia identidad y sus permisos de acceso.</p>
+   </div>
+   <button class="close-connect" id="closeDrawer" aria-label="Cerrar">×</button>
+  </div>
+
+  <section class="connect-section">
+   <div class="connect-section-title">
+    <h3>PLATAFORMAS MUSICALES</h3>
+    <span>Servicios externos</span>
+   </div>
+   <div class="provider-grid">
+    <button class="provider-card spotify" data-provider="spotify">
+     <span class="provider-top">
+      <span class="provider-logo">◉</span>
+      <span class="provider-status">No vinculada</span>
+     </span>
+     <span class="provider-bottom">
+      <strong>Spotify</strong>
+      <small>Tu cuenta y las funciones permitidas por su integración oficial.</small>
+      <span class="provider-action">Vincular cuenta ↗</span>
+     </span>
+    </button>
+
+    <button class="provider-card soundcloud" data-provider="soundcloud">
+     <span class="provider-top">
+      <span class="provider-logo">☁</span>
+      <span class="provider-status">No vinculada</span>
+     </span>
+     <span class="provider-bottom">
+      <strong>SoundCloud</strong>
+      <small>Acceso autorizado a las funciones disponibles de tu cuenta.</small>
+      <span class="provider-action">Vincular cuenta ↗</span>
+     </span>
+    </button>
+
+    <button class="provider-card youtube" data-provider="youtube-music">
+     <span class="provider-top">
+      <span class="provider-logo">▶</span>
+      <span class="provider-status">No vinculada</span>
+     </span>
+     <span class="provider-bottom">
+      <strong>YouTube Music</strong>
+      <small>Acceso sujeto a las capacidades oficiales disponibles.</small>
+      <span class="provider-action">Consultar conexión ↗</span>
+     </span>
+    </button>
+
+    <button class="provider-card apple" data-provider="apple-music">
+     <span class="provider-top">
+      <span class="provider-logo">♫</span>
+      <span class="provider-status">No vinculada</span>
+     </span>
+     <span class="provider-bottom">
+      <strong>Apple Music</strong>
+      <small>Preparada visualmente para la integración autorizada.</small>
+      <span class="provider-action">Consultar conexión ↗</span>
+     </span>
+    </button>
+   </div>
+  </section>
+
+  <section class="connect-section">
+   <div class="connect-section-title">
+    <h3>APLICACIONES DEL DISPOSITIVO</h3>
+    <span>Fuentes Android</span>
+   </div>
+   <div class="provider-grid">
+    <button class="provider-card lark" data-provider="lark-player">
+     <span class="provider-top">
+      <span class="provider-logo">♫</span>
+      <span class="provider-status">Android</span>
+     </span>
+     <span class="provider-bottom">
+      <strong>Lark Player</strong>
+      <small>Comparte archivos de audio desde Lark Player e impórtalos a tus bibliotecas de LIRA. La detección y comunicación directa se completarán en Android.</small>
+      <span class="provider-action">Información de integración ↗</span>
+     </span>
+    </button>
+
+    <button class="provider-card local" id="chooseDevice">
+     <span class="provider-top">
+      <span class="provider-logo">▤</span>
+      <span class="provider-status">Disponible</span>
+     </span>
+     <span class="provider-bottom">
+      <strong>Música y archivos del dispositivo</strong>
+      <small>Selecciona canciones locales para guardarlas en una carpeta de tu propiedad.</small>
+      <span class="provider-action">Seleccionar archivos →</span>
+     </span>
+    </button>
+   </div>
+  </section>
+
+  <div class="provider-explanation">
+   <strong>Privacidad y permisos.</strong>
+   Una cuenta externa solo aparecerá como vinculada después de completar su autorización real. Importar archivos locales no comparte tus credenciales. Las aplicaciones Android se conectarán mediante las capacidades de compartir e importar que permita cada aplicación.
+  </div>
   <input id="deviceFiles" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.webm" multiple hidden>
  </aside>
 </div>
+
+<div class="swipe-hint">DESLIZA → VINCULAR</div>
 <div class="toast hidden" id="toast" role="status"></div>
 <audio id="audioElement" preload="metadata"></audio>
+</body>
+</html>
+
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
-const firebaseConfig={apiKey:"AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",authDomain:"lira-e44ae.firebaseapp.com",projectId:"lira-e44ae",storageBucket:"lira-e44ae.firebasestorage.app",messagingSenderId:"987404066354",appId:"1:987404066354:web:61c59dfa31f200ea01e62b",measurementId:"G-W0XPP6MEPW"};
-const app=initializeApp(firebaseConfig),auth=getAuth(app),$=id=>document.getElementById(id);
-const state={user:null,folders:[],selectedFolder:null,tracks:[],view:"shared",currentTrackId:"",busy:false};
-const MAX_TRACK_BYTES=100*1024*1024,MAX_TRACKS_PER_FOLDER=500;
+
+const firebaseConfig={
+ apiKey:"AIzaSyBEteY7AzOjhptRukjAgXPe78KAxqSU-_4",
+ authDomain:"lira-e44ae.firebaseapp.com",
+ projectId:"lira-e44ae",
+ storageBucket:"lira-e44ae.firebasestorage.app",
+ messagingSenderId:"987404066354",
+ appId:"1:987404066354:web:61c59dfa31f200ea01e62b",
+ measurementId:"G-W0XPP6MEPW"
+};
+
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const $=id=>document.getElementById(id);
+const MAX_BYTES=100*1024*1024;
+const MAX_TRACKS=500;
+
+const state={
+ user:null,folders:[],selectedFolder:null,tracks:[],
+ view:"shared",currentTrackId:"",busy:false
+};
+
 const API={
- async request(path,options={}){const user=auth.currentUser;if(!user)throw Error("Debes iniciar sesión en LIRA.");const token=await user.getIdToken();const headers=new Headers(options.headers||{});headers.set("Authorization",`Bearer ${token}`);if(options.jsonBody)headers.set("Content-Type","application/json");const response=await fetch(path,{...options,headers});const type=response.headers.get("content-type")||"";const data=type.includes("application/json")?await response.json():await response.text();if(!response.ok)throw Error((typeof data==="object"&&(data.error||data.message))||data||`Error HTTP ${response.status}`);return data},
+ async request(path,options={}){
+  const user=auth.currentUser;
+  if(!user)throw Error("Debes iniciar sesión en LIRA.");
+  const token=await user.getIdToken();
+  const headers=new Headers(options.headers||{});
+  headers.set("Authorization",`Bearer ${token}`);
+  if(options.jsonBody)headers.set("Content-Type","application/json");
+  const response=await fetch(path,{...options,headers});
+  const type=response.headers.get("content-type")||"";
+  const data=type.includes("application/json")?await response.json():await response.text();
+  if(!response.ok)throw Error(typeof data==="object"&&(data.error||data.message)||data||`Error HTTP ${response.status}`);
+  return data;
+ },
  folders(){return this.request("/api/playlist/folders?limit=200")},
  folder(id){return this.request(`/api/playlist/folders/${encodeURIComponent(id)}`)},
  tracks(id){return this.request(`/api/playlist/folders/${encodeURIComponent(id)}/tracks?limit=500`)},
  createFolder(name){return this.request("/api/playlist/folders",{method:"POST",jsonBody:true,body:JSON.stringify({name})})},
- uploadTrack(id,file,meta){const q=new URLSearchParams({title:meta.title,artist:meta.artist,album:meta.album});return this.request(`/api/playlist/folders/${encodeURIComponent(id)}/tracks?${q}`,{method:"POST",headers:{"Content-Type":file.type},body:file})},
+ uploadTrack(id,file,meta){
+  const q=new URLSearchParams({title:meta.title,artist:meta.artist,album:meta.album});
+  return this.request(`/api/playlist/folders/${encodeURIComponent(id)}/tracks?${q}`,{method:"POST",headers:{"Content-Type":file.type||"application/octet-stream"},body:file});
+ },
  deleteTrack(id,track){return this.request(`/api/playlist/folders/${encodeURIComponent(id)}/tracks/${encodeURIComponent(track)}`,{method:"DELETE"})},
  deleteFolder(id){return this.request(`/api/playlist/folders/${encodeURIComponent(id)}`,{method:"DELETE"})}
 };
-function unwrap(x){return x&&typeof x==="object"&&x.success===true&&"result"in x?x.result:x}
-function esc(x){return String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-function toast(s){$("toast").textContent=s;$("toast").classList.remove("hidden");clearTimeout(toast.timer);toast.timer=setTimeout(()=>$("toast").classList.add("hidden"),3600)}
-function notice(s,w=false){$("authNotice").textContent=s;$("authNotice").classList.toggle("warning",w)}
-function owner(f){return!!(state.user&&f&&f.ownerUid===state.user.uid)}
-function fmt(t){return!Number.isFinite(t)||t<0?"0:00":`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,"0")}`}
-function norm(t){return{id:t.id,title:t.title||"Canción sin título",artist:t.artist||"Artista desconocido",album:t.album||"Sin álbum",duration:Number(t.duration)||0,secureUrl:typeof t.secureUrl==="string"?t.secureUrl:""}}
-async function loadFolders(){const r=unwrap(await API.folders());state.folders=(Array.isArray(r)?r:Array.isArray(r?.folders)?r.folders:[]).filter(f=>f&&typeof f.id==="string"&&f.status==="active");render()}
-async function openFolder(id){if(state.busy)return;state.busy=true;notice("Cargando colección...");try{const[a,b]=await Promise.all([API.folder(id),API.tracks(id)]);const f=unwrap(a),t=unwrap(b);if(!f||f.status!=="active")throw Error("La carpeta no está disponible.");state.selectedFolder=f;state.tracks=(Array.isArray(t)?t:[]).filter(x=>x&&typeof x.id==="string").map(norm);state.view="folder";hideManagers();render();notice(`Colección «${f.name}» abierta.`)}catch(e){toast(e.message);notice(e.message,true)}finally{state.busy=false}}
-function folderCard(f){const n=Number(f.trackCount)||0;return`<button class="folder-card" data-open="${esc(f.id)}"><span class="folder-symbol">♫</span><strong>${esc(f.name||"Colección musical")}</strong><small>${n} ${n===1?"canción":"canciones"}<br>${owner(f)?"Tu colección":`De ${esc(f.ownerName||"Usuario LIRA")}`}</small></button>`}
-function trackCard(t){return`<div class="track"><div class="track-art">♫</div><div class="track-meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)} · ${esc(t.album)}</small></div><div class="track-actions"><button class="icon-btn" data-play="${esc(t.id)}" title="Reproducir">▶</button>${owner(state.selectedFolder)?`<button class="icon-btn danger" data-remove-track="${esc(t.id)}" title="Eliminar">×</button>`:""}</div></div>`}
-function render(){const folder=state.selectedFolder;const titles={shared:["Descubrir bibliotecas","Colecciones compartidas por la comunidad"],mine:["Mis carpetas","Tus colecciones personales"],folder:[folder?.name||"Colección","Escucha y administra las canciones de esta carpeta"]};$("viewTitle").textContent=titles[state.view][0];$("viewSubtitle").textContent=titles[state.view][1];document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===state.view));$("searchInput").placeholder=state.view==="folder"?"Buscar canciones...":"Buscar carpetas...";const q=$("searchInput").value.trim().toLowerCase();if(state.view==="folder"&&folder){const tracks=state.tracks.filter(t=>`${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q));$("mainView").innerHTML=`<div class="owner-tools"><button class="btn" data-back>← Bibliotecas</button>${owner(folder)?'<button class="btn primary" data-add>＋ Añadir música</button><button class="btn" data-delete-folder>Eliminar carpeta</button>':""}</div><div class="status">${esc(folder.name)} · ${Number(folder.trackCount)||0} de ${MAX_TRACKS_PER_FOLDER} canciones · ${owner(folder)?"Eres el propietario":"Colección compartida"}</div>${tracks.length?`<div class="track-list">${tracks.map(trackCard).join("")}</div>`:'<div class="empty"><strong>Esta colección está esperando música.</strong>El propietario podrá añadir canciones desde su biblioteca.</div>'}`}else{const fs=state.folders.filter(f=>(state.view!=="mine"||owner(f))&&`${f.name||""} ${f.ownerName||""}`.toLowerCase().includes(q));$("mainView").innerHTML=fs.length?`<div class="folder-grid">${fs.map(folderCard).join("")}</div>`:'<div class="empty"><strong>No hay colecciones para mostrar.</strong>'+(state.view==="mine"?"Crea tu primera carpeta y empieza a organizar música.":"Prueba otra búsqueda o vuelve más tarde.")+"</div>"}updatePlayer()}
-function hideManagers(){$("folderManager").classList.add("hidden");$("trackManager").classList.add("hidden")}
-function showFolder(){hideManagers();$("folderName").value="";$("folderManager").classList.remove("hidden");$("folderManager").scrollIntoView({behavior:"smooth",block:"center"});$("folderName").focus()}
-function showUpload(){if(!owner(state.selectedFolder))return toast("Solo el propietario puede añadir canciones.");if((Number(state.selectedFolder.trackCount)||0)>=MAX_TRACKS_PER_FOLDER)return toast("La carpeta alcanzó el máximo de canciones.");hideManagers();$("uploadForm").reset();$("trackManager").classList.remove("hidden");$("trackManager").scrollIntoView({behavior:"smooth",block:"center"})}
- function current(){return state.tracks.find(t=>t.id===state.currentTrackId)||null}
-function updatePlayer(){const a=$("audioElement"),t=current();$("nowTitle").textContent=t?.title||"Ninguna canción seleccionada";$("nowSubtitle").textContent=t?.artist||"Elige una canción para escucharla";$("playBtn").textContent=a.paused?"▶":"Ⅱ";$("currentTime").textContent=fmt(a.currentTime||0);const d=Number.isFinite(a.duration)?a.duration:(t?.duration||0);$("durationTime").textContent=fmt(d);$("seekBar").value=d>0?String(Math.min(1000,Math.round(a.currentTime/d*1000))):"0"}
-async function playTrack(id){const t=state.tracks.find(x=>x.id===id);if(!t?.secureUrl)return toast("No hay un audio válido para reproducir.");const a=$("audioElement");try{if(state.currentTrackId!==id){state.currentTrackId=id;a.src=t.secureUrl;a.load()}await a.play();updatePlayer();render()}catch(e){toast("No se pudo reproducir esta canción.")}}
-function stopAudio(){const a=$("audioElement");a.pause();a.removeAttribute("src");a.load();state.currentTrackId="";updatePlayer()}
-function relative(dir){if(!state.tracks.length)return;let i=state.tracks.findIndex(t=>t.id===state.currentTrackId);if(i<0)i=dir>0?-1:0;playTrack(state.tracks[(i+dir+state.tracks.length)%state.tracks.length].id)}
-function mime(file){const ext=file.name.split(".").pop().toLowerCase(),m={mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",webm:"audio/webm",wav:"audio/wav",flac:"audio/flac"};return["audio/mp4","audio/mpeg","audio/aac","audio/ogg","audio/webm","audio/wav","audio/x-wav","audio/flac","audio/x-m4a"].includes(file.type)?file.type:m[ext]||""}
-async function importFiles(files){const f=state.selectedFolder;if(!owner(f)){toast("Abre una carpeta tuya antes de importar archivos.");return}const list=Array.from(files||[]);if(!list.length)return;if((Number(f.trackCount)||0)+list.length>MAX_TRACKS_PER_FOLDER)return toast("La selección supera el límite de 500 canciones.");closeDrawer();state.busy=true;let count=0;try{for(const original of list){if(original.size<1||original.size>MAX_TRACK_BYTES||!mime(original))continue;const type=mime(original),file=original.type===type?original:new File([original],original.name,{type,lastModified:original.lastModified}),title=original.name.replace(/\.[^.]+$/,"").trim()||"Audio";const r=unwrap(await API.uploadTrack(f.id,file,{title,artist:"",album:""}));if(!r||typeof r.id!=="string")throw Error("El servidor no confirmó una canción.");state.tracks.push(norm(r));count++}f.trackCount=(Number(f.trackCount)||0)+count;const saved=state.folders.find(x=>x.id===f.id);if(saved)saved.trackCount=f.trackCount;render();toast(count?`${count} archivo(s) añadido(s) a tu carpeta.`:"No se pudo importar ningún archivo compatible.")}catch(e){toast(`Importación detenida: ${e.message}`)}finally{state.busy=false}}
-async function createFolder(e){e.preventDefault();if(state.busy)return;const name=$("folderName").value.trim();if(!name)return toast("Escribe un nombre.");state.busy=true;$("saveFolderBtn").disabled=true;try{const r=unwrap(await API.createFolder(name));if(!r?.id)throw Error("El servidor no confirmó la carpeta.");hideManagers();await loadFolders();state.view="mine";render();await openFolder(r.id);toast("Carpeta creada.")}catch(e){toast(e.message)}finally{state.busy=false;$("saveFolderBtn").disabled=false}}
-async function uploadTrack(e){e.preventDefault();const f=state.selectedFolder,file=$("audioFile").files?.[0];if(!owner(f))return toast("Solo el propietario puede subir música.");if(!file||!mime(file))return toast("Selecciona un audio compatible.");if(file.size<1||file.size>MAX_TRACK_BYTES)return toast("El archivo debe pesar entre 1 byte y 100 MB.");if((Number(f.trackCount)||0)>=MAX_TRACKS_PER_FOLDER)return toast("Límite de 500 canciones alcanzado.");state.busy=true;$("uploadBtn").disabled=true;try{const type=mime(file),audio=file.type===type?file:new File([file],file.name,{type}),r=unwrap(await API.uploadTrack(f.id,audio,{title:$("trackTitle").value.trim(),artist:$("trackArtist").value.trim(),album:$("trackAlbum").value.trim()}));if(!r?.id)throw Error("El servidor no confirmó la canción.");state.tracks.push(norm(r));f.trackCount=(Number(f.trackCount)||0)+1;const saved=state.folders.find(x=>x.id===f.id);if(saved)saved.trackCount=f.trackCount;hideManagers();render();toast("Canción añadida.")}catch(e){toast(e.message)}finally{state.busy=false;$("uploadBtn").disabled=false}}
- async function removeTrack(id){if(!owner(state.selectedFolder)||state.busy)return;const t=state.tracks.find(x=>x.id===id);if(!t||!confirm(`¿Eliminar «${t.title}»?`))return;state.busy=true;try{await API.deleteTrack(state.selectedFolder.id,id);if(state.currentTrackId===id)stopAudio();state.tracks=state.tracks.filter(x=>x.id!==id);state.selectedFolder.trackCount=Math.max(0,(Number(state.selectedFolder.trackCount)||0)-1);const f=state.folders.find(x=>x.id===state.selectedFolder.id);if(f)f.trackCount=state.selectedFolder.trackCount;render();toast("Canción eliminada.")}catch(e){toast(e.message)}finally{state.busy=false}}
-async function removeFolder(){const f=state.selectedFolder;if(!owner(f)||state.busy||!confirm(`¿Eliminar «${f.name}» y sus canciones?`))return;state.busy=true;try{await API.deleteFolder(f.id);stopAudio();state.folders=state.folders.filter(x=>x.id!==f.id);state.selectedFolder=null;state.tracks=[];state.view="mine";render();toast("Carpeta eliminada.")}catch(e){toast(e.message)}finally{state.busy=false}}
-function openDrawer(){$("drawerOverlay").classList.add("open");$("drawerOverlay").setAttribute("aria-hidden","false");document.body.style.overflow="hidden";$("closeDrawer").focus()}
-function closeDrawer(){$("drawerOverlay").classList.remove("open");$("drawerOverlay").setAttribute("aria-hidden","true");document.body.style.overflow=""}
-function bind(){ $("openConnect").onclick=openDrawer;$("heroConnect").onclick=openDrawer;$("closeDrawer").onclick=closeDrawer;$("drawerOverlay").addEventListener("click",e=>{if(e.target===$("drawerOverlay"))closeDrawer()});$("chooseDevice").onclick=()=>{if(!owner(state.selectedFolder))return toast("Primero abre una carpeta de tu propiedad.");$("deviceFiles").click()};$("deviceFiles").onchange=e=>{importFiles(e.target.files);e.target.value=""};document.querySelectorAll("[data-provider]").forEach(b=>b.onclick=()=>toast(`${b.dataset.provider}: la conexión oficial aún debe configurarse. No se ha vinculado ninguna cuenta.`));let sx=0,sy=0;document.addEventListener("touchstart",e=>{if(e.touches.length===1){sx=e.touches[0].clientX;sy=e.touches[0].clientY}},{passive:true});document.addEventListener("touchend",e=>{if(!sx)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(Math.abs(dx)>85&&Math.abs(dy)<75){if(dx>0&&sx<innerWidth*.42)openDrawer();else if(dx<0&&$("drawerOverlay").classList.contains("open"))closeDrawer()}sx=0;sy=0},{passive:true});document.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer()});
- $("backBtn").onclick=()=>location.href="/";$("logoutBtn").onclick=async()=>{try{await signOut(auth);location.href="/"}catch(e){toast(e.message)}};$("newFolderTop").onclick=showFolder;$("cancelFolder").onclick=hideManagers;$("cancelUpload").onclick=hideManagers;$("folderForm").onsubmit=createFolder;$("uploadForm").onsubmit=uploadTrack;$("audioFile").onchange=()=>{const f=$("audioFile").files?.[0];if(f&&!$("trackTitle").value)$("trackTitle").value=f.name.replace(/\.[^.]+$/,"")};document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{state.view=b.dataset.view;state.selectedFolder=null;state.tracks=[];hideManagers();render()});$("searchInput").oninput=render;
- $("mainView").addEventListener("click",e=>{const el=e.target.closest("button");if(!el)return;if(el.dataset.open)openFolder(el.dataset.open);else if(el.dataset.play)playTrack(el.dataset.play);else if(el.dataset.removeTrack)removeTrack(el.dataset.removeTrack);else if(el.hasAttribute("data-back")){state.view="shared";state.selectedFolder=null;state.tracks=[];render()}else if(el.hasAttribute("data-add"))showUpload();else if(el.hasAttribute("data-delete-folder"))removeFolder()});
- $("playBtn").onclick=async()=>{const a=$("audioElement");if(!state.currentTrackId){if(state.tracks.length)await playTrack(state.tracks[0].id);else toast("Abre una carpeta y elige una canción.");return}try{a.paused?await a.play():a.pause();updatePlayer()}catch{toast("No se pudo continuar la reproducción.")}};$("previousBtn").onclick=()=>relative(-1);$("nextBtn").onclick=()=>relative(1);$("seekBar").oninput=e=>{const a=$("audioElement");if(Number.isFinite(a.duration)&&a.duration>0)a.currentTime=Number(e.target.value)/1000*a.duration};["timeupdate","loadedmetadata","play","pause"].forEach(ev=>$("audioElement").addEventListener(ev,updatePlayer));$("audioElement").addEventListener("ended",()=>relative(1))}
+
+function unwrap(x){
+ return x&&typeof x==="object"&&x.success===true&&"result"in x?x.result:x;
+}
+function esc(x){
+ return String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function toast(message){
+ $("toast").textContent=message;
+ $("toast").classList.remove("hidden");
+ clearTimeout(toast.timer);
+ toast.timer=setTimeout(()=>$("toast").classList.add("hidden"),3800);
+}
+function notice(message,warning=false){
+ $("authNotice").textContent=message;
+ $("authNotice").classList.toggle("warning",warning);
+}
+function isOwner(folder){
+ return!!(state.user&&folder&&folder.ownerUid===state.user.uid);
+}
+function formatTime(value){
+ if(!Number.isFinite(value)||value<0)return"0:00";
+ return`${Math.floor(value/60)}:${String(Math.floor(value%60)).padStart(2,"0")}`;
+}
+function normalizeTrack(track){
+ return{
+  id:track.id,title:track.title||"Canción sin título",
+  artist:track.artist||"Artista desconocido",
+  album:track.album||"Sin álbum",
+  duration:Number(track.duration)||0,
+  secureUrl:typeof track.secureUrl==="string"?track.secureUrl:""
+ };
+}
+async function loadFolders(){
+ const result=unwrap(await API.folders());
+ state.folders=(Array.isArray(result)?result:Array.isArray(result?.folders)?result.folders:[])
+  .filter(f=>f&&typeof f.id==="string"&&f.status==="active");
+ render();
+}
+async function openFolder(id){
+ if(state.busy)return;
+ state.busy=true;
+ notice("Cargando colección...");
+ try{
+  const[a,b]=await Promise.all([API.folder(id),API.tracks(id)]);
+  const folder=unwrap(a),tracks=unwrap(b);
+  if(!folder||folder.status!=="active")throw Error("La carpeta no está disponible.");
+  state.selectedFolder=folder;
+  state.tracks=(Array.isArray(tracks)?tracks:[])
+   .filter(t=>t&&typeof t.id==="string").map(normalizeTrack);
+  state.view="folder";
+  hideManagers();
+  render();
+  notice(`Colección «${folder.name}» abierta.`);
+ }catch(error){
+  toast(error.message);notice(error.message,true);
+ }finally{state.busy=false}
+}
+function folderCard(folder){
+ const count=Number(folder.trackCount)||0;
+ return`<button class="folder-card" data-open="${esc(folder.id)}">
+ <span class="folder-symbol">♫</span>
+ <strong>${esc(folder.name||"Colección musical")}</strong>
+ <small>${count} ${count===1?"canción":"canciones"}<br>${isOwner(folder)?"Tu colección":`De ${esc(folder.ownerName||"Usuario LIRA")}`}</small>
+ </button>`;
+}
+function trackCard(track){
+ return`<div class="track">
+ <div class="track-art">♫</div>
+ <div class="track-meta"><strong>${esc(track.title)}</strong><small>${esc(track.artist)} · ${esc(track.album)}</small></div>
+ <div class="track-actions">
+ <button class="icon-btn" data-play="${esc(track.id)}" title="Reproducir">▶</button>
+ ${isOwner(state.selectedFolder)?`<button class="icon-btn danger" data-remove-track="${esc(track.id)}" title="Eliminar">×</button>`:""}
+ </div></div>`;
+}
+function render(){
+ const folder=state.selectedFolder;
+ const labels={
+  shared:["Descubrir bibliotecas","Colecciones compartidas por la comunidad LIRA"],
+  mine:["Mis carpetas","Tus colecciones personales"],
+  folder:[folder?.name||"Colección","Escucha y administra las canciones de esta carpeta"]
+ };
+ $("viewTitle").textContent=labels[state.view][0];
+ $("viewSubtitle").textContent=labels[state.view][1];
+ document.querySelectorAll("[data-view]").forEach(button=>button.classList.toggle("active",button.dataset.view===state.view));
+ const query=$("searchInput").value.trim().toLowerCase();
+ $("searchInput").placeholder=state.view==="folder"?"Buscar canciones...":"Buscar carpetas...";
+ if(state.view==="folder"&&folder){
+  const tracks=state.tracks.filter(t=>`${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(query));
+  $("mainView").innerHTML=`
+  <div class="owner-tools">
+   <button class="btn" data-back>← Bibliotecas</button>
+   ${isOwner(folder)?'<button class="btn primary" data-add>＋ Añadir música</button><button class="btn" data-delete-folder>Eliminar carpeta</button>':""}
+  </div>
+  <div class="status">${esc(folder.name)} · ${Number(folder.trackCount)||0} de ${MAX_TRACKS} canciones · ${isOwner(folder)?"Eres el propietario":"Colección compartida"}</div>
+  ${tracks.length?`<div class="track-list">${tracks.map(trackCard).join("")}</div>`:'<div class="empty"><strong>Esta colección está esperando música.</strong>El propietario podrá añadir canciones desde su biblioteca.</div>'}`;
+ }else{
+  const folders=state.folders.filter(f=>(state.view!=="mine"||isOwner(f))&&`${f.name||""} ${f.ownerName||""}`.toLowerCase().includes(query));
+  $("mainView").innerHTML=folders.length?`<div class="folder-grid">${folders.map(folderCard).join("")}</div>`:`<div class="empty"><strong>No hay colecciones para mostrar.</strong>${state.view==="mine"?"Crea tu primera carpeta y empieza a organizar música.":"Prueba otra búsqueda o vuelve más tarde."}</div>`;
+ }
+ updatePlayer();
+}
+function hideManagers(){
+ $("folderManager").classList.add("hidden");
+ $("trackManager").classList.add("hidden");
+}
+function showFolder(){
+ hideManagers();
+ $("folderName").value="";
+ $("folderManager").classList.remove("hidden");
+ $("folderManager").scrollIntoView({behavior:"smooth",block:"center"});
+ $("folderName").focus();
+}
+function showUpload(){
+ if(!isOwner(state.selectedFolder))return toast("Solo el propietario puede añadir canciones.");
+ if((Number(state.selectedFolder.trackCount)||0)>=MAX_TRACKS)return toast("La carpeta alcanzó el máximo de canciones.");
+ hideManagers();
+ $("uploadForm").reset();
+ $("trackManager").classList.remove("hidden");
+ $("trackManager").scrollIntoView({behavior:"smooth",block:"center"});
+}
+function currentTrack(){
+ return state.tracks.find(t=>t.id===state.currentTrackId)||null;
+}
+function updatePlayer(){
+ const audio=$("audioElement"),track=currentTrack();
+ $("nowTitle").textContent=track?.title||"Ninguna canción seleccionada";
+ $("nowSubtitle").textContent=track?.artist||"Elige una canción para escucharla";
+ $("playBtn").textContent=audio.paused?"▶":"Ⅱ";
+ const duration=Number.isFinite(audio.duration)?audio.duration:(track?.duration||0);
+ $("currentTime").textContent=formatTime(audio.currentTime||0);
+ $("durationTime").textContent=formatTime(duration);
+ $("seekBar").value=duration>0?String(Math.min(1000,Math.round(audio.currentTime/duration*1000))):"0";
+}
+async function playTrack(id){
+ const track=state.tracks.find(t=>t.id===id);
+ if(!track?.secureUrl)return toast("No hay un audio válido para reproducir.");
+ const audio=$("audioElement");
+ try{
+  if(state.currentTrackId!==id){
+   state.currentTrackId=id;audio.src=track.secureUrl;audio.load();
+  }
+  await audio.play();updatePlayer();
+ }catch{toast("No se pudo reproducir esta canción.")}
+}
+function stopAudio(){
+ const audio=$("audioElement");
+ audio.pause();audio.removeAttribute("src");audio.load();
+ state.currentTrackId="";updatePlayer();
+}
+function playRelative(direction){
+ if(!state.tracks.length)return;
+ let index=state.tracks.findIndex(t=>t.id===state.currentTrackId);
+ if(index<0)index=direction>0?-1:0;
+ playTrack(state.tracks[(index+direction+state.tracks.length)%state.tracks.length].id);
+}
+function getMime(file){
+ const ext=file.name.split(".").pop().toLowerCase();
+ const types={mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",webm:"audio/webm",wav:"audio/wav",flac:"audio/flac"};
+ const supported=["audio/mp4","audio/mpeg","audio/aac","audio/ogg","audio/webm","audio/wav","audio/x-wav","audio/flac","audio/x-m4a"];
+ return supported.includes(file.type)?file.type:types[ext]||"";
+}
+async function importFiles(files){
+ const folder=state.selectedFolder;
+ if(!isOwner(folder))return toast("Abre una carpeta tuya antes de importar archivos.");
+ const list=Array.from(files||[]);
+ if(!list.length)return;
+ if((Number(folder.trackCount)||0)+list.length>MAX_TRACKS)return toast("La selección supera el límite de 500 canciones.");
+ closeDrawer();
+ state.busy=true;
+ let count=0;
+ try{
+  for(const original of list){
+   const type=getMime(original);
+   if(original.size<1||original.size>MAX_BYTES||!type)continue;
+   const file=original.type===type?original:new File([original],original.name,{type,lastModified:original.lastModified});
+   const title=original.name.replace(/\.[^.]+$/,"").trim()||"Audio";
+   const result=unwrap(await API.uploadTrack(folder.id,file,{title,artist:"",album:""}));
+   if(!result||typeof result.id!=="string")throw Error("El servidor no confirmó una canción.");
+   state.tracks.push(normalizeTrack(result));count++;
+  }
+  folder.trackCount=(Number(folder.trackCount)||0)+count;
+  const saved=state.folders.find(f=>f.id===folder.id);
+  if(saved)saved.trackCount=folder.trackCount;
+  render();
+  toast(count?`${count} archivo(s) añadido(s) a tu carpeta.`:"No se pudo importar ningún archivo compatible.");
+ }catch(error){toast(`Importación detenida: ${error.message}`)}
+ finally{state.busy=false}
+}
+async function createFolder(event){
+ event.preventDefault();
+ if(state.busy)return;
+ const name=$("folderName").value.trim();
+ if(!name)return toast("Escribe un nombre.");
+ state.busy=true;$("saveFolderBtn").disabled=true;
+ try{
+  const result=unwrap(await API.createFolder(name));
+  if(!result?.id)throw Error("El servidor no confirmó la carpeta.");
+  hideManagers();await loadFolders();
+  state.view="mine";render();
+  await openFolder(result.id);
+  toast("Carpeta creada.");
+ }catch(error){toast(error.message)}
+ finally{state.busy=false;$("saveFolderBtn").disabled=false}
+}
+async function uploadTrack(event){
+ event.preventDefault();
+ const folder=state.selectedFolder,file=$("audioFile").files?.[0];
+ if(!isOwner(folder))return toast("Solo el propietario puede subir música.");
+ if(!file||!getMime(file))return toast("Selecciona un audio compatible.");
+ if(file.size<1||file.size>MAX_BYTES)return toast("El archivo debe pesar entre 1 byte y 100 MB.");
+ if((Number(folder.trackCount)||0)>=MAX_TRACKS)return toast("Límite de 500 canciones alcanzado.");
+ state.busy=true;$("uploadBtn").disabled=true;
+ try{
+  const type=getMime(file);
+  const audio=file.type===type?file:new File([file],file.name,{type});
+  const result=unwrap(await API.uploadTrack(folder.id,audio,{
+   title:$("trackTitle").value.trim(),artist:$("trackArtist").value.trim(),album:$("trackAlbum").value.trim()
+  }));
+  if(!result?.id)throw Error("El servidor no confirmó la canción.");
+  state.tracks.push(normalizeTrack(result));
+  folder.trackCount=(Number(folder.trackCount)||0)+1;
+  const saved=state.folders.find(f=>f.id===folder.id);
+  if(saved)saved.trackCount=folder.trackCount;
+  hideManagers();render();toast("Canción añadida.");
+ }catch(error){toast(error.message)}
+ finally{state.busy=false;$("uploadBtn").disabled=false}
+}
+async function removeTrack(id){
+ if(!isOwner(state.selectedFolder)||state.busy)return;
+ const track=state.tracks.find(t=>t.id===id);
+ if(!track||!confirm(`¿Eliminar «${track.title}»?`))return;
+ state.busy=true;
+ try{
+  await API.deleteTrack(state.selectedFolder.id,id);
+  if(state.currentTrackId===id)stopAudio();
+  state.tracks=state.tracks.filter(t=>t.id!==id);
+  state.selectedFolder.trackCount=Math.max(0,(Number(state.selectedFolder.trackCount)||0)-1);
+  const folder=state.folders.find(f=>f.id===state.selectedFolder.id);
+  if(folder)folder.trackCount=state.selectedFolder.trackCount;
+  render();toast("Canción eliminada.");
+ }catch(error){toast(error.message)}
+ finally{state.busy=false}
+}
+async function removeFolder(){
+ const folder=state.selectedFolder;
+ if(!isOwner(folder)||state.busy||!confirm(`¿Eliminar «${folder.name}» y sus canciones?`))return;
+ state.busy=true;
+ try{
+  await API.deleteFolder(folder.id);
+  stopAudio();
+  state.folders=state.folders.filter(f=>f.id!==folder.id);
+  state.selectedFolder=null;state.tracks=[];state.view="mine";
+  render();toast("Carpeta eliminada.");
+ }catch(error){toast(error.message)}
+ finally{state.busy=false}
+}
+function openDrawer(){
+ $("drawerOverlay").classList.add("open");
+ $("drawerOverlay").setAttribute("aria-hidden","false");
+ document.body.style.overflow="hidden";
+ $("closeDrawer").focus();
+}
+function closeDrawer(){
+ $("drawerOverlay").classList.remove("open");
+ $("drawerOverlay").setAttribute("aria-hidden","true");
+ document.body.style.overflow="";
+}
+function bind(){
+ $("openConnect").onclick=openDrawer;
+ $("heroConnect").onclick=openDrawer;
+ $("closeDrawer").onclick=closeDrawer;
+ $("drawerOverlay").addEventListener("click",event=>{
+  if(event.target===$("drawerOverlay"))closeDrawer();
+ });
+ $("chooseDevice").onclick=()=>{
+  if(!isOwner(state.selectedFolder))return toast("Primero abre una carpeta de tu propiedad.");
+  $("deviceFiles").click();
+ };
+ $("deviceFiles").onchange=event=>{
+  importFiles(event.target.files);event.target.value="";
+ };
+ document.querySelectorAll("[data-provider]").forEach(button=>{
+  button.onclick=()=>{
+   const provider=button.dataset.provider;
+   const names={
+    spotify:"Spotify",soundcloud:"SoundCloud",
+    "youtube-music":"YouTube Music","apple-music":"Apple Music",
+    "lark-player":"Lark Player"
+   };
+   if(provider==="lark-player"){
+    toast("Lark Player: la importación directa se completa mediante Android. Usa Compartir desde la aplicación para enviar audio a LIRA.");
+   }else{
+    toast(`${names[provider]}: su autorización oficial debe configurarse en el servidor. La cuenta no está vinculada todavía.`);
+   }
+  };
+ });
+ let startX=0,startY=0;
+ document.addEventListener("touchstart",event=>{
+  if(event.touches.length===1){
+   startX=event.touches[0].clientX;startY=event.touches[0].clientY;
+  }
+ },{passive:true});
+ document.addEventListener("touchend",event=>{
+  if(!startX)return;
+  const dx=event.changedTouches[0].clientX-startX;
+  const dy=event.changedTouches[0].clientY-startY;
+  if(Math.abs(dx)>85&&Math.abs(dy)<75){
+   if(dx>0&&startX<innerWidth*.42)openDrawer();
+   else if(dx<0&&$("drawerOverlay").classList.contains("open"))closeDrawer();
+  }
+  startX=0;startY=0;
+ },{passive:true});
+ document.addEventListener("keydown",event=>{
+  if(event.key==="Escape")closeDrawer();
+ });
+ $("backBtn").onclick=()=>location.href="/";
+ $("logoutBtn").onclick=async()=>{
+  try{await signOut(auth);location.href="/"}
+  catch(error){toast(error.message)}
+ };
+ $("newFolderTop").onclick=showFolder;
+ $("cancelFolder").onclick=hideManagers;
+ $("cancelUpload").onclick=hideManagers;
+ $("folderForm").onsubmit=createFolder;
+ $("uploadForm").onsubmit=uploadTrack;
+ $("audioFile").onchange=()=>{
+  const file=$("audioFile").files?.[0];
+  if(file&&!$("trackTitle").value)$("trackTitle").value=file.name.replace(/\.[^.]+$/,"");
+ };
+ document.querySelectorAll("[data-view]").forEach(button=>{
+  button.onclick=()=>{
+   state.view=button.dataset.view;
+   state.selectedFolder=null;state.tracks=[];
+   hideManagers();render();
+  };
+ });
+ $("searchInput").oninput=render;
+ $("mainView").addEventListener("click",event=>{
+  const button=event.target.closest("button");
+  if(!button)return;
+  if(button.dataset.open)openFolder(button.dataset.open);
+  else if(button.dataset.play)playTrack(button.dataset.play);
+  else if(button.dataset.removeTrack)removeTrack(button.dataset.removeTrack);
+  else if(button.hasAttribute("data-back")){
+   state.view="shared";state.selectedFolder=null;state.tracks=[];render();
+  }else if(button.hasAttribute("data-add"))showUpload();
+  else if(button.hasAttribute("data-delete-folder"))removeFolder();
+ });
+ $("playBtn").onclick=async()=>{
+  const audio=$("audioElement");
+  if(!state.currentTrackId){
+   if(state.tracks.length)await playTrack(state.tracks[0].id);
+   else toast("Abre una carpeta y elige una canción.");
+   return;
+  }
+  try{
+   if(audio.paused)await audio.play();else audio.pause();
+   updatePlayer();
+  }catch{toast("No se pudo continuar la reproducción.")}
+ };
+ $("previousBtn").onclick=()=>playRelative(-1);
+ $("nextBtn").onclick=()=>playRelative(1);
+ $("seekBar").oninput=event=>{
+  const audio=$("audioElement");
+  if(Number.isFinite(audio.duration)&&audio.duration>0)
+   audio.currentTime=Number(event.target.value)/1000*audio.duration;
+ };
+ ["timeupdate","loadedmetadata","play","pause"].forEach(name=>$("audioElement").addEventListener(name,updatePlayer));
+ $("audioElement").addEventListener("ended",()=>playRelative(1));
+}
 bind();
-onAuthStateChanged(auth,async user=>{state.user=user;if(!user){stopAudio();notice("Inicia sesión en LIRA para acceder a tu biblioteca.",true);$("mainView").innerHTML='<div class="empty"><strong>Sesión no iniciada.</strong>Vuelve a LIRA e inicia sesión para abrir Playlist.</div>';return}notice("Sesión autenticada. Sincronizando tu biblioteca...");try{await loadFolders();notice("Biblioteca sincronizada correctamente.")}catch(e){notice(`No se pudo cargar Playlist: ${e.message}`,true);$("mainView").innerHTML=`<div class="empty"><strong>No se pudo cargar la biblioteca.</strong>${esc(e.message)}</div>`}});
+
+onAuthStateChanged(auth,async user=>{
+ state.user=user;
+ if(!user){
+  stopAudio();
+  notice("Inicia sesión en LIRA para acceder a tu biblioteca.",true);
+  $("mainView").innerHTML='<div class="empty"><strong>Sesión no iniciada.</strong>Vuelve a LIRA e inicia sesión para abrir Playlist.</div>';
+  return;
+ }
+ notice("Sesión autenticada. Sincronizando tu biblioteca...");
+ try{
+  await loadFolders();
+  notice("Biblioteca sincronizada correctamente.");
+ }catch(error){
+  notice(`No se pudo cargar Playlist: ${error.message}`,true);
+  $("mainView").innerHTML=`<div class="empty"><strong>No se pudo cargar la biblioteca.</strong>${esc(error.message)}</div>`;
+ }
+});
 </script>
 </body>
-</html>                 
+</html>
