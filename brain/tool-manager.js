@@ -1,4 +1,3 @@
-
 'use strict';
 
 const { AsyncLocalStorage } = require('node:async_hooks');
@@ -210,7 +209,7 @@ const TOOL_SCHEMAS = Object.freeze([
       }
     }
   },
- 
+
   {
     type: 'function',
     function: {
@@ -295,6 +294,62 @@ const TOOL_SCHEMAS = Object.freeze([
     function: {
       name: 'getProjects',
       description: 'Lista los proyectos guardados por el usuario.',
+      parameters: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false
+      }
+    }
+  },
+    {
+    type: 'function',
+    function: {
+      name: 'getTasks',
+      description: 'Obtiene las tareas del usuario autenticado. Puede filtrar por proyecto.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Identificador opcional del proyecto.' }
+        },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'completeTask',
+      description: 'Marca como completada una tarea existente del usuario autenticado.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Identificador de la tarea que se completará.' }
+        },
+        required: ['id'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'searchTasks',
+      description: 'Busca tareas del usuario autenticado por texto.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Texto que se desea buscar en las tareas.' }
+        },
+        required: ['query'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'getPendingTasks',
+      description: 'Obtiene las tareas pendientes del usuario autenticado.',
       parameters: {
         type: 'object',
         properties: {},
@@ -589,8 +644,7 @@ async function executeTool(name, args = {}, userId) {
   ) {
     userId = requireUserId(userId);
   }
-
-  switch (name) {
+    switch (name) {
     case 'getMyRepositories': {
       validateArguments(args, []);
       return await tools.getMyRepositories(userId);
@@ -613,7 +667,7 @@ async function executeTool(name, args = {}, userId) {
 
     case 'readGitHubFile': {
       validateArguments(args, ['owner', 'repo', 'filePath', 'branch']);
-      
+
       const owner = validateText(args.owner, 'owner', 100);
       const repo = validateText(args.repo, 'repo', 100);
       const filePath = validateText(args.filePath, 'filePath', 1000);
@@ -679,7 +733,7 @@ async function executeTool(name, args = {}, userId) {
 
       return await tools.listFiles(directory, userId);
     }
-     
+
     case 'saveNote': {
       validateArguments(args, ['text', 'projectId']);
 
@@ -818,7 +872,7 @@ async function executeTool(name, args = {}, userId) {
           item => item.projectId === projectId
         );
       }
-     
+
       if (query) {
         const search = query.toLowerCase();
 
@@ -902,7 +956,7 @@ async function executeTool(name, args = {}, userId) {
         changes
       );
     }
-     
+
     case 'createProject': {
       validateArguments(args, [
         'name',
@@ -1004,3 +1058,4 @@ module.exports = {
   executeTool,
   runWithToolContext
 };
+  
