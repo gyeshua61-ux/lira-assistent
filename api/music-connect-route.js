@@ -685,12 +685,68 @@ router.get(
 );
 
 // Desconectar únicamente el proveedor solicitado.
+//
+// SoundCloud exige revocar primero el acceso remoto.
+// Si la revocación falla, se conserva el token cifrado
+// para evitar dejar una conexión aparentemente desconectada.
 router.post(
   '/music/:provider/disconnect',
   requireAuth,
-  (req, res) => {
+  async (req, res) => {
+    let provider;
+
     try {
-      const provider = validateProvider(req.params.provider);
+      provider = validateProvider(req.params.provider);
+    } catch (_) {
+      return res.status(400).json({
+        success: false,
+        error: 'Proveedor musical no admitido.'
+      });
+    }
+
+    try {
+      const connection = getMusicConnection(
+        req.user.uid,
+        provider
+      );
+
+      if (
+        provider === 'soundcloud' &&
+        connection &&
+        connection.accessToken
+      ) {
+        const response = await fetch(
+          'https://api.soundcloud.com/disconnect',
+          {
+            method: 'POST',
+            headers: {
+              Authorization:
+                `OAuth ${connection.accessToken}`,
+              Accept: 'application/json'
+            },
+            signal: AbortSignal.timeout(15000)
+          }
+        );
+
+        // 204: revocación correcta.
+        // 401: el token ya no es válido; se puede
+        // eliminar de forma segura el registro local.
+        if (
+          !response.ok &&
+          response.status !== 401
+        ) {
+          console.error(
+            'SoundCloud rechazó la revocación OAuth:',
+            response.status
+          );
+
+          return res.status(502).json({
+            success: false,
+            error:
+              'SoundCloud no pudo revocar el acceso. La conexión se conserva.'
+          });
+        }
+      }
 
       const result = deleteMusicConnection(
         req.user.uid,
@@ -701,10 +757,16 @@ router.post(
         success: true,
         ...result
       });
+
     } catch (_) {
-      return res.status(400).json({
+      console.error(
+        'No se pudo completar la desconexión musical.'
+      );
+
+      return res.status(502).json({
         success: false,
-        error: 'No se pudo desconectar el proveedor musical.'
+        error:
+          'No se pudo completar la desconexión. Inténtalo nuevamente.'
       });
     }
   }
