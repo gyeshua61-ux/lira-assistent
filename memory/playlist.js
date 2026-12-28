@@ -257,6 +257,7 @@ async function listTracksForOwner(uid, folderId) {
 
   return snapshot.docs.map(serializeDocument);
 }
+
 async function createTrack(uid, folderId, metadata) {
   const ownerUid = validateUid(uid);
   const cleanFolderId = validateFolderId(folderId);
@@ -535,6 +536,7 @@ async function deleteTrack(uid, folderId, trackId) {
     return serializeDocument(trackSnapshot);
   });
 }
+
 async function beginFolderDeletion(uid, folderId) {
   const ownerUid = validateUid(uid);
   const folderRef = getFolderRef(folderId);
