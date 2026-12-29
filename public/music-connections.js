@@ -4,12 +4,12 @@ const SUPPORTED_PROVIDERS = Object.freeze({
   spotify: {
     name: 'Spotify',
     stateId: 'spotifyState',
-    authorizationHost: 'accounts.spotify.com'
+    authorizationOrigin: 'https://accounts.spotify.com'
   },
   soundcloud: {
     name: 'SoundCloud',
     stateId: 'soundcloudState',
-    authorizationHost: 'secure.soundcloud.com'
+    authorizationOrigin: 'https://secure.soundcloud.com'
   }
 });
 
@@ -43,6 +43,12 @@ export function createMusicConnections({
       : null;
   }
 
+  function reportStatus(message, isError = false) {
+    if (typeof setStatus === 'function') {
+      setStatus(message, isError);
+    }
+  }
+
   function updateProvider(provider, connection) {
     const config = SUPPORTED_PROVIDERS[provider];
 
@@ -54,9 +60,12 @@ export function createMusicConnections({
     if (!button || !stateElement) return;
 
     const connected = connection?.connected === true;
-    const accountName = connection?.accountName;
+    const accountName = typeof connection?.accountName === 'string'
+      ? connection.accountName.trim()
+      : '';
 
     button.dataset.connected = String(connected);
+
     button.textContent = connected
       ? 'Desvincular cuenta'
       : 'Vincular cuenta ↗';
@@ -84,15 +93,62 @@ export function createMusicConnections({
 
     if (!button) return;
 
-    button.disabled = busy;
-    button.setAttribute('aria-busy', String(busy));
-
     if (busy) {
+      if (button.dataset.busy === 'true') return;
+
       button.dataset.previousText = button.textContent;
+      button.dataset.busy = 'true';
+
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
       button.textContent = 'Procesando…';
-    } else {
-      delete button.dataset.previousText;
+
+      return;
     }
+
+    const wasBusy = button.dataset.busy === 'true';
+
+    button.disabled = false;
+    button.setAttribute('aria-busy', 'false');
+
+    if (wasBusy && button.textContent === 'Procesando…') {
+      button.textContent =
+        button.dataset.previousText || 'Vincular cuenta ↗';
+    }
+
+    delete button.dataset.previousText;
+    delete button.dataset.busy;
+  }
+
+  function validateAuthorizationUrl(value, config) {
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new Error(
+        'El proveedor no entregó una autorización válida.'
+      );
+    }
+
+    let authorizationUrl;
+
+    try {
+      authorizationUrl = new URL(value);
+    } catch (_) {
+      throw new Error(
+        'La dirección de autorización no es válida.'
+      );
+    }
+
+    if (
+      authorizationUrl.origin !== config.authorizationOrigin ||
+      authorizationUrl.protocol !== 'https:' ||
+      authorizationUrl.username ||
+      authorizationUrl.password
+    ) {
+      throw new Error(
+        'La dirección de autorización no pertenece al proveedor oficial.'
+      );
+    }
+
+    return authorizationUrl;
   }
 
   async function load() {
@@ -132,6 +188,8 @@ export function createMusicConnections({
       }
     }
 
+    reportStatus('Conexiones musicales actualizadas.');
+
     return connections;
   }
 
@@ -151,27 +209,21 @@ export function createMusicConnections({
         }
       );
 
-      if (
-        response?.success !== true ||
-        typeof response.authorizeUrl !== 'string'
-      ) {
+      if (response?.success !== true) {
         throw new Error(
-          'El proveedor no entregó una autorización válida.'
+          response?.error ||
+          `No se pudo iniciar la conexión con ${config.name}.`
         );
       }
 
-      const authorizationUrl = new URL(
-        response.authorizeUrl
+      const authorizationUrl = validateAuthorizationUrl(
+        response.authorizeUrl,
+        config
       );
 
-      if (
-        authorizationUrl.protocol !== 'https:' ||
-        authorizationUrl.hostname !== config.authorizationHost
-      ) {
-        throw new Error(
-          'La dirección de autorización no es segura.'
-        );
-      }
+      reportStatus(
+        `Abriendo autorización oficial de ${config.name}…`
+      );
 
       window.location.assign(
         authorizationUrl.toString()
@@ -180,10 +232,11 @@ export function createMusicConnections({
       pending.delete(provider);
       setBusy(provider, false);
 
-      showToast(
-        error.message ||
-        `No se pudo iniciar la conexión con ${config.name}.`
-      );
+      const message = error.message ||
+        `No se pudo iniciar la conexión con ${config.name}.`;
+
+      reportStatus(message, true);
+      showToast(message);
     }
   }
 
@@ -221,16 +274,24 @@ export function createMusicConnections({
       showToast(
         `Cuenta de ${config.name} desconectada.`
       );
-    } catch (error) {
-      showToast(
-        error.message ||
-        `No se pudo desconectar ${config.name}.`
+
+      reportStatus(
+        `Cuenta de ${config.name} desconectada.`
       );
+    } catch (error) {
+      const message = error.message ||
+        `No se pudo desconectar ${config.name}.`;
+
+      reportStatus(message, true);
+      showToast(message);
 
       try {
         await load();
       } catch (_) {
-        // Se conserva el estado visible anterior.
+        reportStatus(
+          'No se pudo actualizar el estado de las conexiones.',
+          true
+        );
       }
     } finally {
       pending.delete(provider);
@@ -280,6 +341,7 @@ export function createMusicConnections({
 
   function handleCallback() {
     const url = new URL(window.location.href);
+
     const provider = url.searchParams.get('provider');
     const result = url.searchParams.get('result');
 
@@ -317,9 +379,11 @@ export function createMusicConnections({
 
     if (result === 'success') {
       void load().catch(error => {
-        if (typeof setStatus === 'function') {
-          setStatus(error.message, true);
-        }
+        reportStatus(
+          error.message ||
+          'No se pudo actualizar el estado de la conexión.',
+          true
+        );
 
         showToast(
           'La autorización terminó, pero no se pudo actualizar el estado.'
