@@ -52,7 +52,141 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessaging
+data class LiraPlaylistIncomingRequest(
+    val audioUris: List<Uri> = emptyList(),
+    val sharedText: String? = null,
+    val oauthProvider: String? = null,
+    val oauthResult: String? = null
+class MainActivity : ComponentActivity() {
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
+
+        setContent {
+            LIRAApp()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(source: Intent?) {
+        if (source == null) return
+val pendingPlaylistRequest =
+    LiraPlaylistIntentBridge.pendingRequest
+
+LaunchedEffect(
+    pendingPlaylistRequest,
+    currentUser?.uid,
+    currentScreen
+) {
+    if (
+        pendingPlaylistRequest != null &&
+        currentUser != null &&
+        currentScreen == "home"
+    ) {
+        currentScreen = "playlist"
+    }
+}
+        val callbackUri = source.data
+
+        if (
+            source.action == Intent.ACTION_VIEW &&
+            callbackUri != null &&
+            callbackUri.scheme == "lira" &&
+            callbackUri.host == "playlist" &&
+            callbackUri.path == "/music/callback"
+        ) {
+            val provider = callbackUri
+                .getQueryParameter("provider")
+                ?.lowercase()
+
+            val result = callbackUri
+                .getQueryParameter("result")
+                ?.lowercase()
+
+            if (
+                provider in setOf("spotify", "soundcloud") &&
+                result in setOf("success", "denied", "error")
+            ) {
+                LiraPlaylistIntentBridge.publish(
+                    LiraPlaylistIncomingRequest(
+                        oauthProvider = provider,
+                        oauthResult = result
+                    )
+                )
+            }
+            return
+        }
+
+        val audioUris = mutableListOf<Uri>()
+        var sharedText: String? = null
+
+        when (source.action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (Build.VERSION.SDK_INT >= 33) {
+                    source.getParcelableExtra(
+                        Intent.EXTRA_STREAM,
+                        Uri::class.java
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    source.getParcelableExtra(
+                        Intent.EXTRA_STREAM
+                    ) as? Uri
+                }
+
+                if (uri != null && uri.scheme == "content") {
+                    audioUris.add(uri)
+                }
+
+                sharedText = source.getCharSequenceExtra(
+                    Intent.EXTRA_TEXT
+                )?.toString()
+            }
+
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (Build.VERSION.SDK_INT >= 33) {
+                    source.getParcelableArrayListExtra(
+                        Intent.EXTRA_STREAM,
+                        Uri::class.java
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    source.getParcelableArrayListExtra<Uri>(
+                        Intent.EXTRA_STREAM
+                    )
+                }
+
+                uris.orEmpty().forEach { uri ->
+                    if (uri.scheme == "content" && uri !in audioUris) {
+                        audioUris.add(uri)
+                    }
+                }
+            }
+
+            else -> return
+        }
+
+        if (audioUris.isEmpty() && sharedText.isNullOrBlank()) return
+
+        LiraPlaylistIntentBridge.publish(
+            LiraPlaylistIncomingRequest(
+                audioUris = audioUris.distinct(),
+                sharedText = sharedText?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            )
+        )
+    }
+}
+    fun consume() {
+        pendingRequest = null
+    }
+}
 private val LiraBackground = Color(0xFF08090B)
 private val LiraWhite = Color(0xFFF0F1F3)
 private val LiraMuted = Color(0xFFAEB3BC)
