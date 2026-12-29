@@ -3,7 +3,7 @@
 const SUPPORTED_PROVIDERS = Object.freeze({
   spotify: {
     name: 'Spotify',
-    stateId: 'spotifyState'
+    stateId: 'spotifyState',
     authorizationOrigin: 'https://accounts.spotify.com'
   },
   soundcloud: {
