@@ -172,6 +172,9 @@ var voiceConversationType by remember { mutableStateOf("member") }
         mutableStateOf(0L)
     }
     val groupMusicAppContext = LocalContext.current.applicationContext
+    val appliedGroupMusicRevisions = remember {
+        mutableStateMapOf<String, Long>()
+    }
 
     var showGroupSelector by remember { mutableStateOf(false) }
     var showCreateGroup by remember { mutableStateOf(false) }
@@ -395,7 +398,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
             cleanTitle.isBlank() ||
             cleanTitle.length > 100 ||
             cleanDescription.length > 3000 ||
-            isCreatingCommunityProject
+                         isCreatingCommunityProject
         ) {
             return
         }
@@ -755,35 +758,143 @@ var voiceConversationType by remember { mutableStateOf("member") }
                 isLoadingGroupMusic = false
 
                 result.onSuccess { library ->
+                    val previousPlayback = groupMusicLibrary
+                        ?.takeIf { it.groupId == groupId }
+                        ?.playback
+                    val playback = library.playback
+                    val shouldApplyPlayback =
+                        appliedGroupMusicRevisions[groupId] != playback.revision
+
                     groupMusicLibrary = library
-                    groupMusicPositionMs = library.playback.positionMs
+                    groupMusicPositionMs = playback.positionMs
                     groupMusicError = ""
-                                        val activeTrack = library.tracks.firstOrNull {
-                        it.id == library.playback.currentTrackId
+
+                    if (!shouldApplyPlayback) {
+                        return@onSuccess
                     }
 
-                    if (
-                        library.playback.isPlaying &&
-                        activeTrack != null &&
-                        library.preference.preference != "MUTED"
-                    ) {
-                        LiraGroupMusicService.play(
-                            context = groupMusicAppContext,
-                            groupId = groupId,
-                            track = activeTrack,
-                            preference = library.preference.preference
-                        )
-                    } else if (
-                        library.preference.preference == "MUTED"
-                    ) {
-                        LiraGroupMusicService.sendCommand(
-                            context = groupMusicAppContext,
-                            action = LiraGroupMusicService.ACTION_PAUSE,
-                            groupId = groupId
-                        )
+                    appliedGroupMusicRevisions[groupId] = playback.revision
+                    val activeTrack = library.tracks.firstOrNull {
+                        it.id == playback.currentTrackId
+                    }
+
+                    when {
+                        library.preference.preference == "MUTED" -> {
+                            LiraGroupMusicService.sendCommand(
+                                context = groupMusicAppContext,
+                                action = LiraGroupMusicService.ACTION_PAUSE,
+                                groupId = groupId
+                            )
+                        }
+                        playback.status == "stopped" -> {
+                            LiraGroupMusicService.sendCommand(
+                                context = groupMusicAppContext,
+                                action = LiraGroupMusicService.ACTION_STOP,
+                                groupId = groupId
+                            )
+                        }
+                        playback.status == "paused" -> {
+                            LiraGroupMusicService.sendCommand(
+                                context = groupMusicAppContext,
+                                action = LiraGroupMusicService.ACTION_PAUSE,
+                                groupId = groupId
+                            )
+                            if (previousPlayback?.isPlaying == true) {
+                                LiraGroupMusicService.sendCommand(
+                                    context = groupMusicAppContext,
+                                    action = LiraGroupMusicService.ACTION_SYNC_POSITION,
+                                    groupId = groupId,
+                                    positionMs = playback.positionMs
+                                )
+                            }
+                        }
+                        playback.isPlaying && activeTrack == null -> {
+                            groupMusicError =
+                                "No se encontró la canción de la playlist."
+                        }
+                        playback.isPlaying -> {
+                            val sameTrack =
+                                previousPlayback?.currentTrackId ==
+                                    playback.currentTrackId
+                            if (
+                                previousPlayback?.isPlaying == true &&
+                                sameTrack
+                            ) {
+                                LiraGroupMusicService.sendCommand(
+                                    context = groupMusicAppContext,
+                                    action = LiraGroupMusicService.ACTION_SYNC_POSITION,
+                                    groupId = groupId,
+                                    positionMs = playback.positionMs
+                                )
+                            } else {
+                                LiraGroupMusicService.play(
+                                    context = groupMusicAppContext,
+                                    groupId = groupId,
+                                    track = activeTrack,
+                                    preference = library.preference.preference,
+                                    positionMs = playback.positionMs
+                                )
+                            }
+                        }
                     }
                 }.onFailure { error ->
-                                    groupMusicError = error.message
+                    groupMusicError = error.message
+                        ?: "No se pudo cargar la playlist del grupo."
+                }
+            }
+        }
+    }
+
+    fun controlGroupMusic(
+                                LiraGroupMusicService.sendCommand(
+                                context = groupMusicAppContext,
+                                action = LiraGroupMusicService.ACTION_PAUSE,
+                                groupId = groupId
+                            )
+
+                            if (previousPlayback?.isPlaying == true) {
+                                LiraGroupMusicService.sendCommand(
+                                    context = groupMusicAppContext,
+                                    action = LiraGroupMusicService.ACTION_SYNC_POSITION,
+                                    groupId = groupId,
+                                    positionMs = playback.positionMs
+                                )
+                            }
+                        }
+
+                        playback.isPlaying && activeTrack == null -> {
+                            groupMusicError =
+                                "No se encontró la canción de la playlist."
+                        }
+
+                        playback.isPlaying -> {
+                            val sameTrack =
+                                previousPlayback?.currentTrackId ==
+                                    playback.currentTrackId
+
+                            if (
+                                previousPlayback?.isPlaying == true &&
+                                sameTrack
+                            ) {
+                                LiraGroupMusicService.sendCommand(
+                                    context = groupMusicAppContext,
+                                    action = LiraGroupMusicService.ACTION_SYNC_POSITION,
+                                    groupId = groupId,
+                                    positionMs = playback.positionMs
+                                )
+                            } else {
+                                LiraGroupMusicService.play(
+                                    context = groupMusicAppContext,
+                                    groupId = groupId,
+                                    track = activeTrack,
+                                    preference = library.preference.preference,
+                                    positionMs = playback.positionMs
+                                )
+                            }
+                        }
+                    }
+                }.onFailure { error ->
+                    groupMusicError = error.message
                         ?: "No se pudo cargar la playlist del grupo."
                 }
             }
@@ -827,8 +938,10 @@ var voiceConversationType by remember { mutableStateOf("member") }
                         val updatedLibrary = currentLibrary.copy(
                             playback = playback
                         )
+
                         groupMusicLibrary = updatedLibrary
                         groupMusicPositionMs = playback.positionMs
+                        appliedGroupMusicRevisions[groupId] = playback.revision
 
                         val activeTrack = updatedLibrary.tracks.firstOrNull {
                             it.id == playback.currentTrackId
@@ -844,17 +957,9 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                 )
                             }
 
-                            action == "enqueue" -> Unit
-
-                            playback.isPlaying &&
-                                activeTrack != null &&
-                                updatedLibrary.preference.preference != "MUTED" -> {
-                                LiraGroupMusicService.play(
-                                    context = groupMusicAppContext,
-                                    groupId = groupId,
-                                    track = activeTrack,
-                                    preference = updatedLibrary.preference.preference
-                                )
+                            action == "enqueue" ||
+                                action == "clear_queue" -> {
+                                // La cola cambia, pero el audio actual continúa.
                             }
 
                             playback.status == "paused" -> {
@@ -872,7 +977,26 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                     groupId = groupId
                                 )
                             }
+
+                            playback.isPlaying &&
+                                activeTrack != null &&
+                                updatedLibrary.preference.preference != "MUTED" -> {
+                                LiraGroupMusicService.play(
+                                    context = groupMusicAppContext,
+                                    groupId = groupId,
+                                    track = activeTrack,
+                                    preference = updatedLibrary.preference.preference,
+                                    positionMs = playback.positionMs
+                                )
+                            }
+
+                            playback.isPlaying -> {
+                                groupMusicError =
+                                    "No se encontró la canción que debe reproducirse."
+                            }
                         }
+                    } else {
+                        loadGroupMusic(groupId, force = true)
                     }
                 }.onFailure { error ->
                     groupMusicError = error.message
@@ -962,6 +1086,53 @@ var voiceConversationType by remember { mutableStateOf("member") }
                 adminNotice = error.message
                     ?: "No se pudieron cargar los miembros."
                 loadGroupMusic(groupId)
+            }
+        }
+    }
+
+    LaunchedEffect(selectedGroupId) {
+        val groupId = selectedGroupId
+
+        if (groupId.isBlank()) {
+            return@LaunchedEffect
+        }
+
+        var requestInFlight = false
+
+        while (true) {
+            delay(3000L)
+
+            if (selectedGroupId != groupId) {
+                break
+            }
+
+            if (requestInFlight) {
+                continue
+            }
+
+            requestInFlight = true
+
+            LiraGroupMusicApi.getPlayback(groupId) { result ->
+                requestInFlight = false
+
+                if (selectedGroupId == groupId) {
+                    result.onSuccess { remotePlayback ->
+                        val localRevision = groupMusicLibrary
+                            ?.takeIf { it.groupId == groupId }
+                            ?.playback
+                            ?.revision
+
+                        if (
+                            localRevision == null ||
+                            localRevision != remotePlayback.revision
+                        ) {
+                            loadGroupMusic(
+                                groupId,
+                                force = true
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1076,6 +1247,35 @@ var voiceConversationType by remember { mutableStateOf("member") }
 
     val messageKey = "$selectedGroupId:$selectedChannel"
     val messages = messagesByChannel.getOrPut(messageKey) {
+        mutableStateListOf()
+    }
+
+    val isLoadingMessages =
+        loadingMessageChannelKeys.contains(messageKey)
+
+    val isSendingMessage =
+        sendingMessageChannelKeys.contains(messageKey)
+
+    val messageError =
+        messageErrorsByChannel[messageKey].orEmpty()
+
+    val communityProjects =
+        communityProjectsByGroup[selectedGroupId]?.toList().orEmpty()
+
+    val isLoadingCommunityProjects =
+        loadingCommunityProjectGroupIds.contains(selectedGroupId)
+
+    val communityProjectError =
+        communityProjectErrors[selectedGroupId].orEmpty()
+
+    val filteredPublicGroups = publicGroups.filter { group ->
+        group.name.contains(searchQuery, ignoreCase = true) ||
+            group.description.contains(searchQuery, ignoreCase = true)
+    }
+
+    Row(
+        modifier = Modifier
+            val messages = messagesByChannel.getOrPut(messageKey) {
         mutableStateListOf()
     }
 
@@ -1475,7 +1675,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                             .padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        Text(
+                                                                                Text(
                                             invitation.groupName,
                                             color = GroupWhite,
                                             fontSize = 14.sp,
@@ -1875,7 +2075,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
     onBack = {
         showLiraVoiceConversation = false
         selectedSection = voiceReturnSection
-        selectedChannel = voiceReturnChannel
+                selectedChannel = voiceReturnChannel
     },
     area = voiceArea,
     groupId = selectedGroupId,
@@ -2264,18 +2464,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                             selectedChannel
                                         )
                                     }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showCreateGroup) {
-        AlertDialog(
-            onDismissRequest = {
+                                                onDismissRequest = {
                 if (!isCreatingGroup) showCreateGroup = false
             },
             containerColor = GroupGraphite,
@@ -2674,8 +2863,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                         enabled = !isSearchingInviteAccount &&
                             !isSendingInvitation
                     )
-
-                    Row(
+                                        Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
@@ -3198,7 +3386,7 @@ private fun ProjectsCommunityCard(
                     color = GroupWhite,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
-                )
+                                    )
             }
 
             TextButton(onClick = onRefresh) {
@@ -3418,4 +3606,6 @@ private fun GroupMessageItem(
             )
         }
     }
-}                
+}
+
+    
