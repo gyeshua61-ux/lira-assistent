@@ -1,14 +1,20 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getFirebaseApp } = require('../api/auth');
 const groupsStore = require('./groups');
-const libraryStore = require('./playlist');
 
 const COLLECTION = 'groupPlaylists';
 const MAX_QUEUE_SIZE = 200;
 const MAX_HISTORY_SIZE = 50;
 const MAX_TRACK_ID_LENGTH = 80;
+const MAX_FOLDER_NAME_LENGTH = 80;
+const MAX_TRACK_TITLE_LENGTH = 200;
+const MAX_TRACK_ARTIST_LENGTH = 160;
+const MAX_TRACK_ALBUM_LENGTH = 160;
+const MAX_TRACK_BYTES = 100 * 1024 * 1024;
+const MAX_TRACK_DURATION_SECONDS = 4 * 60 * 60;
 
 const LISTENING_PREFERENCES = Object.freeze([
   'IN_GROUP',
@@ -77,8 +83,18 @@ function validateTrackId(trackId) {
   return trackId;
 }
 
-// Identificador interno: carpeta: canción.
-// Nunca contiene una URL ni datos de audio.
+function validateText(value, field, maxLength) {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.trim().length > maxLength
+  ) {
+    throw createError(`El campo ${field} no es válido.`);
+  }
+
+  return value.trim();
+}
+
 function createTrackKey(folderId, trackId) {
   return `${validateFolderId(folderId)}:${validateTrackId(trackId)}`;
 }
@@ -109,6 +125,26 @@ function getRootRef(groupId) {
     .doc(validateGroupId(groupId));
 }
 
+function getFoldersRef(groupId) {
+  return getRootRef(groupId).collection('folders');
+}
+
+function getFolderRef(groupId, folderId) {
+  return getFoldersRef(groupId).doc(
+    validateFolderId(folderId)
+  );
+}
+
+function getTracksRef(groupId, folderId) {
+  return getFolderRef(groupId, folderId).collection('tracks');
+}
+
+function getTrackRef(groupId, folderId, trackId) {
+  return getTracksRef(groupId, folderId).doc(
+    validateTrackId(trackId)
+  );
+}
+
 function getPreferencesRef(groupId) {
   return getRootRef(groupId).collection('preferences');
 }
@@ -128,7 +164,10 @@ function defaultPlaybackState() {
 }
 
 function calculatePosition(state, now = Date.now()) {
-  const position = Math.max(0, Number(state.positionMs) || 0);
+  const position = Math.max(
+    0,
+    Number(state.positionMs) || 0
+  );
 
   if (
     state.status !== 'playing' ||
@@ -138,14 +177,21 @@ function calculatePosition(state, now = Date.now()) {
   }
 
   return Math.floor(
-    position + Math.max(0, now - Number(state.startedAtMs))
+    position + Math.max(
+      0,
+      now - Number(state.startedAtMs)
+    )
   );
 }
 
 function normalizeTrackKey(value) {
   try {
     const parsed = parseTrackKey(value);
-    return createTrackKey(parsed.folderId, parsed.trackId);
+
+    return createTrackKey(
+      parsed.folderId,
+      parsed.trackId
+    );
   } catch {
     return null;
   }
@@ -177,7 +223,10 @@ function normalizePlaybackState(data = {}) {
   return {
     currentTrackId,
     status: currentTrackId ? status : 'stopped',
-    positionMs: Math.max(0, Number(data.positionMs) || 0),
+    positionMs: Math.max(
+      0,
+      Number(data.positionMs) || 0
+    ),
     startedAtMs: Number.isFinite(Number(data.startedAtMs))
       ? Number(data.startedAtMs)
       : null,
@@ -200,10 +249,15 @@ async function requireMember(uid, groupId) {
     cleanGroupId
   );
 
-  const member = members.find(item => item.userId === cleanUid);
+  const member = members.find(
+    item => item.userId === cleanUid
+  );
 
   if (!member) {
-    throw createError('No perteneces a esta comunidad.', 403);
+    throw createError(
+      'No perteneces a esta comunidad.',
+      403
+    );
   }
 
   return member;
@@ -242,7 +296,8 @@ async function canControl(uid, groupId, member) {
 
   const authorized = snapshot.data()?.controllerIds;
 
-  return Array.isArray(authorized) && authorized.includes(uid);
+  return Array.isArray(authorized) &&
+    authorized.includes(uid);
 }
 
 async function canUpload(uid, groupId, member) {
@@ -258,7 +313,8 @@ async function canUpload(uid, groupId, member) {
 
   const authorized = snapshot.data()?.uploaderIds;
 
-  return Array.isArray(authorized) && authorized.includes(uid);
+  return Array.isArray(authorized) &&
+    authorized.includes(uid);
 }
 
 async function requireController(uid, groupId) {
@@ -299,11 +355,15 @@ async function setUserAuthorization(
   const targetId = validateUid(targetUserId);
 
   if (!['controller', 'uploader'].includes(permission)) {
-    throw createError('El permiso solicitado no es válido.');
+    throw createError(
+      'El permiso solicitado no es válido.'
+    );
   }
 
   if (typeof enabled !== 'boolean') {
-    throw createError('El estado del permiso no es válido.');
+    throw createError(
+      'El estado del permiso no es válido.'
+    );
   }
 
   await requireManager(managerId, cleanGroupId);
@@ -316,10 +376,14 @@ async function setUserAuthorization(
 
   await getDb().runTransaction(async transaction => {
     const snapshot = await transaction.get(rootRef);
-    const data = snapshot.exists ? snapshot.data() || {} : {};
+    const data = snapshot.exists
+      ? snapshot.data() || {}
+      : {};
 
     const current = Array.isArray(data[field])
-      ? data[field].filter(id => typeof id === 'string')
+      ? data[field].filter(
+          id => typeof id === 'string'
+        )
       : [];
 
     const updated = enabled
@@ -370,8 +434,7 @@ async function setUploaderAuthorization(
   );
 }
 
-// La biblioteca global es la única fuente de carpetas.
-// La membresía del grupo autoriza escuchar, no modificar.
+// Las carpetas pertenecen exclusivamente a esta comunidad.
 async function listFolders(uid, groupId, limit = 100) {
   await requireMember(uid, groupId);
 
@@ -380,13 +443,92 @@ async function listFolders(uid, groupId, limit = 100) {
     limit < 1 ||
     limit > 200
   ) {
-    throw createError('El límite de carpetas no es válido.');
+    throw createError(
+      'El límite de carpetas no es válido.'
+    );
   }
 
-  return libraryStore.listFolders(limit);
+  const snapshot = await getFoldersRef(groupId)
+    .orderBy('createdAtMs', 'desc')
+    .limit(limit)
+    .get();
+
+  return snapshot.docs.map(doc => ({
+    id: doc.id,
+    ...doc.data()
+  }));
 }
 
-async function listFolderTracks(uid, groupId, folderId, limit = 200) {
+async function getFolder(uid, groupId, folderId) {
+  await requireMember(uid, groupId);
+
+  const cleanFolderId = validateFolderId(folderId);
+  const snapshot = await getFolderRef(
+    groupId,
+    cleanFolderId
+  ).get();
+
+  if (!snapshot.exists) {
+    throw createError(
+      'La carpeta no existe en esta comunidad.',
+      404
+    );
+  }
+
+  return {
+    id: snapshot.id,
+    ...snapshot.data()
+  };
+}
+
+async function createFolder(uid, groupId, input = {}) {
+  const actorId = validateUid(uid);
+  const cleanGroupId = validateGroupId(groupId);
+
+  await requireManager(actorId, cleanGroupId);
+
+  const name = validateText(
+    input.name,
+    'name',
+    MAX_FOLDER_NAME_LENGTH
+  );
+
+  const description = typeof input.description === 'string'
+    ? input.description.trim().slice(0, 300)
+    : '';
+
+  const now = Date.now();
+  const folderId = randomUUID();
+
+  const folder = {
+    name,
+    description,
+    groupId: cleanGroupId,
+    ownerUid: actorId,
+    createdBy: actorId,
+    createdAtMs: now,
+    updatedAtMs: now,
+    status: 'active',
+    trackCount: 0
+  };
+
+  await getFolderRef(
+    cleanGroupId,
+    folderId
+  ).set(folder);
+
+  return {
+    id: folderId,
+    ...folder
+  };
+}
+
+async function listFolderTracks(
+  uid,
+  groupId,
+  folderId,
+  limit = 200
+) {
   await requireMember(uid, groupId);
 
   const cleanFolderId = validateFolderId(folderId);
@@ -396,370 +538,669 @@ async function listFolderTracks(uid, groupId, folderId, limit = 200) {
     limit < 1 ||
     limit > 500
   ) {
-    throw createError('El límite de canciones no es válido.');
+    throw createError(
+      'El límite de canciones no es válido.'
+    );
   }
 
-  const folder = await libraryStore.getFolder(cleanFolderId);
+  const folderSnapshot = await getFolderRef(
+    groupId,
+    cleanFolderId
+  ).get();
+
+  if (!folderSnapshot.exists) {
+    throw createError(
+      'La carpeta no existe en esta comunidad.',
+      404
+    );
+  }
+
+  const folder = folderSnapshot.data();
 
   if (folder.status !== 'active') {
-    throw createError('Esta carpeta no está disponible.', 409);
+    throw createError(
+      'Esta carpeta no está disponible.',
+      409
+    );
   }
 
-  const tracks = await libraryStore.listTracks(
-    cleanFolderId,
-    limit
-  );
+  const snapshot = await getTracksRef(
+    groupId,
+    cleanFolderId
+  )
+    .orderBy('createdAtMs', 'desc')
+    .limit(limit)
+    .get();
 
-  return tracks.map(track => ({
-    ...track,
-    id: createTrackKey(cleanFolderId, track.id),
-    trackId: track.id,
-    folderId: cleanFolderId,
-    folderName: folder.name,
-    source: 'library'
-  }));
+  return snapshot.docs.map(doc => {
+    const track = doc.data();
+
+    return {
+      ...track,
+      id: createTrackKey(cleanFolderId, doc.id),
+      trackId: doc.id,
+      folderId: cleanFolderId,
+      folderName: folder.name,
+      source: 'library'
+    };
+  });
 }
-
-// Compatibilidad para consumidores que todavía consultan
-// una lista plana. La navegación por carpetas usa listFolders.
-async function listTracks(uid, groupId, limit = 100) {
+async function listTracks(uid, groupId, limit = 200) {
   await requireMember(uid, groupId);
 
   if (
     !Number.isInteger(limit) ||
     limit < 1 ||
-    limit > 200
+    limit > 500
   ) {
-    throw createError('El límite de canciones no es válido.');
+    throw createError(
+      'El límite de canciones no es válido.'
+    );
   }
 
-  const folders = await libraryStore.listFolders(200);
-  const result = [];
+  const folders = await listFolders(
+    uid,
+    groupId,
+    200
+  );
+
+  const results = [];
 
   for (const folder of folders) {
-    if (result.length >= limit) break;
+    if (results.length >= limit) {
+      break;
+    }
 
-    const remaining = limit - result.length;
-    const tracks = await libraryStore.listTracks(
+    const remaining = limit - results.length;
+
+    const tracks = await listFolderTracks(
+      uid,
+      groupId,
       folder.id,
-      Math.min(remaining, 200)
+      Math.min(500, remaining)
+    );
+
+    results.push(...tracks);
+  }
+
+  return results.slice(0, limit);
+}
+
+async function searchTracks(
+  uid,
+  groupId,
+  query,
+  options = {}
+) {
+  await requireMember(uid, groupId);
+
+  const cleanQuery = typeof query === 'string'
+    ? query.trim().toLocaleLowerCase()
+    : '';
+
+  if (!cleanQuery || cleanQuery.length > 200) {
+    throw createError(
+      'La búsqueda musical no es válida.'
+    );
+  }
+
+  const limit = Number.isInteger(options.limit)
+    ? Math.min(Math.max(options.limit, 1), 100)
+    : 30;
+
+  const requestedFolderId = options.folderId
+    ? validateFolderId(options.folderId)
+    : null;
+
+  const folders = requestedFolderId
+    ? [await getFolder(uid, groupId, requestedFolderId)]
+    : await listFolders(uid, groupId, 200);
+
+  const results = [];
+
+  for (const folder of folders) {
+    if (results.length >= limit) {
+      break;
+    }
+
+    const tracks = await listFolderTracks(
+      uid,
+      groupId,
+      folder.id,
+      500
     );
 
     for (const track of tracks) {
-      result.push({
-        ...track,
-        id: createTrackKey(folder.id, track.id),
-        trackId: track.id,
-        folderId: folder.id,
-        folderName: folder.name,
-        source: 'library'
-      });
+      const searchable = [
+        track.title,
+        track.name,
+        track.artist,
+        track.album,
+        track.folderName
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase();
 
-      if (result.length >= limit) break;
+      if (searchable.includes(cleanQuery)) {
+        results.push(track);
+      }
+
+      if (results.length >= limit) {
+        break;
+      }
     }
   }
 
-  return result;
+  return results;
 }
 
-// Resuelve la referencia contra Firestore.
-// No se aceptan direcciones de audio del cliente.
-async function getTrack(groupId, trackKey) {
-  validateGroupId(groupId);
+async function createTrack(uid, groupId, input = {}) {
+  const actorId = validateUid(uid);
+  const cleanGroupId = validateGroupId(groupId);
+  const folderId = validateFolderId(input.folderId);
 
-  const { folderId, trackId } = parseTrackKey(trackKey);
-  const folder = await libraryStore.getFolder(folderId);
+  const member = await requireMember(
+    actorId,
+    cleanGroupId
+  );
 
-  if (folder.status !== 'active') {
-    throw createError('Esta carpeta no está disponible.', 409);
+  if (!(await canUpload(actorId, cleanGroupId, member))) {
+    throw createError(
+      'No tienes permiso para añadir canciones a esta biblioteca.',
+      403
+    );
   }
 
-  const track = await libraryStore.getTrack(folderId, trackId);
+  const folderRef = getFolderRef(
+    cleanGroupId,
+    folderId
+  );
+
+  const folderSnapshot = await folderRef.get();
+
+  if (!folderSnapshot.exists) {
+    throw createError(
+      'La carpeta no existe en esta comunidad.',
+      404
+    );
+  }
+
+  const folder = folderSnapshot.data();
+
+  if (folder.status !== 'active') {
+    throw createError(
+      'La carpeta no está disponible.',
+      409
+    );
+  }
+
+  const title = validateText(
+    input.title || input.name,
+    'title',
+    MAX_TRACK_TITLE_LENGTH
+  );
+
+  const artist = typeof input.artist === 'string'
+    ? input.artist.trim().slice(0, MAX_TRACK_ARTIST_LENGTH)
+    : '';
+
+  const album = typeof input.album === 'string'
+    ? input.album.trim().slice(0, MAX_TRACK_ALBUM_LENGTH)
+    : '';
+
+  const secureUrl = validateText(
+    input.secureUrl || input.url,
+    'secureUrl',
+    2048
+  );
+
+  let parsedUrl;
+
+  try {
+    parsedUrl = new URL(secureUrl);
+  } catch {
+    throw createError(
+      'La dirección del archivo musical no es válida.'
+    );
+  }
+
+  if (
+    parsedUrl.protocol !== 'https:' ||
+    parsedUrl.hostname !== 'res.cloudinary.com'
+  ) {
+    throw createError(
+      'El archivo debe estar alojado en Cloudinary.'
+    );
+  }
+
+  const publicId = validateText(
+    input.publicId,
+    'publicId',
+    512
+  );
+
+  if (!publicId.startsWith('lira/group-playlists/')) {
+    throw createError(
+      'El identificador del archivo no pertenece a Playlist de Grupos.'
+    );
+  }
+
+  const bytes = Number(input.bytes) || 0;
+
+  if (
+    !Number.isFinite(bytes) ||
+    bytes < 0 ||
+    bytes > MAX_TRACK_BYTES
+  ) {
+    throw createError(
+      'El tamaño del archivo musical no es válido.'
+    );
+  }
+
+  const duration = Number(input.duration) || 0;
+
+  if (
+    !Number.isFinite(duration) ||
+    duration < 0 ||
+    duration > MAX_TRACK_DURATION_SECONDS
+  ) {
+    throw createError(
+      'La duración del archivo musical no es válida.'
+    );
+  }
+
+  const now = Date.now();
+  const trackId = randomUUID();
+
+  const track = {
+    groupId: cleanGroupId,
+    folderId,
+    title,
+    name: title,
+    artist,
+    album,
+    secureUrl,
+    publicId,
+    resourceType: 'video',
+    format: typeof input.format === 'string'
+      ? input.format.slice(0, 20)
+      : '',
+    bytes,
+    duration,
+    uploadedBy: actorId,
+    createdAtMs: now,
+    updatedAtMs: now,
+    status: 'active'
+  };
+
+  await getDb().runTransaction(async transaction => {
+    const currentFolder = await transaction.get(folderRef);
+
+    if (!currentFolder.exists) {
+      throw createError(
+        'La carpeta ya no existe.',
+        404
+      );
+    }
+
+    const currentData = currentFolder.data();
+
+    if (currentData.status !== 'active') {
+      throw createError(
+        'La carpeta ya no está disponible.',
+        409
+      );
+    }
+
+    transaction.set(
+      getTrackRef(cleanGroupId, folderId, trackId),
+      track
+    );
+
+    transaction.update(folderRef, {
+      trackCount: Math.max(
+        0,
+        Number(currentData.trackCount) || 0
+      ) + 1,
+      updatedAtMs: now
+    });
+  });
 
   return {
     ...track,
     id: createTrackKey(folderId, trackId),
     trackId,
-    folderId,
     folderName: folder.name,
     source: 'library'
   };
 }
 
-// Las canciones pertenecen a sus propietarios en Playlist.
-// El grupo no puede crear ni borrar canciones de la biblioteca.
-async function createTrack() {
-  throw createError(
-    'Las canciones se agregan desde Bibliotecas musicales.',
-    403
-  );
-}
+async function getTrack(groupId, trackKey) {
+  const parsed = parseTrackKey(trackKey);
 
-async function deleteTrack(uid, groupId, trackKey) {
-  await requireMember(uid, groupId);
-  await getTrack(groupId, trackKey);
+  const snapshot = await getTrackRef(
+    groupId,
+    parsed.folderId,
+    parsed.trackId
+  ).get();
 
-  throw createError(
-    'Las canciones compartidas solo pueden eliminarse desde su biblioteca por su propietario.',
-    403
-  );
-}
+  if (!snapshot.exists) {
+    throw createError(
+      'La canción no existe en esta biblioteca.',
+      404
+    );
+  }
 
-async function getPlaybackState(uid, groupId) {
-  const cleanUid = validateUid(uid);
-  const cleanGroupId = validateGroupId(groupId);
+  const track = snapshot.data();
 
-  await requireMember(cleanUid, cleanGroupId);
-
-  const snapshot = await getRootRef(cleanGroupId).get();
-  const state = normalizePlaybackState(
-    snapshot.exists ? snapshot.data() : {}
-  );
+  if (track.status !== 'active') {
+    throw createError(
+      'La canción no está disponible.',
+      404
+    );
+  }
 
   return {
-    ...state,
-    positionMs: calculatePosition(state),
-    serverTimeMs: Date.now()
+    ...track,
+    id: createTrackKey(
+      parsed.folderId,
+      parsed.trackId
+    ),
+    trackId: parsed.trackId,
+    folderId: parsed.folderId
   };
 }
 
-async function setListeningPreference(uid, groupId, preference) {
-  const cleanUid = validateUid(uid);
+async function deleteTrack(uid, groupId, trackKey) {
+  const actorId = validateUid(uid);
+  const cleanGroupId = validateGroupId(groupId);
+  const parsed = parseTrackKey(trackKey);
+
+  const member = await requireMember(
+    actorId,
+    cleanGroupId
+  );
+
+  const trackRef = getTrackRef(
+    cleanGroupId,
+    parsed.folderId,
+    parsed.trackId
+  );
+
+  let deletedTrack = null;
+
+  await getDb().runTransaction(async transaction => {
+    const trackSnapshot = await transaction.get(trackRef);
+
+    if (!trackSnapshot.exists) {
+      throw createError(
+        'La canción no existe.',
+        404
+      );
+    }
+
+    const track = trackSnapshot.data();
+
+    if (
+      !isManager(member) &&
+      track.uploadedBy !== actorId
+    ) {
+      throw createError(
+        'No tienes permiso para eliminar esta canción.',
+        403
+      );
+    }
+
+    const folderRef = getFolderRef(
+      cleanGroupId,
+      parsed.folderId
+    );
+
+    const folderSnapshot = await transaction.get(folderRef);
+
+    deletedTrack = {
+      ...track,
+      id: createTrackKey(
+        parsed.folderId,
+        parsed.trackId
+      )
+    };
+
+    transaction.delete(trackRef);
+
+    if (folderSnapshot.exists) {
+      const folder = folderSnapshot.data();
+
+      transaction.update(folderRef, {
+        trackCount: Math.max(
+          0,
+          (Number(folder.trackCount) || 0) - 1
+        ),
+        updatedAtMs: Date.now()
+      });
+    }
+  });
+
+  return deletedTrack;
+}
+
+async function getPlaybackState(uid, groupId) {
+  await requireMember(uid, groupId);
+
+  const snapshot = await getRootRef(groupId).get();
+
+  if (!snapshot.exists) {
+    return defaultPlaybackState();
+  }
+
+  return normalizePlaybackState(
+    snapshot.data()?.playback || {}
+  );
+}
+
+async function updatePlayback(
+  uid,
+  groupId,
+  action,
+  payload = {}
+) {
+  const actorId = validateUid(uid);
   const cleanGroupId = validateGroupId(groupId);
 
-  await requireMember(cleanUid, cleanGroupId);
+  await requireController(actorId, cleanGroupId);
+
+  const rootRef = getRootRef(cleanGroupId);
+  const now = Date.now();
+
+  const result = await getDb().runTransaction(
+    async transaction => {
+      const snapshot = await transaction.get(rootRef);
+
+      const data = snapshot.exists
+        ? snapshot.data() || {}
+        : {};
+
+      const state = normalizePlaybackState(
+        data.playback || {}
+      );
+
+      const currentPosition = calculatePosition(
+        state,
+        now
+      );
+
+      let next = {
+        ...state,
+        positionMs: currentPosition,
+        startedAtMs: null
+      };
+
+      const trackId = payload.trackId
+        ? normalizeTrackKey(payload.trackId)
+        : null;
+
+      if (action === 'play' || action === 'resume') {
+        if (!next.currentTrackId && trackId) {
+          next.currentTrackId = trackId;
+        }
+
+        if (!next.currentTrackId && next.queue.length) {
+          next.currentTrackId = next.queue.shift();
+          next.positionMs = 0;
+        }
+
+        if (!next.currentTrackId) {
+          throw createError(
+            'No hay una canción seleccionada para reproducir.'
+          );
+        }
+
+        next.status = 'playing';
+        next.startedAtMs = now;
+      } else if (action === 'pause') {
+        next.status = next.currentTrackId
+          ? 'paused'
+          : 'stopped';
+      } else if (action === 'stop') {
+        next.status = 'stopped';
+        next.positionMs = 0;
+        next.currentTrackId = null;
+      } else if (action === 'enqueue') {
+        if (!trackId) {
+          throw createError(
+            'Debes indicar una canción para añadir a la cola.'
+          );
+        }
+
+        if (next.queue.length >= MAX_QUEUE_SIZE) {
+          throw createError(
+            'La cola de reproducción alcanzó su límite.'
+          );
+        }
+
+        next.queue.push(trackId);
+      } else if (action === 'clear_queue') {
+        next.queue = [];
+      } else if (action === 'next') {
+        if (next.currentTrackId) {
+          next.previousQueue.push(next.currentTrackId);
+          next.previousQueue = next.previousQueue.slice(
+            -MAX_HISTORY_SIZE
+          );
+        }
+
+        next.currentTrackId = next.queue.shift() || null;
+        next.positionMs = 0;
+        next.status = next.currentTrackId
+          ? 'playing'
+          : 'stopped';
+        next.startedAtMs = next.currentTrackId
+          ? now
+          : null;
+      } else if (action === 'previous') {
+        const previous = next.previousQueue.pop();
+
+        if (!previous) {
+          throw createError(
+            'No hay una canción anterior disponible.'
+          );
+        }
+
+        if (next.currentTrackId) {
+          next.queue.unshift(next.currentTrackId);
+          next.queue = next.queue.slice(0, MAX_QUEUE_SIZE);
+        }
+
+        next.currentTrackId = previous;
+        next.positionMs = 0;
+        next.status = 'playing';
+        next.startedAtMs = now;
+      } else {
+        throw createError(
+          'La acción de reproducción no está permitida.'
+        );
+      }
+
+      next.revision += 1;
+      next.updatedAtMs = now;
+      next.updatedBy = actorId;
+
+      transaction.set(rootRef, {
+        playback: next,
+        updatedAtMs: now
+      }, { merge: true });
+
+      return next;
+    }
+  );
+
+  return normalizePlaybackState(result);
+}
+
+async function setListeningPreference(
+  uid,
+  groupId,
+  preference
+) {
+  const actorId = validateUid(uid);
+  const cleanGroupId = validateGroupId(groupId);
+
+  await requireMember(actorId, cleanGroupId);
 
   if (!LISTENING_PREFERENCES.includes(preference)) {
-    throw createError('La preferencia de escucha no es válida.');
+    throw createError(
+      'La preferencia de reproducción no es válida.'
+    );
   }
 
   const now = Date.now();
 
   await getPreferencesRef(cleanGroupId)
-    .doc(cleanUid)
+    .doc(actorId)
     .set({
-      userId: cleanUid,
-      groupId: cleanGroupId,
+      userId: actorId,
       preference,
       updatedAtMs: now
     }, { merge: true });
 
   return {
-    groupId: cleanGroupId,
-    userId: cleanUid,
+    userId: actorId,
     preference,
     updatedAtMs: now
   };
 }
 
 async function getListeningPreference(uid, groupId) {
-  const cleanUid = validateUid(uid);
-  const cleanGroupId = validateGroupId(groupId);
-
-  await requireMember(cleanUid, cleanGroupId);
-
-  const snapshot = await getPreferencesRef(cleanGroupId)
-    .doc(cleanUid)
-    .get();
-
-  const data = snapshot.exists ? snapshot.data() : {};
-
-  return {
-    groupId: cleanGroupId,
-    userId: cleanUid,
-    preference: LISTENING_PREFERENCES.includes(data.preference)
-      ? data.preference
-      : 'IN_GROUP'
-  };
-}
-
-async function updatePlayback(uid, groupId, command, payload = {}) {
   const actorId = validateUid(uid);
   const cleanGroupId = validateGroupId(groupId);
 
-  // Solo propietarios, administradores o miembros autorizados
-  // pueden controlar el estado de reproducción compartida.
-  await requireController(actorId, cleanGroupId);
+  await requireMember(actorId, cleanGroupId);
 
-  const allowedCommands = [
-    'play',
-    'pause',
-    'resume',
-    'seek',
-    'next',
-    'previous',
-    'stop',
-    'enqueue',
-    'clear_queue'
-  ];
+  const snapshot = await getPreferencesRef(cleanGroupId)
+    .doc(actorId)
+    .get();
 
-  if (!allowedCommands.includes(command)) {
-    throw createError('La orden de reproducción no es válida.');
-  }
-
-  if (
-    !payload ||
-    typeof payload !== 'object' ||
-    Array.isArray(payload)
-  ) {
-    throw createError('Los datos de reproducción no son válidos.');
-  }
-
-  const rootRef = getRootRef(cleanGroupId);
-  const now = Date.now();
-
-  let requestedTrack = null;
-
-  if (command === 'play' || command === 'enqueue') {
-    if (
-      typeof payload.folderId !== 'string' ||
-      typeof payload.trackId !== 'string'
-    ) {
-      throw createError(
-        'Debes indicar la carpeta y la canción.'
-      );
-    }
-
-    const trackKey = createTrackKey(
-      payload.folderId,
-      payload.trackId
-    );
-
-    requestedTrack = await getTrack(
-      cleanGroupId,
-      trackKey
-    );
-  }
-
-  const result = await getDb().runTransaction(async transaction => {
-    const snapshot = await transaction.get(rootRef);
-    const state = normalizePlaybackState(
-      snapshot.exists ? snapshot.data() : {}
-    );
-
-    if (command === 'play') {
-      state.currentTrackId = requestedTrack.id;
-      state.status = 'playing';
-      state.positionMs = 0;
-      state.startedAtMs = now;
-      state.previousQueue = [];
-    }
-
-    if (command === 'pause') {
-      if (state.status === 'playing') {
-        state.positionMs = calculatePosition(state, now);
-      }
-
-      state.status = 'paused';
-      state.startedAtMs = null;
-    }
-
-    if (command === 'resume') {
-      if (!state.currentTrackId) {
-        throw createError('No hay ninguna canción seleccionada.');
-      }
-
-      state.status = 'playing';
-      state.startedAtMs = now;
-    }
-
-    if (command === 'seek') {
-      const positionMs = Number(payload.positionMs);
-
-      if (
-        !Number.isFinite(positionMs) ||
-        positionMs < 0 ||
-        positionMs > 4 * 60 * 60 * 1000
-      ) {
-        throw createError('La posición solicitada no es válida.');
-      }
-
-      state.positionMs = Math.floor(positionMs);
-
-      if (state.status === 'playing') {
-        state.startedAtMs = now;
-      }
-    }
-
-    if (command === 'next') {
-      if (state.currentTrackId) {
-        state.previousQueue.push(state.currentTrackId);
-
-        state.previousQueue = state.previousQueue.slice(
-          -MAX_HISTORY_SIZE
-        );
-      }
-
-      const nextTrackId = state.queue.shift() || null;
-
-      state.currentTrackId = nextTrackId;
-      state.positionMs = 0;
-      state.startedAtMs = nextTrackId ? now : null;
-      state.status = nextTrackId ? 'playing' : 'stopped';
-    }
-
-    if (command === 'previous') {
-      const previousTrackId = state.previousQueue.pop();
-
-      if (!previousTrackId) {
-        throw createError(
-          'No hay una canción anterior en el historial.'
-        );
-      }
-
-      if (state.currentTrackId) {
-        state.queue.unshift(state.currentTrackId);
-        state.queue = state.queue.slice(0, MAX_QUEUE_SIZE);
-      }
-
-      state.currentTrackId = previousTrackId;
-      state.positionMs = 0;
-      state.startedAtMs = now;
-      state.status = 'playing';
-    }
-
-    if (command === 'stop') {
-      state.currentTrackId = null;
-      state.status = 'stopped';
-      state.positionMs = 0;
-      state.startedAtMs = null;
-    }
-
-    if (command === 'enqueue') {
-      if (state.queue.length >= MAX_QUEUE_SIZE) {
-        throw createError('La cola de reproducción está llena.');
-      }
-
-      state.queue.push(requestedTrack.id);
-    }
-
-    if (command === 'clear_queue') {
-      state.queue = [];
-    }
-
-    state.revision += 1;
-    state.updatedAtMs = now;
-    state.updatedBy = actorId;
-
-    transaction.set(rootRef, state, { merge: true });
-
+  if (!snapshot.exists) {
     return {
-      ...state,
-      positionMs: calculatePosition(state, now),
-      serverTimeMs: now
+      userId: actorId,
+      preference: 'IN_GROUP'
     };
-  });
+  }
 
-  return result;
+  return snapshot.data();
 }
 
 module.exports = {
   LISTENING_PREFERENCES,
   PLAYBACK_STATUSES,
   createTrack,
+  createFolder,
+  getFolder,
   listTracks,
   listFolders,
   listFolderTracks,
+  searchTracks,
   getTrack,
   deleteTrack,
   getPlaybackState,
