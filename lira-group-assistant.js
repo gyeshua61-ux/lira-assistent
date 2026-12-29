@@ -51,7 +51,11 @@ const GROUP_ALLOWED_TOOLS = Object.freeze([
   'searchTasks',
   'getPendingTasks',
   'searchGroupMusic',
-  'controlGroupMusic'
+  'controlGroupMusic',
+  'listGroupPlaylistFolders',
+  'createGroupPlaylistFolder',
+  'searchGroupPlaylistTracks',
+  'listGroupPlaylistTracks'
 ]);
 
 function requireText(value, field, maxLength) {
@@ -274,6 +278,7 @@ async function readStateFile(file, groupId) {
     );
   }
 }
+
 async function writeStateFile(file, state) {
   state.updatedAt = new Date().toISOString();
 
@@ -376,11 +381,9 @@ function createGroupAssistant(options = {}) {
     },
 
     async controlGroupMusic({
-    
       actorId,
       groupId,
       action,
-      
       trackId,
       positionMs
     }) {
@@ -518,6 +521,52 @@ function createGroupAssistant(options = {}) {
     groupName = requireText(
       groupName,
       'groupName',
+      MAX_GROUP_NAME_LENGTH
+    );
+
+    await requireAdmin(groupId, actorId);
+
+    return withGroupLock(groupId, async file => {
+      let state = await readStateFile(file, groupId);
+
+      if (!state) {
+        state = createDefaultState(
+          groupId,
+          groupName,
+          actorId
+        );
+
+        await writeStateFile(file, state);
+      } else {
+        state.name = groupName;
+
+        if (!state.admins.includes(actorId)) {
+          state.admins.push(actorId);
+        }
+
+        await writeStateFile(file, state);
+      }
+
+      return publicGroupState(state);
+    });
+  }
+
+  function publicGroupState(state) {
+    return {
+      groupId: state.groupId,
+      name: state.name,
+      enabled: state.enabled,
+      ownerId: state.ownerId,
+      admins: [...state.admins],
+      instructions: state.instructions,
+      settings: {
+        ...state.settings
+      },
+      createdAt: state.createdAt,
+      updatedAt: state.updatedAt
+    };
+  }
+  
       MAX_GROUP_NAME_LENGTH
     );
 
@@ -1038,6 +1087,7 @@ function createGroupAssistant(options = {}) {
         await verifyMusicAccess();
 
         const safeQuery = requireText(
+        
           query,
           'query',
           200
@@ -1538,4 +1588,4 @@ module.exports = {
   createGroupAssistant,
   getGroupMemoryId,
   GROUP_ALLOWED_TOOLS
-}; 
+};
