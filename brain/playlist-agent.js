@@ -6,27 +6,24 @@ const MAX_RESULTS = 30;
 const MAX_QUERY_LENGTH = 120;
 const MAX_FOLDER_ID_LENGTH = 128;
 const MAX_FOLDER_NAME_LENGTH = 60;
+const MAX_LIBRARY_FOLDERS = 200;
+const MAX_TRACKS_PER_FOLDER = 500;
 
 const PLAYLIST_TOOL_DEFINITIONS = Object.freeze([
   {
     type: 'function',
     function: {
       name: 'listPlaylistFolders',
-      description: 'Explora las carpetas musicales disponibles. Puede consultar la biblioteca pública o la biblioteca de un grupo.',
+      description: 'Explora las carpetas activas de la biblioteca musical pública de LIRA. Devuelve los resultados reales y avisa si la consulta puede estar limitada.',
       parameters: {
         type: 'object',
         properties: {
-          scope: {
-            type: 'string',
-            enum: ['public', 'group']
-          },
           limit: {
             type: 'integer',
             minimum: 1,
             maximum: MAX_RESULTS
           }
         },
-        required: ['scope'],
         additionalProperties: false
       }
     }
@@ -35,13 +32,13 @@ const PLAYLIST_TOOL_DEFINITIONS = Object.freeze([
     type: 'function',
     function: {
       name: 'createPlaylistFolder',
-      description: 'Crea una carpeta musical en la biblioteca pública del usuario autenticado. No crea carpetas dentro de bibliotecas de grupos.',
+      description: 'Crea una carpeta musical en la biblioteca pública del usuario autenticado. La operación exige una cuenta válida.',
       parameters: {
         type: 'object',
         properties: {
           name: {
             type: 'string',
-            description: 'Nombre de la carpeta musical.'
+            description: 'Nombre de la nueva carpeta musical.'
           }
         },
         required: ['name'],
@@ -53,21 +50,17 @@ const PLAYLIST_TOOL_DEFINITIONS = Object.freeze([
     type: 'function',
     function: {
       name: 'searchPlaylistTracks',
-      description: 'Busca canciones por título, artista, álbum o palabras relacionadas dentro de la biblioteca correspondiente.',
+      description: 'Busca canciones reales por título, artista, álbum o nombre de carpeta. Puede limitar la búsqueda a una carpeta concreta. Nunca debe afirmar que una canción no existe si la cobertura fue parcial.',
       parameters: {
         type: 'object',
         properties: {
-          scope: {
-            type: 'string',
-            enum: ['public', 'group']
-          },
           query: {
             type: 'string',
-            description: 'Descripción, título, artista o palabras relacionadas con la música que se busca.'
+            description: 'Título, artista, álbum o palabras relacionadas con la canción.'
           },
           folderId: {
             type: 'string',
-            description: 'Identificador opcional de una carpeta.'
+            description: 'Identificador opcional de la carpeta donde buscar.'
           },
           limit: {
             type: 'integer',
@@ -75,7 +68,7 @@ const PLAYLIST_TOOL_DEFINITIONS = Object.freeze([
             maximum: MAX_RESULTS
           }
         },
-        required: ['scope', 'query'],
+        required: ['query'],
         additionalProperties: false
       }
     }
@@ -84,16 +77,13 @@ const PLAYLIST_TOOL_DEFINITIONS = Object.freeze([
     type: 'function',
     function: {
       name: 'listPlaylistTracks',
-      description: 'Consulta las canciones de una carpeta musical concreta.',
+      description: 'Consulta las canciones almacenadas en una carpeta pública concreta. Devuelve datos reales y señala si el resultado está limitado.',
       parameters: {
         type: 'object',
         properties: {
-          scope: {
-            type: 'string',
-            enum: ['public', 'group']
-          },
           folderId: {
-            type: 'string'
+            type: 'string',
+            description: 'Identificador de la carpeta musical.'
           },
           limit: {
             type: 'integer',
@@ -101,7 +91,7 @@ const PLAYLIST_TOOL_DEFINITIONS = Object.freeze([
             maximum: MAX_RESULTS
           }
         },
-        required: ['scope', 'folderId'],
+        required: ['folderId'],
         additionalProperties: false
       }
     }
@@ -120,7 +110,9 @@ function validateObject(value) {
     typeof value !== 'object' ||
     Array.isArray(value)
   ) {
-    throw createError('Los argumentos de Playlist no son válidos.');
+    throw createError(
+      'Los argumentos de Playlist no son válidos.'
+    );
   }
 }
 
@@ -180,16 +172,6 @@ function validateLimit(value, defaultValue = 20) {
   return value;
 }
 
-function validateScope(value) {
-  if (!['public', 'group'].includes(value)) {
-    throw createError(
-      'La biblioteca musical solicitada no es válida.'
-    );
-  }
-
-  return value;
-}
-
 function requireUserId(userId) {
   if (
     typeof userId !== 'string' ||
@@ -232,38 +214,70 @@ function sanitizeTrack(track) {
   };
 }
 
-function requireGroupAdapter(groupContext, method) {
-  if (
-    !groupContext ||
-    typeof groupContext[method] !== 'function'
-  ) {
-    throw createError(
-      'La operación solicitada no está disponible en el contexto de este grupo.',
-      403
-    );
+function normalizeSearchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function getSearchTerms(value) {
+  return normalizeSearchText(value)
+    .split(/\s+/)
+    .filter(term => term.length > 1);
+}
+
+function scoreTrack(track, query) {
+  const normalizedQuery = normalizeSearchText(query);
+
+  const title = normalizeSearchText(track.title);
+  const artist = normalizeSearchText(track.artist);
+  const album = normalizeSearchText(track.album);
+  const folderName = normalizeSearchText(track.folderName);
+
+  const fields = [
+    title,
+    artist,
+    album,
+    folderName
+  ].filter(Boolean);
+
+  const combined = fields.join(' ');
+  const terms = getSearchTerms(normalizedQuery);
+
+  const matchedTerms = terms.filter(term =>
+    combined.includes(term)
+  );
+
+  const exactMatch = combined.includes(normalizedQuery);
+  const allTermsMatch =
+    terms.length > 0 &&
+    matchedTerms.length === terms.length;
+
+  if (!exactMatch && !allTermsMatch) {
+    return 0;
   }
 
-  return groupContext[method];
+  return (
+    (title === normalizedQuery ? 100 : 0) +
+    (title.includes(normalizedQuery) ? 60 : 0) +
+    (artist.includes(normalizedQuery) ? 45 : 0) +
+    (album.includes(normalizedQuery) ? 25 : 0) +
+    (folderName.includes(normalizedQuery) ? 15 : 0) +
+    matchedTerms.length * 5
+  );
 }
 
 async function listPlaylistFolders(args, context) {
-  validateFields(args, ['scope', 'limit']);
+  validateFields(args, ['limit']);
 
-  const scope = validateScope(args.scope);
   const limit = validateLimit(args.limit);
 
-  let folders;
-
-  if (scope === 'public') {
-    folders = await playlistStore.listFolders(limit);
-  } else {
-    const listGroupFolders = requireGroupAdapter(
-      context.groupContext,
-      'listPlaylistFolders'
-    );
-
-    folders = await listGroupFolders({ limit });
-  }
+  const folders = await playlistStore.listFolders(
+    limit + 1
+  );
 
   if (!Array.isArray(folders)) {
     throw createError(
@@ -271,13 +285,20 @@ async function listPlaylistFolders(args, context) {
     );
   }
 
+  const hasMore = folders.length > limit;
+  const results = folders
+    .slice(0, limit)
+    .map(sanitizeFolder);
+
   return {
     success: true,
-    scope,
-    count: folders.length,
-    folders: folders
-      .slice(0, limit)
-      .map(sanitizeFolder)
+    scope: 'public',
+    count: results.length,
+    hasMore,
+    coverage: hasMore
+      ? 'limited'
+      : 'complete_within_returned_query',
+    folders: results
   };
 }
 
@@ -311,103 +332,142 @@ async function createPlaylistFolder(args, context) {
 
 async function searchPlaylistTracks(args, context) {
   validateFields(args, [
-    'scope',
     'query',
     'folderId',
     'limit'
   ]);
 
-  const scope = validateScope(args.scope);
   const query = validateText(
     args.query,
     'query',
     MAX_QUERY_LENGTH
   );
+
   const folderId = validateOptionalText(
     args.folderId,
     'folderId',
     MAX_FOLDER_ID_LENGTH
   );
+
   const limit = validateLimit(args.limit);
 
-  let results;
+  let matches = [];
+  let coverage;
 
-  if (scope === 'public') {
-    results = await playlistStore.searchTracks(
-      query,
-      { limit }
+  if (folderId) {
+    const folder = await playlistStore.getFolder(
+      folderId
     );
 
-    if (folderId) {
-      results = results.filter(
-        track => track.folderId === folderId
+    if (folder.status !== 'active') {
+      throw createError(
+        'La carpeta no está disponible.',
+        409
       );
     }
-  } else {
-    const searchGroupTracks = requireGroupAdapter(
-      context.groupContext,
-      'searchPlaylistTracks'
-    );
 
-    results = await searchGroupTracks({
-      query,
+    const tracks = await playlistStore.listTracks(
       folderId,
-      limit
-    });
-  }
-
-  if (!Array.isArray(results)) {
-    throw createError(
-      'La búsqueda musical no devolvió resultados válidos.'
+      MAX_TRACKS_PER_FOLDER
     );
+
+    if (!Array.isArray(tracks)) {
+      throw createError(
+        'No se pudo comprobar el contenido de la carpeta.'
+      );
+    }
+
+    matches = tracks
+      .map(track => ({
+        ...track,
+        folderId,
+        folderName: folder.name,
+        score: scoreTrack(
+          {
+            ...track,
+            folderName: folder.name
+          },
+          query
+        )
+      }))
+      .filter(track => track.score > 0)
+      .sort((a, b) =>
+        b.score - a.score ||
+        String(a.title).localeCompare(String(b.title))
+      );
+
+    coverage = {
+      complete: tracks.length < MAX_TRACKS_PER_FOLDER,
+      tracksScanned: tracks.length,
+      maximumTracksPerFolder: MAX_TRACKS_PER_FOLDER
+    };
+  } else {
+    matches = await playlistStore.searchTracks(
+      query,
+      { limit: MAX_RESULTS }
+    );
+
+    if (!Array.isArray(matches)) {
+      throw createError(
+        'La búsqueda musical no devolvió resultados válidos.'
+      );
+    }
+
+    coverage = {
+      complete: false,
+      reason: 'La búsqueda interna tiene límites de exploración y no confirma la ausencia global de coincidencias.'
+    };
   }
 
-  const tracks = results
+  const results = matches
     .slice(0, limit)
     .map(sanitizeTrack);
 
   return {
     success: true,
-    scope,
+    scope: 'public',
     query,
-    count: tracks.length,
-    results: tracks
+    folderId: folderId || null,
+    count: results.length,
+    hasMore: matches.length > limit,
+    noMatchConfirmed: false,
+    coverage,
+    searchStatus: results.length > 0
+      ? 'matches_found'
+      : 'no_match_in_checked_results',
+    results
   };
 }
 
 async function listPlaylistTracks(args, context) {
   validateFields(args, [
-    'scope',
     'folderId',
     'limit'
   ]);
 
-  const scope = validateScope(args.scope);
   const folderId = validateText(
     args.folderId,
     'folderId',
     MAX_FOLDER_ID_LENGTH
   );
+
   const limit = validateLimit(args.limit);
 
-  let tracks;
+  const folder = await playlistStore.getFolder(
+    folderId
+  );
 
-  if (scope === 'public') {
-    tracks = await playlistStore.listTracks(
-      folderId,
-      limit
+  if (folder.status !== 'active') {
+    throw createError(
+      'Esta carpeta no está disponible.',
+      409
     );
-  } else {
-    const listGroupTracks = requireGroupAdapter(
-      context.groupContext,
-      'listPlaylistTracks'
-    );
-
-    tracks = await listGroupTracks({
-      folderId,
-      limit
-    });
   }
+
+  const tracks = await playlistStore.listTracks(
+    folderId,
+    limit + 1
+  );
 
   if (!Array.isArray(tracks)) {
     throw createError(
@@ -415,20 +475,33 @@ async function listPlaylistTracks(args, context) {
     );
   }
 
+  const hasMore = tracks.length > limit;
   const results = tracks
     .slice(0, limit)
-    .map(sanitizeTrack);
+    .map(track => ({
+      ...sanitizeTrack(track),
+      folderName: folder.name
+    }));
 
   return {
     success: true,
-    scope,
+    scope: 'public',
     folderId,
+    folderName: folder.name,
     count: results.length,
+    hasMore,
+    coverage: hasMore
+      ? 'limited'
+      : 'complete_within_returned_query',
     tracks: results
   };
 }
 
-async function executePlaylistTool(name, args, context = {}) {
+async function executePlaylistTool(
+  name,
+  args,
+  context = {}
+) {
   switch (name) {
     case 'listPlaylistFolders':
       return listPlaylistFolders(args, context);
