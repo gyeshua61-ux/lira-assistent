@@ -405,7 +405,7 @@ fun LIRAApp() {
                         currentScreen = "profileCheckError"
                     }
                 )
-                                    
+                                    "profileCheckError" -> ProfileCheckErrorScreen(                
                     onRetry = {
                         profileCheckAttempt++
                         currentScreen = "checkingProfile"
