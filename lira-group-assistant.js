@@ -567,51 +567,20 @@ function createGroupAssistant(options = {}) {
     };
   }
   
-      MAX_GROUP_NAME_LENGTH
-    );
+    const musicToolContext = {
+      userId: actorId,
+      groupId,
 
-    await requireAdmin(groupId, actorId);
+      searchGroupMusic: async ({ query, folderId }) => {
+        await verifyMusicAccess();
 
-    return withGroupLock(groupId, async file => {
-      let state = await readStateFile(file, groupId);
-
-      if (!state) {
-        state = createDefaultState(
-          groupId,
-          groupName,
-          actorId
+        const safeQuery = requireText(
+          query,
+          'query',
+          200
         );
-
-        await writeStateFile(file, state);
-      } else {
-        state.name = groupName;
-
-        if (!state.admins.includes(actorId)) {
-          state.admins.push(actorId);
-        }
-
-        await writeStateFile(file, state);
-      }
-
-      return publicGroupState(state);
-    });
-  }
-
-  function publicGroupState(state) {
-    return {
-      groupId: state.groupId,
-      name: state.name,
-      enabled: state.enabled,
-      ownerId: state.ownerId,
-      admins: [...state.admins],
-      instructions: state.instructions,
-      settings: {
-        ...state.settings
-      },
-      createdAt: state.createdAt,
-      updatedAt: state.updatedAt
-    };
-  }
+        
+      
     async function getGroupSettings({
     groupId,
     actorId
