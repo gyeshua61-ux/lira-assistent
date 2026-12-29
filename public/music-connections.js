@@ -337,6 +337,35 @@ export function createMusicConnections({
         handler
       });
     }
+
+    const larkButton = getButton('lark');
+
+    if (larkButton && !buttons.has('lark')) {
+      const larkHandler = event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        const instructions = [
+          'Para importar música de Lark Player a LIRA Playlist:',
+          '',
+          '1. Abre Lark Player en tu teléfono.',
+          '2. Selecciona la canción o el archivo de audio.',
+          '3. Pulsa Compartir.',
+          '4. Elige LIRA para enviar el audio.',
+          '',
+          'LIRA recibirá el archivo para que puedas incorporarlo a tu biblioteca. La opción depende de que Lark Player permita compartir esa canción.'
+        ].join('\n');
+
+        window.alert(instructions);
+      };
+
+      larkButton.addEventListener('click', larkHandler);
+
+      buttons.set('lark', {
+        button: larkButton,
+        handler: larkHandler
+      });
+    }
   }
 
   function handleCallback() {
