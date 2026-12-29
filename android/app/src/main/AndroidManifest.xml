@@ -43,6 +43,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Callback OAuth de GitHub -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -53,6 +54,46 @@
                     android:scheme="lira"
                     android:host="github"
                     android:path="/callback" />
+            </intent-filter>
+
+            <!-- Callback OAuth de Spotify y SoundCloud -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="lira"
+                    android:host="playlist"
+                    android:path="/music/callback" />
+            </intent-filter>
+
+            <!-- Recibir una canción compartida -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+
+            <!-- Recibir varias canciones compartidas -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+
+            <!-- Recibir enlaces musicales compartidos -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="text/plain" />
             </intent-filter>
 
         </activity>
