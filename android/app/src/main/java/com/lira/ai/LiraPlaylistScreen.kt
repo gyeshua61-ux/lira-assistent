@@ -89,6 +89,10 @@ fun LiraPlaylistScreen(
         mutableStateOf("")
     }
 
+    var publicMusicQuery by remember {
+        mutableStateOf("")
+    }
+
     var newFolderName by remember {
         mutableStateOf("")
     }
@@ -178,6 +182,16 @@ fun LiraPlaylistScreen(
                 loadingFolders = false
             }
         }
+    }
+
+    fun searchPublicMusic(provider: LiraPublicMusicCatalog.Provider) {
+        val query = publicMusicQuery.trim()
+        if (query.isBlank()) {
+            screenError = "Escribe una canción o artista para buscar."
+            return
+        }
+        screenError = ""
+        LiraPublicMusicCatalog.search(context, provider, query)
     }
 
     fun refreshTracks(folderId: String) {
@@ -349,7 +363,7 @@ fun LiraPlaylistScreen(
                 }
 
                 if (currentTrack?.folderId == folder.id) {
-                                     stopPlayback()
+                    stopPlayback()
                 }
 
                 folderToDelete = null
@@ -384,8 +398,7 @@ fun LiraPlaylistScreen(
                 if (currentTrack?.id == track.id) {
                     stopPlayback()
                 }
-
-                trackToDelete = null
+                                trackToDelete = null
                 deletingItem = false
                 refreshFolders()
             }.onFailure { error ->
@@ -545,7 +558,7 @@ fun LiraPlaylistScreen(
             mediaPlayer = null
         }
     }
-        Surface(
+    Surface(
         modifier = Modifier.fillMaxSize(),
         color = PlaylistBackground
     ) {
@@ -598,7 +611,8 @@ fun LiraPlaylistScreen(
                     fontSize = 27.sp
                 )
             }
-                        if (selectedFolder == null) {
+
+            if (selectedFolder == null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -667,6 +681,65 @@ fun LiraPlaylistScreen(
                             Text("Buscar carpetas")
                         }
                     )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = "Explorar música",
+                        color = PlaylistWhite,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        text = "Busca canciones y artistas en servicios musicales públicos.",
+                        color = PlaylistGray,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+
+                    OutlinedTextField(
+                        value = publicMusicQuery,
+                        onValueChange = { publicMusicQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        singleLine = true,
+                        label = { Text("Canción o artista") }
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                searchPublicMusic(LiraPublicMusicCatalog.Provider.SPOTIFY)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Spotify")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                searchPublicMusic(LiraPublicMusicCatalog.Provider.SOUNDCLOUD)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("SoundCloud")
+                        }
+                    }
+
+                    Text(
+                        text = "Lark Player: comparte un archivo de audio desde Lark Player hacia LIRA para importarlo en una de tus carpetas.",
+                        color = PlaylistGray,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
+                    )
+
                 }
 
                 if (loadingFolders) {
@@ -725,6 +798,148 @@ fun LiraPlaylistScreen(
                                         screenError = ""
                                     },
                                     onDelete = {
+                                        folderToDelete = folder
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                val folder = selectedFolder!!
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Text(
+                        text = folder.name,
+                        color = PlaylistWhite,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = "Creada por ${
+                            folder.ownerName.ifBlank {
+                                folder.ownerLiraId.ifBlank {
+                                    "Usuario LIRA"
+                                }
+                            }
+                        }",
+                        color = PlaylistGray,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (folder.ownerUid == currentUid) {
+                            Button(
+                                onClick = {
+                                    audioPicker.launch(
+                                        arrayOf("audio/*")
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = !uploadingTrack
+                            ) {
+                                Text(
+                                    text = if (uploadingTrack) {
+                                        "Subiendo..."
+                                    } else {
+                                        "+ Agregar audio"
+                                    }
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                refreshTracks(folder.id)
+                            },
+                            enabled = !loadingTracks
+                        ) {
+                            Text("Actualizar")
+                        }
+                    }
+
+                    Text(
+                        text = "${tracks.size} de 500 canciones",
+                        color = PlaylistGray,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(
+                            start = 2.dp,
+                            bottom = 8.dp
+                        )
+                    )
+                }
+
+                if (loadingTracks || uploadingTrack) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = PlaylistAccent
+                        )
+                    }
+                }
+
+                if (!loadingTracks && tracks.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (folder.ownerUid == currentUid) {
+                                "Esta carpeta está vacía. Agrega tu primera canción."
+                            } else {
+                                "Esta carpeta todavía no tiene canciones."
+                            },
+                            color = PlaylistGray,
+                            fontSize = 14.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            items = tracks,
+                            key = { it.id }
+                        ) { track ->
+                            PlaylistTrackRow(
+                                track = track,
+                                isCurrent = currentTrack?.id == track.id,
+                                isOwner = track.ownerUid == currentUid,
+                                onPlay = {
+                                    startPlayback(track)
+                                },
+                                onDelete = {
+                                    trackToDelete = track
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+                                                onDelete = {
                                         folderToDelete = folder
                                     }
                                 )
@@ -969,7 +1184,8 @@ fun LiraPlaylistScreen(
             textContentColor = PlaylistGray
         )
     }
-        if (showSharedLinkDialog) {
+
+    if (showSharedLinkDialog) {
         AlertDialog(
             onDismissRequest = { showSharedLinkDialog = false },
             title = { Text("Enlace compartido") },
@@ -1050,7 +1266,8 @@ fun LiraPlaylistScreen(
             textContentColor = PlaylistGray
         )
     }
-        folderToDelete?.let { folder ->
+
+    folderToDelete?.let { folder ->
         AlertDialog(
             onDismissRequest = {
                 if (!deletingItem) {
@@ -1122,7 +1339,7 @@ fun LiraPlaylistScreen(
                     )
                 }
             },
-            dismissButton = {
+                        dismissButton = {
                 TextButton(
                     onClick = {
                         trackToDelete = null
