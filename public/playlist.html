@@ -333,7 +333,7 @@ main{padding-top:30px}
  background:transparent;
  color:#b7bdcd;
  padding:15px;
- font-size:13px;
+  font-size:13px;
  display:flex;
  align-items:center;
  gap:13px;
@@ -668,7 +668,7 @@ main{padding-top:30px}
 .provider-logo{
  width:54px;
  height:54px;
- display:grid;
+  display:grid;
  place-items:center;
  border-radius:17px;
  background:#00000025;
@@ -1003,7 +1003,7 @@ main{padding-top:30px}
  .hero{
   min-height:310px;
   padding:27px 22px;
-  border-radius:25px;
+    border-radius:25px;
  }
  .hero h1{font-size:43px}
  .hero p{font-size:12px}
@@ -1338,7 +1338,7 @@ main{padding-top:30px}
  <input
   id="localAudioInput"
   type="file"
-  accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac"
+    accept=".mp3,.m4a,.mp4,.aac,.ogg,.oga,.wav,.flac,.webm,audio/mp4,audio/m4a,audio/x-m4a,audio/mpeg,audio/aac,audio/ogg,audio/webm,audio/wav,audio/x-wav,audio/flac"
   multiple
   hidden
  >
@@ -1673,7 +1673,7 @@ async function loadFolders() {
 
 function renderFolders() {
  const grid = $("folderGrid");
- const query = state.search.toLowerCase();
+  const query = state.search.toLowerCase();
 
  const folders = state.folders.filter(folder=>{
   const name = folder.name || folder.title || "";
@@ -2073,111 +2073,85 @@ $("progressTrack").addEventListener("click",event=>{
    IMPORTACIÓN DE ARCHIVOS LOCALES
 ===================================================== */
 
+const MAX_LOCAL_TRACK_BYTES = 100 * 1024 * 1024;
+let localImportInProgress = false;
+
+const LOCAL_AUDIO_TYPES = new Map([
+ ["mp3","audio/mpeg"],["m4a","audio/mp4"],["mp4","audio/mp4"],
+ ["aac","audio/aac"],["ogg","audio/ogg"],["oga","audio/ogg"],
+ ["wav","audio/wav"],["flac","audio/flac"],["webm","audio/webm"]
+]);
+
+function getLocalAudioContentType(file) {
+ const extension = String(file.name || "").split(".").pop().toLowerCase();
+ const extensionType = LOCAL_AUDIO_TYPES.get(extension);
+ const declaredType = String(file.type || "").split(";")[0].trim().toLowerCase();
+ const allowedTypes = new Set(["audio/mp4","audio/m4a","audio/x-m4a","audio/mpeg","audio/aac","audio/ogg","audio/webm","audio/wav","audio/x-wav","audio/flac"]);
+ if (allowedTypes.has(declaredType)) return declaredType;
+ return extensionType || null;
+}
+
 $("chooseLocalFiles").addEventListener("click",()=>{
- if (!state.token) {
-  showToast("Inicia sesión para importar música.");
-  return;
- }
-
- if (!state.currentFolder) {
-  showToast("Abre una carpeta antes de importar canciones.");
-  return;
- }
-
+ if (localImportInProgress) return;
+ if (!state.token) { showToast("Inicia sesión para importar música."); return; }
+ if (!state.currentFolder) { showToast("Abre una carpeta antes de importar canciones."); return; }
  $("localAudioInput").click();
 });
 
 $("localAudioInput").addEventListener("change",async event=>{
- const files = Array.from(event.target.files || []);
-
- if (!files.length) return;
-
- if (!state.currentFolder) {
-  showToast("Selecciona primero una carpeta.");
-  event.target.value = "";
-  return;
- }
-
- const folderId =
-  state.currentFolder.id ||
-  state.currentFolder.folderId;
-
- if (!folderId) {
-  showToast("No se pudo identificar la carpeta.");
-  event.target.value = "";
-  return;
- }
-
- const validFiles = files.filter(file=>
-  file.type.startsWith("audio/") ||
-  /\.(mp3|m4a|aac|ogg|wav|flac)$/i.test(file.name)
- );
-
- if (!validFiles.length) {
-  showToast("No se encontraron archivos de audio compatibles.");
-  event.target.value = "";
-  return;
- }
-
- const MAX_SIZE = 100 * 1024 * 1024;
- const oversized = validFiles.filter(file=>file.size > MAX_SIZE);
-
- if (oversized.length) {
-  showToast("Hay archivos que superan el límite de 100 MB.");
- }
-
- const uploadFiles = validFiles.filter(file=>file.size <= MAX_SIZE);
-
- if (!uploadFiles.length) {
-  event.target.value = "";
-  return;
- }
-
- let uploaded = 0;
+ const input = event.target;
+ const files = Array.from(input.files || []);
+ if (!files.length || localImportInProgress) return;
+ const folder = state.currentFolder;
+ const folderId = folder && (folder.id || folder.folderId);
+ if (!folderId) { showToast("No se pudo identificar la carpeta."); input.value = ""; return; }
+ const validFiles = [];
  let failed = 0;
-
- setStatus(`Importando ${uploadFiles.length} canciones…`);
-
- for (const file of uploadFiles) {
-  try {
-   const params = new URLSearchParams({
-    title:file.name.replace(/\.[^.]+$/,""),
-    originalName:file.name,
-    mimeType:file.type || "audio/mpeg"
-   });
-
-   await apiRequest(
-    `/playlist/folders/${encodeURIComponent(folderId)}/tracks?${params.toString()}`,
-    {
-     method:"POST",
-     headers:{
-      "Content-Type":file.type || "application/octet-stream"
-     },
-     body:file
-    }
-   );
-
-   uploaded++;
-   setStatus(`Importando música: ${uploaded} de ${uploadFiles.length}`);
-  } catch(error) {
-   failed++;
+ for (const file of files) {
+  const contentType = getLocalAudioContentType(file);
+  if (!contentType || file.size === 0 || file.size > MAX_LOCAL_TRACK_BYTES) { failed++; continue; }
+  validFiles.push({file,contentType});
+ }
+ if (!validFiles.length) {
+  showToast("No hay archivos compatibles de menos de 100 MB para importar.");
+  input.value = "";
+  return;
+ }
+ localImportInProgress = true;
+ const chooseButton = $("chooseLocalFiles");
+ if (chooseButton) chooseButton.disabled = true;
+ let uploaded = 0;
+ setStatus(`Importando ${validFiles.length} canciones…`);
+ try {
+  for (const item of validFiles) {
+   const {file,contentType} = item;
+   try {
+    const params = new URLSearchParams({
+     title:file.name.replace(/\.[^.]+$/,""),
+     originalName:file.name,
+     mimeType:contentType
+    });
+    await apiRequest(
+     `/playlist/folders/${encodeURIComponent(folderId)}/tracks?${params.toString()}`,
+     {method:"POST",headers:{"Content-Type":contentType},body:file}
+    );
+    uploaded++;
+    setStatus(`Importando música: ${uploaded} de ${validFiles.length}`);
+   } catch(error) { failed++; }
   }
+  await openFolder(folderId);
+  showToast(failed === 0
+   ? `${uploaded} canciones importadas correctamente.`
+   : `${uploaded} importadas. ${failed} archivos no se pudieron importar.`);
+  setStatus(`Importación terminada: ${uploaded} correctas y ${failed} fallidas.`,failed > 0);
+ } catch(error) {
+  showToast("No se pudo actualizar la carpeta después de importar.");
+  setStatus("Error al finalizar la importación.",true);
+ } finally {
+  input.value = "";
+  localImportInProgress = false;
+  if (chooseButton) chooseButton.disabled = false;
  }
-
- event.target.value = "";
-
- await openFolder(folderId);
-
- if (failed === 0) {
-  showToast(`${uploaded} canciones importadas correctamente.`);
- } else {
-  showToast(`${uploaded} importadas. ${failed} no se pudieron subir.`);
- }
-
- setStatus(
-  `Importación terminada: ${uploaded} correctas y ${failed} fallidas.`,
-  failed > 0
- );
 });
 
 /* =====================================================
@@ -2272,4 +2246,4 @@ renderFolders();
 </script>
 </div>
 </body>
-</html>
+</html> 
