@@ -398,7 +398,7 @@ main{padding-top:30px}
 }
 
 /* =====================================================
-   TARJETAS DE BIBLIOTECA
+    TARJETAS DE BIBLIOTECA
 ===================================================== */
 
 .folder-grid{
@@ -798,407 +798,7 @@ main{padding-top:30px}
 .player-song{
  display:flex;
  align-items:center;
- gap:12px;
- min-width:0;
-}
-
-.player-cover{
- width:48px;
- height:48px;
- flex-shrink:0;
- display:grid;
- place-items:center;
- border-radius:13px;
- background:linear-gradient(145deg,#8b6ad1,#29364b);
- font-size:20px;
-}
-
-.player-meta{min-width:0}
-
-.player-meta strong{
- display:block;
- font-size:11px;
- overflow:hidden;
- text-overflow:ellipsis;
- white-space:nowrap;
-}
-
-.player-meta small{
- display:block;
- margin-top:5px;
- color:var(--muted);
- font-size:9px;
-}
-
-.player-controls{
- display:flex;
- align-items:center;
- justify-content:center;
- gap:12px;
-}
-
-.player-controls button{
- border:0;
- background:transparent;
- color:#e7e2f4;
- font-size:17px;
-}
-
-.player-controls .play-button{
- width:42px;
- height:42px;
- border-radius:50%;
- color:#171421;
- background:#e7defe;
- font-size:16px;
-}
-
-.player-progress{
- display:flex;
- align-items:center;
- gap:9px;
- min-width:0;
-}
-
-.player-progress span{
- color:#a8adbd;
- font-size:9px;
- white-space:nowrap;
-}
-
-.progress-track{
- position:relative;
- height:4px;
- flex:1;
- min-width:35px;
- border-radius:20px;
- background:#ffffff25;
- overflow:hidden;
-}
-
-.progress-fill{
- width:0%;
- height:100%;
- border-radius:20px;
- background:linear-gradient(90deg,#a78af7,#83d9d4);
-}
-
-/* =====================================================
-   VENTANAS Y MENSAJES
-===================================================== */
-
-.modal-backdrop{
- position:fixed;
- inset:0;
- z-index:100;
- display:none;
- align-items:center;
- justify-content:center;
- padding:18px;
- background:#000b;
- backdrop-filter:blur(9px);
-}
-
-.modal-backdrop.open{display:flex}
-
-.modal{
- width:min(460px,100%);
- padding:25px;
- border:1px solid #ffffff22;
- border-radius:25px;
- background:#171925;
- box-shadow:0 25px 90px #0009;
-}
-
-.modal h3{
- margin:0 0 9px;
- font:600 22px "Space Grotesk";
-}
-
-.modal p{
- color:var(--muted);
- font-size:11px;
- line-height:1.8;
-}
-
-.modal input{
- width:100%;
- margin:12px 0;
- padding:14px;
- border:1px solid var(--line);
- border-radius:13px;
- background:#090b12;
- color:white;
-}
-
-.modal-actions{
- display:flex;
- justify-content:flex-end;
- gap:9px;
- margin-top:18px;
-}
-
-.toast{
- position:fixed;
- z-index:150;
- left:50%;
- bottom:112px;
- transform:translate(-50%,15px);
- opacity:0;
- pointer-events:none;
- max-width:calc(100% - 30px);
- padding:13px 18px;
- border:1px solid #ffffff25;
- border-radius:14px;
- background:#202333;
- color:white;
- font-size:11px;
- box-shadow:0 12px 40px #0008;
- transition:.25s;
-}
-
-.toast.show{
- opacity:1;
- transform:translate(-50%,0);
-}
-
-/* =====================================================
-   RESPONSIVE
-===================================================== */
-
-@media(max-width:850px){
- .workspace{grid-template-columns:1fr}
- .sidebar{position:static}
- .sidebar .nav{
-  grid-template-columns:repeat(4,minmax(0,1fr));
- }
- .sidebar .nav button{
-  justify-content:center;
-  flex-direction:column;
-  gap:5px;
-  padding:12px 5px;
-  text-align:center;
-  font-size:9px;
- }
- .sidebar-note{display:none}
- .hero-art{width:210px}
-}
-
-@media(max-width:600px){
- .app{padding-left:13px;padding-right:13px}
- header{
-   height:69px;
-  margin-left:-13px;
-  margin-right:-13px;
-  padding-left:13px;
-  padding-right:13px;
- }
- .brand{gap:9px;font-size:11px;letter-spacing:2px}
- .brand-mark{width:39px;height:39px}
- .header-actions .btn:not(.connect-btn){display:none}
- .connect-btn{padding:10px 12px;font-size:10px}
- main{padding-top:18px}
- .hero{
-  min-height:310px;
-  padding:27px 22px;
-    border-radius:25px;
- }
- .hero h1{font-size:43px}
- .hero p{font-size:12px}
- .hero-art{
-  position:absolute;
-  width:125px;
-  right:14px;
-  bottom:16px;
-  opacity:.48;
- }
- .hero-actions{position:relative;z-index:3}
- .sidebar{padding:12px;border-radius:18px}
- .sidebar .nav{
-  grid-template-columns:repeat(4,minmax(0,1fr));
- }
- .panel{padding:17px;border-radius:19px}
- .panel-top h2{font-size:21px}
- .panel-top{align-items:flex-start}
- .search{width:100%}
- .folder-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
- .folder-card{min-height:165px;padding:15px;border-radius:17px}
- .folder-symbol{width:45px;height:45px;margin-bottom:17px}
- .provider-grid{grid-template-columns:1fr}
- .provider-card{min-height:175px}
- .manager{padding:17px;border-radius:19px}
- .manager-heading h2{font-size:22px}
- .player{
-  bottom:8px;
-  grid-template-columns:minmax(0,1fr) auto;
-  gap:10px;
-  padding:10px;
- }
- .player-progress{grid-column:1/-1}
- .player-cover{width:39px;height:39px}
- .player-controls{gap:7px}
- .player-controls button{font-size:14px}
- .player-controls .play-button{width:36px;height:36px}
-}
- </style>
-</head>
-<body>
-<div class="app">
-
-<header>
- <div class="brand">
-  <div class="brand-mark">L</div>
-  <span>LIRA PLAYLIST</span>
- </div>
- <div class="header-actions">
-  <button class="btn ghost" id="refreshButton" type="button">↻ Actualizar</button>
-  <button class="btn connect-btn" id="openConnectButton" type="button">
-   <span>＋</span> Vincular
-  </button>
- </div>
-</header>
-
-<main>
- <section class="hero">
-  <div class="hero-content">
-   <div class="eyebrow">TU UNIVERSO MUSICAL</div>
-   <h1>La música<br>en tu mundo.</h1>
-   <p>
-    Explora tus bibliotecas, organiza tus canciones y conecta
-    tus fuentes musicales desde un solo espacio.
-   </p>
-   <div class="hero-actions">
-    <button class="btn primary" id="createFolderButton" type="button">
-     ＋ Crear carpeta
-    </button>
-    <button class="btn" id="exploreButton" type="button">
-     Explorar biblioteca
-    </button>
-   </div>
-  </div>
-  <div class="hero-art" aria-hidden="true">
-   <div class="hero-art-inner"></div>
-  </div>
- </section>
-
- <div class="status" id="accountStatus" role="status">
-  Preparando tu biblioteca musical…
- </div>
-
- <section class="workspace" id="library">
-  <aside class="sidebar">
-   <div class="side-label">BIBLIOTECA</div>
-   <nav class="nav" aria-label="Navegación de Playlist">
-    <button class="active" type="button" data-view="folders">
-     <span class="nav-icon">▦</span>
-     <span>Mis carpetas</span>
-    </button>
-    <button type="button" data-view="tracks">
-     <span class="nav-icon">♫</span>
-     <span>Canciones</span>
-    </button>
-    <button type="button" data-view="recent">
-     <span class="nav-icon">◷</span>
-     <span>Recientes</span>
-    </button>
-    <button type="button" data-view="connect">
-     <span class="nav-icon">⌁</span>
-     <span>Vincular</span>
-    </button>
-   </nav>
-   <div class="sidebar-note">
-    Tu música organizada en un solo lugar.
-    Las carpetas conservan su propietario y sus permisos.
-   </div>
-  </aside>
-
-  <section class="panel" id="libraryPanel">
-   <div class="panel-top">
-    <div>
-     <h2 id="sectionTitle">Mis carpetas</h2>
-          <p id="sectionSubtitle">Tus espacios musicales.</p>
-    </div>
-    <input
-     class="search"
-     id="searchInput"
-     type="search"
-     placeholder="Buscar carpetas o canciones…"
-     autocomplete="off"
-    >
-   </div>
-
-   <div class="folder-grid" id="folderGrid">
-    <div class="empty-state">
-     <div class="empty-icon">♫</div>
-     <strong>Cargando biblioteca</strong>
-     <p>Estamos preparando tus carpetas musicales.</p>
-    </div>
-   </div>
-
-   <div class="track-list" id="trackList" hidden></div>
-  </section>
- </section>
-<!-- =====================================================
-     PANEL DE VINCULACIONES
-===================================================== -->
-
-<section class="manager" id="connectPanel">
- <div class="manager-heading">
-  <div>
-   <div class="eyebrow">TUS SERVICIOS Y FUENTES</div>
-   <h2>Conecta tu música.</h2>
-   <p>
-    Vincula tus plataformas musicales o utiliza archivos de tu
-    dispositivo. Cada servicio conserva su propia identidad.
-   </p>
-  </div>
- </div>
-
- <div class="provider-grid">
-
-  <!-- SPOTIFY -->
-  <article class="provider-card provider-spotify">
-   <div class="provider-top">
-    <div class="provider-logo">
-     <svg viewBox="0 0 24 24" fill="#1ED760" aria-label="Spotify">
-      <path d="M12 1.8a10.2 10.2 0 1 0 0 20.4 10.2 10.2 0 0 0 0-20.4Zm4.68 14.7a.64.64 0 0 1-.88.21c-2.42-1.48-5.47-1.81-9.06-.99a.64.64 0 1 1-.29-1.25c3.93-.9 7.31-.52 10.02 1.15.3.19.4.58.21.88Zm1.25-2.78a.8.8 0 0 1-1.1.26c-2.77-1.7-6.99-2.2-10.26-1.2a.8.8 0 1 1-.47-1.52c3.74-1.13 8.4-.58 11.57 1.36.38.23.5.72.26 1.1Zm.11-2.9c-3.32-1.97-8.8-2.15-11.97-1.19a.96.96 0 1 1-.56-1.83c3.64-1.1 9.69-.89 13.51 1.38a.96.96 0 0 1-.98 1.65Z"/>
-     </svg>
-    </div>
-    <span class="provider-state" id="spotifyState">No vinculado</span>
-   </div>
-   <div>
-    <div class="provider-name">Spotify</div>
-    <div class="provider-description">
-     Tu biblioteca, álbumes y listas de reproducción.
-    </div>
-   </div>
-   <div class="provider-bottom">
-    <span class="provider-description">Streaming musical</span>
-    <button class="provider-action" type="button" data-provider="spotify">
-     Vincular cuenta ↗
-    </button>
-   </div>
-  </article>
-
-  <!-- SOUNDCLOUD -->
-  <article class="provider-card provider-soundcloud">
-   <div class="provider-top">
-    <div class="provider-logo">
-     <svg viewBox="0 0 24 24" fill="#FF5500" aria-label="SoundCloud">
-      <path d="M1.5 13.1c-.17 0-.3.14-.3.31l.22 3.2c.02.18.15.31.32.31.17 0 .3-.13.32-.31l.23-3.2a.32.32 0 0 0-.32-.31h-.47Zm2.12-1.7c-.2 0-.36.16-.37.36l-.25 4.85c-.01.2.15.37.36.37.2 0 .36-.16.37-.36l.25-4.85a.36.36 0 0 0-.36-.37Zm2.1-.98c-.22 0-.4.18-.4.4l-.24 5.79c-.01.22.17.4.4.4.22 0 .4-.18.4-.4l.24-5.79a.4.4 0 0 0-.4-.4Zm2.14-.3c-.24 0-.43.19-.43.43l-.23 6.06c-.01.24.18.43.42.43.24 0 .43-.19.43-.43l.24-6.06a.43.43 0 0 0-.43-.43Zm2.2-2.02c-.25 0-.46.2-.46.46v8.05c0 .25.2.46.46.46h7.5a4.3 4.3 0 0 0 0-8.6c-.57 0-1.1.11-1.6.31A6.4 6.4 0 0 0 12.16 8c-.02 0-.04.01-.06.01V8.1c-.01 0-.02 0-.04-.01Z"/>
-     </svg>
-    </div>
-    <span class="provider-state" id="soundcloudState">No vinculado</span>
-   </div>
-   <div>
-    <div class="provider-name">SoundCloud</div>
-    <div class="provider-description">
-     Descubre artistas, sesiones y música independiente.
-    </div>
-   </div>
-   <div class="provider-bottom">
-    <span class="provider-description">Música y creadores</span>
-    <button class="provider-action" type="button" data-provider="soundcloud">
+     <button class="provider-action" type="button" data-provider="soundcloud">
      Vincular cuenta ↗
     </button>
    </div>
@@ -1598,7 +1198,6 @@ onAuthStateChanged(auth,async user=>{
 
   return;
  }
-
  try {
   state.token = await user.getIdToken();
   setStatus("Sesión activa. Cargando tu biblioteca musical.");
@@ -1998,220 +1597,403 @@ $("nextButton").addEventListener("click",()=>{
 
 state.audio.addEventListener("play",()=>{
  $("playButton").textContent = "Ⅱ";
-});
-
-state.audio.addEventListener("pause",()=>{
- $("playButton").textContent = "▶";
-});
-
-state.audio.addEventListener("ended",()=>{
- if (state.tracks.length && state.currentTrackIndex >= 0) {
-  const next = (state.currentTrackIndex + 1) % state.tracks.length;
-  playTrackAt(next);
- }
-});
-
-state.audio.addEventListener("timeupdate",()=>{
- const current = state.audio.currentTime || 0;
- const duration = state.audio.duration || 0;
-
- $("currentTime").textContent = formatTime(current);
- $("totalTime").textContent = formatTime(duration);
-
- const percentage = duration > 0
-  ? Math.min(100,(current / duration) * 100)
-  : 0;
-
- $("progressFill").style.width = `${percentage}%`;
-});
-
-$("progressTrack").addEventListener("click",event=>{
- const duration = state.audio.duration;
-
- if (!Number.isFinite(duration) || duration <= 0) return;
-
- const rect = event.currentTarget.getBoundingClientRect();
- const position = Math.max(0,Math.min(1,
-  (event.clientX - rect.left) / rect.width
- ));
-
- state.audio.currentTime = duration * position;
-});
- /* =====================================================
-   IMPORTACIÓN DE ARCHIVOS LOCALES
-===================================================== */
-
-const MAX_LOCAL_TRACK_BYTES = 100 * 1024 * 1024;
-let localImportInProgress = false;
-
-const LOCAL_AUDIO_TYPES = new Map([
- ["mp3","audio/mpeg"],["m4a","audio/mp4"],["mp4","audio/mp4"],
- ["aac","audio/aac"],["ogg","audio/ogg"],["oga","audio/ogg"],
- ["wav","audio/wav"],["flac","audio/flac"],["webm","audio/webm"]
-]);
-
-function getLocalAudioContentType(file) {
- const extension = String(file.name || "").split(".").pop().toLowerCase();
- const extensionType = LOCAL_AUDIO_TYPES.get(extension);
- const declaredType = String(file.type || "").split(";")[0].trim().toLowerCase();
- const allowedTypes = new Set(["audio/mp4","audio/m4a","audio/x-m4a","audio/mpeg","audio/aac","audio/ogg","audio/webm","audio/wav","audio/x-wav","audio/flac"]);
- if (allowedTypes.has(declaredType)) return declaredType;
- return extensionType || null;
+ gap:12px;
+ min-width:0;
 }
 
-$("chooseLocalFiles").addEventListener("click",()=>{
- if (localImportInProgress) return;
- if (!state.token) { showToast("Inicia sesión para importar música."); return; }
- if (!state.currentFolder) { showToast("Abre una carpeta antes de importar canciones."); return; }
- $("localAudioInput").click();
-});
-
-$("localAudioInput").addEventListener("change",async event=>{
- const input = event.target;
- const files = Array.from(input.files || []);
- if (!files.length || localImportInProgress) return;
- const folder = state.currentFolder;
- const folderId = folder && (folder.id || folder.folderId);
- if (!folderId) { showToast("No se pudo identificar la carpeta."); input.value = ""; return; }
- const validFiles = [];
- let failed = 0;
- for (const file of files) {
-  const contentType = getLocalAudioContentType(file);
-  if (!contentType || file.size === 0 || file.size > MAX_LOCAL_TRACK_BYTES) { failed++; continue; }
-  validFiles.push({file,contentType});
- }
- if (!validFiles.length) {
-  showToast("No hay archivos compatibles de menos de 100 MB para importar.");
-  input.value = "";
-  return;
- }
- localImportInProgress = true;
- const chooseButton = $("chooseLocalFiles");
- if (chooseButton) chooseButton.disabled = true;
- let uploaded = 0;
- setStatus(`Importando ${validFiles.length} canciones…`);
- try {
-  for (const item of validFiles) {
-   const {file,contentType} = item;
-   try {
-    const params = new URLSearchParams({
-     title:file.name.replace(/\.[^.]+$/,""),
-     originalName:file.name,
-     mimeType:contentType
-    });
-    await apiRequest(
-     `/playlist/folders/${encodeURIComponent(folderId)}/tracks?${params.toString()}`,
-     {method:"POST",headers:{"Content-Type":contentType},body:file}
-    );
-    uploaded++;
-    setStatus(`Importando música: ${uploaded} de ${validFiles.length}`);
-   } catch(error) { failed++; }
-  }
-  await openFolder(folderId);
-  showToast(failed === 0
-   ? `${uploaded} canciones importadas correctamente.`
-   : `${uploaded} importadas. ${failed} archivos no se pudieron importar.`);
-  setStatus(`Importación terminada: ${uploaded} correctas y ${failed} fallidas.`,failed > 0);
- } catch(error) {
-  showToast("No se pudo actualizar la carpeta después de importar.");
-  setStatus("Error al finalizar la importación.",true);
- } finally {
-  input.value = "";
-  localImportInProgress = false;
-  if (chooseButton) chooseButton.disabled = false;
- }
-});
-
-/* =====================================================
-   VINCULACIONES EXTERNAS
-===================================================== */
-
-const providerInfo = {
- spotify:{
-  title:"Spotify",
-  text:"Spotify requiere una aplicación de desarrollador, Client ID, URI de redirección y autorización OAuth. La tarjeta está preparada visualmente, pero todavía no hay una conexión OAuth configurada."
- },
- soundcloud:{
-  title:"SoundCloud",
-  text:"SoundCloud requiere registrar una aplicación, configurar OAuth 2.1 PKCE y establecer la URI de retorno. No se abrirá una sesión falsa ni se mostrará como vinculado."
- },
- youtube:{
-  title:"YouTube Music",
-  text:"La integración depende de las capacidades oficiales disponibles y de los permisos de Google. No se utilizará una conexión no autorizada ni se afirmará que existe una API de reproducción disponible."
- },
- apple:{
-  title:"Apple Music",
-  text:"Apple Music requiere configurar su integración oficial, credenciales de desarrollador y autorización correspondiente. La conexión todavía no está configurada."
- },
- lark:{
-  title:"Lark Player",
-  text:"Lark Player se integrará mediante las opciones Android compatibles, como compartir archivos o abrir contenido mediante intents. No se asumirá que dispone de OAuth o una API pública de conexión."
- }
-};
-
-function openInfo(title,message) {
- $("infoModalTitle").textContent = title;
- $("infoModalText").textContent = message;
- $("infoModal").classList.add("open");
+.player-cover{
+ width:48px;
+ height:48px;
+ flex-shrink:0;
+ display:grid;
+ place-items:center;
+ border-radius:13px;
+ background:linear-gradient(145deg,#8b6ad1,#29364b);
+ font-size:20px;
 }
 
-$("closeInfoButton").addEventListener("click",()=>{
- $("infoModal").classList.remove("open");
-});
+.player-meta{min-width:0}
 
-document.querySelectorAll(
- "[data-provider]:not([data-provider=\"spotify\"]):not([data-provider=\"soundcloud\"])"
-).forEach(button=>{
- button.addEventListener("click",()=>{
-  const provider = button.dataset.provider;
-  const info = providerInfo[provider];
+.player-meta strong{
+ display:block;
+ font-size:11px;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+}
 
-  if (!info) return;
+.player-meta small{
+ display:block;
+ margin-top:5px;
+ color:var(--muted);
+ font-size:9px;
+}
 
-  openInfo(info.title,info.text);
- });
-});
+.player-controls{
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ gap:12px;
+}
+
+.player-controls button{
+ border:0;
+ background:transparent;
+ color:#e7e2f4;
+ font-size:17px;
+}
+
+.player-controls .play-button{
+ width:42px;
+ height:42px;
+ border-radius:50%;
+ color:#171421;
+ background:#e7defe;
+ font-size:16px;
+}
+
+.player-progress{
+ display:flex;
+ align-items:center;
+ gap:9px;
+ min-width:0;
+}
+
+.player-progress span{
+ color:#a8adbd;
+ font-size:9px;
+ white-space:nowrap;
+}
+
+.progress-track{
+ position:relative;
+ height:4px;
+ flex:1;
+ min-width:35px;
+ border-radius:20px;
+ background:#ffffff25;
+ overflow:hidden;
+}
+
+.progress-fill{
+ width:0%;
+ height:100%;
+ border-radius:20px;
+ background:linear-gradient(90deg,#a78af7,#83d9d4);
+}
 
 /* =====================================================
-   CIERRE DE VENTANAS
+   VENTANAS Y MENSAJES
 ===================================================== */
 
-["folderModal","infoModal"].forEach(id=>{
- $(id).addEventListener("click",event=>{
-  if (event.target === $(id)) {
-   $(id).classList.remove("open");
-  }
- });
-});
+.modal-backdrop{
+ position:fixed;
+ inset:0;
+ z-index:100;
+ display:none;
+ align-items:center;
+ justify-content:center;
+ padding:18px;
+ background:#000b;
+ backdrop-filter:blur(9px);
+}
 
-document.addEventListener("keydown",event=>{
- if (event.key === "Escape") {
-  $("folderModal").classList.remove("open");
-  $("infoModal").classList.remove("open");
+.modal-backdrop.open{display:flex}
+
+.modal{
+ width:min(460px,100%);
+ padding:25px;
+ border:1px solid #ffffff22;
+ border-radius:25px;
+ background:#171925;
+ box-shadow:0 25px 90px #0009;
+}
+
+.modal h3{
+ margin:0 0 9px;
+ font:600 22px "Space Grotesk";
+}
+
+.modal p{
+ color:var(--muted);
+ font-size:11px;
+ line-height:1.8;
+}
+
+.modal input{
+ width:100%;
+ margin:12px 0;
+ padding:14px;
+ border:1px solid var(--line);
+ border-radius:13px;
+ background:#090b12;
+ color:white;
+}
+
+.modal-actions{
+ display:flex;
+ justify-content:flex-end;
+ gap:9px;
+ margin-top:18px;
+}
+
+.toast{
+ position:fixed;
+ z-index:150;
+ left:50%;
+ bottom:112px;
+ transform:translate(-50%,15px);
+ opacity:0;
+ pointer-events:none;
+ max-width:calc(100% - 30px);
+ padding:13px 18px;
+ border:1px solid #ffffff25;
+ border-radius:14px;
+ background:#202333;
+ color:white;
+ font-size:11px;
+ box-shadow:0 12px 40px #0008;
+ transition:.25s;
+}
+
+.toast.show{
+ opacity:1;
+ transform:translate(-50%,0);
+}
+
+/* =====================================================
+   RESPONSIVE
+===================================================== */
+
+@media(max-width:850px){
+ .workspace{grid-template-columns:1fr}
+ .sidebar{position:static}
+ .sidebar .nav{
+  grid-template-columns:repeat(4,minmax(0,1fr));
  }
-});
-
-/* =====================================================
-   LIMPIEZA
-===================================================== */
-
-window.addEventListener("beforeunload",()=>{
- state.audio.pause();
-
- if (state.objectUrl) {
-  URL.revokeObjectURL(state.objectUrl);
+ .sidebar .nav button{
+  justify-content:center;
+  flex-direction:column;
+  gap:5px;
+  padding:12px 5px;
+  text-align:center;
+  font-size:9px;
  }
+ .sidebar-note{display:none}
+ .hero-art{width:210px}
+}
 
- musicConnections.destroy();
-});
+@media(max-width:600px){
+ .app{padding-left:13px;padding-right:13px}
+ header{
+   height:69px;
+  margin-left:-13px;
+  margin-right:-13px;
+  padding-left:13px;
+  padding-right:13px;
+ }
+ .brand{gap:9px;font-size:11px;letter-spacing:2px}
+ .brand-mark{width:39px;height:39px}
+ .header-actions .btn:not(.connect-btn){display:none}
+ .connect-btn{padding:10px 12px;font-size:10px}
+ main{padding-top:18px}
+ .hero{
+  min-height:310px;
+  padding:27px 22px;
+    border-radius:25px;
+ }
+ .hero h1{font-size:43px}
+ .hero p{font-size:12px}
+ .hero-art{
+  position:absolute;
+  width:125px;
+  right:14px;
+  bottom:16px;
+  opacity:.48;
+ }
+ .hero-actions{position:relative;z-index:3}
+ .sidebar{padding:12px;border-radius:18px}
+ .sidebar .nav{
+  grid-template-columns:repeat(4,minmax(0,1fr));
+ }
+ .panel{padding:17px;border-radius:19px}
+ .panel-top h2{font-size:21px}
+ .panel-top{align-items:flex-start}
+ .search{width:100%}
+ .folder-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .folder-card{min-height:165px;padding:15px;border-radius:17px}
+ .folder-symbol{width:45px;height:45px;margin-bottom:17px}
+ .provider-grid{grid-template-columns:1fr}
+ .provider-card{min-height:175px}
+ .manager{padding:17px;border-radius:19px}
+ .manager-heading h2{font-size:22px}
+ .player{
+  bottom:8px;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:10px;
+  padding:10px;
+ }
+ .player-progress{grid-column:1/-1}
+ .player-cover{width:39px;height:39px}
+ .player-controls{gap:7px}
+ .player-controls button{font-size:14px}
+ .player-controls .play-button{width:36px;height:36px}
+}
+ </style>
+</head>
+<body>
+<div class="app">
 
-/* =====================================================
-   INICIO DE LA INTERFAZ
-===================================================== */
+<header>
+ <div class="brand">
+  <div class="brand-mark">L</div>
+  <span>LIRA PLAYLIST</span>
+ </div>
+ <div class="header-actions">
+  <button class="btn ghost" id="refreshButton" type="button">↻ Actualizar</button>
+  <button class="btn connect-btn" id="openConnectButton" type="button">
+   <span>＋</span> Vincular
+  </button>
+ </div>
+</header>
 
-renderFolders();
+<main>
+ <section class="hero">
+  <div class="hero-content">
+   <div class="eyebrow">TU UNIVERSO MUSICAL</div>
+   <h1>La música<br>en tu mundo.</h1>
+   <p>
+    Explora tus bibliotecas, organiza tus canciones y conecta
+    tus fuentes musicales desde un solo espacio.
+   </p>
+   <div class="hero-actions">
+    <button class="btn primary" id="createFolderButton" type="button">
+     ＋ Crear carpeta
+    </button>
+    <button class="btn" id="exploreButton" type="button">
+     Explorar biblioteca
+    </button>
+   </div>
+  </div>
+  <div class="hero-art" aria-hidden="true">
+   <div class="hero-art-inner"></div>
+  </div>
+ </section>
 
-</script>
-</div>
-</body>
-</html> 
+ <div class="status" id="accountStatus" role="status">
+  Preparando tu biblioteca musical…
+ </div>
+
+ <section class="workspace" id="library">
+  <aside class="sidebar">
+   <div class="side-label">BIBLIOTECA</div>
+   <nav class="nav" aria-label="Navegación de Playlist">
+    <button class="active" type="button" data-view="folders">
+     <span class="nav-icon">▦</span>
+     <span>Mis carpetas</span>
+    </button>
+    <button type="button" data-view="tracks">
+     <span class="nav-icon">♫</span>
+     <span>Canciones</span>
+    </button>
+    <button type="button" data-view="recent">
+     <span class="nav-icon">◷</span>
+     <span>Recientes</span>
+    </button>
+    <button type="button" data-view="connect">
+     <span class="nav-icon">⌁</span>
+     <span>Vincular</span>
+    </button>
+   </nav>
+   <div class="sidebar-note">
+    Tu música organizada en un solo lugar.
+    Las carpetas conservan su propietario y sus permisos.
+   </div>
+  </aside>
+
+  <section class="panel" id="libraryPanel">
+   <div class="panel-top">
+    <div>
+     <h2 id="sectionTitle">Mis carpetas</h2>
+          <p id="sectionSubtitle">Tus espacios musicales.</p>
+    </div>
+    <input
+     class="search"
+     id="searchInput"
+     type="search"
+     placeholder="Buscar carpetas o canciones…"
+     autocomplete="off"
+    >
+   </div>
+
+   <div class="folder-grid" id="folderGrid">
+    <div class="empty-state">
+     <div class="empty-icon">♫</div>
+     <strong>Cargando biblioteca</strong>
+     <p>Estamos preparando tus carpetas musicales.</p>
+    </div>
+   </div>
+
+   <div class="track-list" id="trackList" hidden></div>
+  </section>
+ </section>
+<!-- =====================================================
+     PANEL DE VINCULACIONES
+===================================================== -->
+
+<section class="manager" id="connectPanel">
+ <div class="manager-heading">
+  <div>
+   <div class="eyebrow">TUS SERVICIOS Y FUENTES</div>
+   <h2>Conecta tu música.</h2>
+   <p>
+    Vincula tus plataformas musicales o utiliza archivos de tu
+    dispositivo. Cada servicio conserva su propia identidad.
+   </p>
+  </div>
+ </div>
+
+ <div class="provider-grid">
+
+  <!-- SPOTIFY -->
+  <article class="provider-card provider-spotify">
+   <div class="provider-top">
+    <div class="provider-logo">
+     <svg viewBox="0 0 24 24" fill="#1ED760" aria-label="Spotify">
+      <path d="M12 1.8a10.2 10.2 0 1 0 0 20.4 10.2 10.2 0 0 0 0-20.4Zm4.68 14.7a.64.64 0 0 1-.88.21c-2.42-1.48-5.47-1.81-9.06-.99a.64.64 0 1 1-.29-1.25c3.93-.9 7.31-.52 10.02 1.15.3.19.4.58.21.88Zm1.25-2.78a.8.8 0 0 1-1.1.26c-2.77-1.7-6.99-2.2-10.26-1.2a.8.8 0 1 1-.47-1.52c3.74-1.13 8.4-.58 11.57 1.36.38.23.5.72.26 1.1Zm.11-2.9c-3.32-1.97-8.8-2.15-11.97-1.19a.96.96 0 1 1-.56-1.83c3.64-1.1 9.69-.89 13.51 1.38a.96.96 0 0 1-.98 1.65Z"/>
+     </svg>
+    </div>
+    <span class="provider-state" id="spotifyState">No vinculado</span>
+   </div>
+   <div>
+    <div class="provider-name">Spotify</div>
+    <div class="provider-description">
+     Tu biblioteca, álbumes y listas de reproducción.
+    </div>
+   </div>
+   <div class="provider-bottom">
+    <span class="provider-description">Streaming musical</span>
+    <button class="provider-action" type="button" data-provider="spotify">
+     Vincular cuenta ↗
+    </button>
+   </div>
+  </article>
+
+  <!-- SOUNDCLOUD -->
+  <article class="provider-card provider-soundcloud">
+   <div class="provider-top">
+    <div class="provider-logo">
+     <svg viewBox="0 0 24 24" fill="#FF5500" aria-label="SoundCloud">
+      <path d="M1.5 13.1c-.17 0-.3.14-.3.31l.22 3.2c.02.18.15.31.32.31.17 0 .3-.13.32-.31l.23-3.2a.32.32 0 0 0-.32-.31h-.47Zm2.12-1.7c-.2 0-.36.16-.37.36l-.25 4.85c-.01.2.15.37.36.37.2 0 .36-.16.37-.36l.25-4.85a.36.36 0 0 0-.36-.37Zm2.1-.98c-.22 0-.4.18-.4.4l-.24 5.79c-.01.22.17.4.4.4.22 0 .4-.18.4-.4l.24-5.79a.4.4 0 0 0-.4-.4Zm2.14-.3c-.24 0-.43.19-.43.43l-.23 6.06c-.01.24.18.43.42.43.24 0 .43-.19.43-.43l.24-6.06a.43.43 0 0 0-.43-.43Zm2.2-2.02c-.25 0-.46.2-.46.46v8.05c0 .25.2.46.46.46h7.5a4.3 4.3 0 0 0 0-8.6c-.57 0-1.1.11-1.6.31A6.4 6.4 0 0 0 12.16 8c-.02 0-.04.01-.06.01V8.1c-.01 0-.02 0-.04-.01Z"/>
+     </svg>
+    </div>
+    <span class="provider-state" id="soundcloudState">No vinculado</span>
+   </div>
+   <div>
+    <div class="provider-name">SoundCloud</div>
+    <div class="provider-description">
+     Descubre artistas, sesiones y música independiente.
+    </div>
+   </div>
+   <div class="provider-bottom">
+    <span class="provider-description">Música y creadores</span> 
