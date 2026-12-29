@@ -184,20 +184,6 @@ fun LiraPlaylistScreen(
         }
     }
 
-    fun searchPublicMusic(provider: LiraPublicMusicCatalog.Provider) {
-        val query = publicMusicQuery.trim()
-        if (query.isBlank()) {
-            screenError = "Escribe una canción o artista para buscar."
-            return
-        }
-        screenError = ""
-        LiraPublicMusicCatalog.search(
-            context = context,
-            provider = provider,
-            query = query
-        )
-    }
-
     fun refreshTracks(folderId: String) {
         loadingTracks = true
         screenError = ""
@@ -215,6 +201,25 @@ fun LiraPlaylistScreen(
                     ?: "No se pudieron cargar las canciones."
                 loadingTracks = false
             }
+        }
+    }
+
+    fun searchPublicMusic(provider: LiraPublicMusicCatalog.Provider) {
+        val query = publicMusicQuery.trim()
+
+        if (query.isBlank()) {
+            screenError = "Escribe una canción o artista para buscar."
+            return
+        }
+
+        screenError = ""
+        LiraPublicMusicCatalog.search(
+            context = context,
+            provider = provider,
+            query = query
+        ).onFailure { error ->
+            screenError = error.message
+                ?: "No se pudo abrir el catálogo musical."
         }
     }
 
@@ -393,12 +398,13 @@ fun LiraPlaylistScreen(
         LiraPlaylistApi.deleteTrack(
             folderId = folder.id,
             trackId = track.id
-        ) { result ->
+                    ) { result ->
             result.onSuccess {
                 tracks.removeAll {
                     it.id == track.id
                 }
-                                if (currentTrack?.id == track.id) {
+
+                if (currentTrack?.id == track.id) {
                     stopPlayback()
                 }
 
@@ -688,17 +694,21 @@ fun LiraPlaylistScreen(
                     Text(
                         text = "Explorar música",
                         color = PlaylistWhite,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 18.dp, bottom = 6.dp)
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 18.dp, bottom = 4.dp)
                     )
 
                     OutlinedTextField(
                         value = publicMusicQuery,
-                        onValueChange = { publicMusicQuery = it },
+                        onValueChange = {
+                            publicMusicQuery = it
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("Canción o artista") }
+                        label = {
+                            Text("Canción o artista")
+                        }
                     )
 
                     Row(
@@ -709,15 +719,20 @@ fun LiraPlaylistScreen(
                     ) {
                         Button(
                             onClick = {
-                                searchPublicMusic(LiraPublicMusicCatalog.Provider.SPOTIFY)
+                                searchPublicMusic(
+                                    LiraPublicMusicCatalog.Provider.SPOTIFY
+                                )
                             },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Spotify")
                         }
+
                         Button(
                             onClick = {
-                                searchPublicMusic(LiraPublicMusicCatalog.Provider.SOUNDCLOUD)
+                                searchPublicMusic(
+                                    LiraPublicMusicCatalog.Provider.SOUNDCLOUD
+                                )
                             },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -726,7 +741,7 @@ fun LiraPlaylistScreen(
                     }
 
                     Text(
-                        text = "Lark Player: usa Compartir desde Lark Player para importar audio a tu biblioteca.",
+                        text = "Lark Player: usa Compartir en Android y selecciona LIRA para importar audio.",
                         color = PlaylistGray,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 8.dp)
@@ -783,7 +798,7 @@ fun LiraPlaylistScreen(
                             ) { folder ->
                                 PlaylistFolderCard(
                                     folder = folder,
-                                    isOwner = folder.ownerUid == currentUid,
+                                                                        isOwner = folder.ownerUid == currentUid,
                                     onClick = {
                                         selectedFolder = folder
                                         screenError = ""
@@ -797,8 +812,407 @@ fun LiraPlaylistScreen(
                     }
                 }
             } else {
-                            
-                                        titleContentColor = PlaylistWhite,
+                val folder = selectedFolder!!
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Text(
+                        text = folder.name,
+                        color = PlaylistWhite,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = "Creada por ${
+                            folder.ownerName.ifBlank {
+                                folder.ownerLiraId.ifBlank {
+                                    "Usuario LIRA"
+                                }
+                            }
+                        }",
+                        color = PlaylistGray,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (folder.ownerUid == currentUid) {
+                            Button(
+                                onClick = {
+                                    audioPicker.launch(
+                                        arrayOf("audio/*")
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = !uploadingTrack
+                            ) {
+                                Text(
+                                    text = if (uploadingTrack) {
+                                        "Subiendo..."
+                                    } else {
+                                        "+ Agregar audio"
+                                    }
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                refreshTracks(folder.id)
+                            },
+                            enabled = !loadingTracks
+                        ) {
+                            Text("Actualizar")
+                        }
+                    }
+
+                    Text(
+                        text = "${tracks.size} de 500 canciones",
+                        color = PlaylistGray,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(
+                            start = 2.dp,
+                            bottom = 8.dp
+                        )
+                    )
+                }
+
+                if (loadingTracks || uploadingTrack) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = PlaylistAccent
+                        )
+                    }
+                }
+
+                if (!loadingTracks && tracks.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (folder.ownerUid == currentUid) {
+                                "Esta carpeta está vacía. Agrega tu primera canción."
+                            } else {
+                                "Esta carpeta todavía no tiene canciones."
+                            },
+                            color = PlaylistGray,
+                            fontSize = 14.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            items = tracks,
+                            key = { it.id }
+                        ) { track ->
+                            PlaylistTrackRow(
+                                track = track,
+                                isCurrent = currentTrack?.id == track.id,
+                                isOwner = track.ownerUid == currentUid,
+                                onPlay = {
+                                    startPlayback(track)
+                                },
+                                onDelete = {
+                                    trackToDelete = track
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (screenError.isNotBlank()) {
+                Text(
+                    text = screenError,
+                    color = PlaylistDanger,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(
+                        horizontal = 16.dp,
+                        vertical = 6.dp
+                    )
+                )
+            }
+
+            if (playerError.isNotBlank()) {
+                Text(
+                    text = playerError,
+                    color = PlaylistDanger,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(
+                        horizontal = 16.dp,
+                        vertical = 4.dp
+                    )
+                )
+            }
+
+            currentTrack?.let { track ->
+                PlaylistPlayerBar(
+                    track = track,
+                    isPlaying = isPlaying,
+                    isPreparing = isPreparing,
+                    onPrevious = {
+                        playAdjacent(-1)
+                    },
+                    onToggle = {
+                        togglePlayback()
+                    },
+                    onNext = {
+                        playAdjacent(1)
+                    },
+                    onStop = {
+                        stopPlayback()
+                    }
+                )
+            }
+        }
+    }
+
+    if (showIncomingImportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showIncomingImportDialog = false
+            },
+            title = {
+                Text("Importar música compartida")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Se recibieron ${incomingAudioUris.size} archivo(s) de audio. Selecciona una carpeta tuya o crea una nueva."
+                    )
+                    folders.filter { it.ownerUid == currentUid }.forEach { folder ->
+                        TextButton(
+                            onClick = {
+                                selectedFolder = folder
+                                showIncomingImportDialog = false
+                                uploadNextIncomingAudio()
+                            }
+                        ) {
+                            Text(folder.name)
+                        }
+                    }
+                    if (folders.none { it.ownerUid == currentUid }) {
+                        Text(
+                            "Todavía no tienes carpetas propias. Crea una para importar estos audios.",
+                            color = PlaylistGray
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        newFolderName = ""
+                        showCreateFolder = true
+                        showIncomingImportDialog = false
+                    }
+                ) {
+                    Text("Crear carpeta")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    incomingAudioUris = emptyList()
+                    showIncomingImportDialog = false
+                }) {
+                    Text("Cancelar importación")
+                }
+            },
+            containerColor = PlaylistSurface,
+            titleContentColor = PlaylistWhite,
+            textContentColor = PlaylistGray
+        )
+    }
+        if (showSharedLinkDialog) {
+        AlertDialog(
+            onDismissRequest = { showSharedLinkDialog = false },
+            title = { Text("Enlace compartido") },
+            text = { Text("¿Quieres abrir este enlace?\n${sharedLink.orEmpty()}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val link = sharedLink
+                    showSharedLinkDialog = false
+                    if (!link.isNullOrBlank()) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                            )
+                        }.onFailure {
+                            screenError = "No hay una aplicación disponible para abrir el enlace."
+                        }
+                    }
+                }) { Text("Abrir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSharedLinkDialog = false }) {
+                    Text("Cancelar")
+                }
+            },
+            containerColor = PlaylistSurface,
+            titleContentColor = PlaylistWhite,
+            textContentColor = PlaylistGray
+        )
+    }
+
+    if (showCreateFolder) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!creatingFolder) {
+                    showCreateFolder = false
+                }
+            },
+            title = {
+                Text("Nueva carpeta musical")
+            },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = {
+                        if (it.length <= 60) {
+                            newFolderName = it
+                        }
+                    },
+                    singleLine = true,
+                    label = {
+                        Text("Nombre de la carpeta")
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        createFolder()
+                    },
+                    enabled = !creatingFolder &&
+                        newFolderName.isNotBlank()
+                ) {
+                    Text("Crear")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showCreateFolder = false
+                    },
+                    enabled = !creatingFolder
+                ) {
+                    Text("Cancelar")
+                }
+            },
+            containerColor = PlaylistSurface,
+            titleContentColor = PlaylistWhite,
+            textContentColor = PlaylistGray
+        )
+    }
+        folderToDelete?.let { folder ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!deletingItem) {
+                    folderToDelete = null
+                }
+            },
+            title = {
+                Text("Eliminar carpeta")
+            },
+            text = {
+                Text(
+                    "Se eliminarán la carpeta \"${folder.name}\" y sus canciones. Esta acción no se puede deshacer."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteSelectedFolder()
+                    },
+                    enabled = !deletingItem
+                ) {
+                    Text(
+                        "Eliminar",
+                        color = PlaylistDanger
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        folderToDelete = null
+                    },
+                    enabled = !deletingItem
+                ) {
+                    Text("Cancelar")
+                }
+            },
+            containerColor = PlaylistSurface,
+            titleContentColor = PlaylistWhite,
+            textContentColor = PlaylistGray
+        )
+    }
+
+    trackToDelete?.let { track ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!deletingItem) {
+                    trackToDelete = null
+                }
+            },
+            title = {
+                Text("Eliminar canción")
+            },
+            text = {
+                Text(
+                    "¿Quieres eliminar \"${track.title}\" de tu carpeta?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteSelectedTrack()
+                    },
+                    enabled = !deletingItem
+                ) {
+                    Text(
+                        "Eliminar",
+                        color = PlaylistDanger
+                                            )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        trackToDelete = null
+                    },
+                    enabled = !deletingItem
+                ) {
+                    Text("Cancelar")
+                }
+            },
+            containerColor = PlaylistSurface,
+            titleContentColor = PlaylistWhite,
             textContentColor = PlaylistGray
         )
     }
