@@ -1,8 +1,9 @@
+
 package com.lira.ai
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -52,20 +53,31 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessaging
+
 data class LiraPlaylistIncomingRequest(
     val audioUris: List<Uri> = emptyList(),
     val sharedText: String? = null,
     val oauthProvider: String? = null,
     val oauthResult: String? = null
-class MainActivity : ComponentActivity() {
+)
 
+object LiraPlaylistIntentBridge {
+    var pendingRequest by mutableStateOf<LiraPlaylistIncomingRequest?>(null)
+    fun publish(request: LiraPlaylistIncomingRequest) { pendingRequest = request }
+    fun consume() { pendingRequest = null }
+}
+
+private val LiraBackground = Color(0xFF08090B)
+private val LiraWhite = Color(0xFFF0F1F3)
+private val LiraMuted = Color(0xFFAEB3BC)
+private val LiraBorder = Color(0xFF55585F)
+private val LiraError = Color(0xFFFF7777)
+
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIncomingIntent(intent)
-
-        setContent {
-            LIRAApp()
-        }
+        setContent { LIRAApp() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -76,48 +88,16 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(source: Intent?) {
         if (source == null) return
-val pendingPlaylistRequest =
-    LiraPlaylistIntentBridge.pendingRequest
-
-LaunchedEffect(
-    pendingPlaylistRequest,
-    currentUser?.uid,
-    currentScreen
-) {
-    if (
-        pendingPlaylistRequest != null &&
-        currentUser != null &&
-        currentScreen == "home"
-    ) {
-        currentScreen = "playlist"
-    }
-}
         val callbackUri = source.data
-
-        if (
-            source.action == Intent.ACTION_VIEW &&
-            callbackUri != null &&
-            callbackUri.scheme == "lira" &&
-            callbackUri.host == "playlist" &&
-            callbackUri.path == "/music/callback"
-        ) {
-            val provider = callbackUri
-                .getQueryParameter("provider")
-                ?.lowercase()
-
-            val result = callbackUri
-                .getQueryParameter("result")
-                ?.lowercase()
-
-            if (
-                provider in setOf("spotify", "soundcloud") &&
-                result in setOf("success", "denied", "error")
-            ) {
+        if (source.action == Intent.ACTION_VIEW && callbackUri != null &&
+            callbackUri.scheme == "lira" && callbackUri.host == "playlist" &&
+            callbackUri.path == "/music/callback") {
+            val provider = callbackUri.getQueryParameter("provider")?.lowercase()
+            val result = callbackUri.getQueryParameter("result")?.lowercase()
+            if (provider in setOf("spotify", "soundcloud") &&
+                result in setOf("success", "denied", "error")) {
                 LiraPlaylistIntentBridge.publish(
-                    LiraPlaylistIncomingRequest(
-                        oauthProvider = provider,
-                        oauthResult = result
-                    )
+                    LiraPlaylistIncomingRequest(oauthProvider = provider, oauthResult = result)
                 )
             }
             return
@@ -125,80 +105,37 @@ LaunchedEffect(
 
         val audioUris = mutableListOf<Uri>()
         var sharedText: String? = null
-
         when (source.action) {
             Intent.ACTION_SEND -> {
-                val uri = if (Build.VERSION.SDK_INT >= 33) {
-                    source.getParcelableExtra(
-                        Intent.EXTRA_STREAM,
-                        Uri::class.java
-                    )
+                val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+                    source.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
                     @Suppress("DEPRECATION")
-                    source.getParcelableExtra(
-                        Intent.EXTRA_STREAM
-                    ) as? Uri
+                    source.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
                 }
-
-                if (uri != null && uri.scheme == "content") {
-                    audioUris.add(uri)
-                }
-
-                sharedText = source.getCharSequenceExtra(
-                    Intent.EXTRA_TEXT
-                )?.toString()
+                if (uri != null && uri.scheme == "content") audioUris.add(uri)
+                sharedText = source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             }
-
             Intent.ACTION_SEND_MULTIPLE -> {
-                val uris = if (Build.VERSION.SDK_INT >= 33) {
-                    source.getParcelableArrayListExtra(
-                        Intent.EXTRA_STREAM,
-                        Uri::class.java
-                    )
+                val uris: ArrayList<Uri>? = if (Build.VERSION.SDK_INT >= 33) {
+                    source.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
                     @Suppress("DEPRECATION")
-                    source.getParcelableArrayListExtra<Uri>(
-                        Intent.EXTRA_STREAM
-                    )
+                    source.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
                 }
-
                 uris.orEmpty().forEach { uri ->
-                    if (uri.scheme == "content" && uri !in audioUris) {
-                        audioUris.add(uri)
-                    }
+                    if (uri.scheme == "content" && uri !in audioUris) audioUris.add(uri)
                 }
             }
-
             else -> return
         }
-
         if (audioUris.isEmpty() && sharedText.isNullOrBlank()) return
-
         LiraPlaylistIntentBridge.publish(
             LiraPlaylistIncomingRequest(
                 audioUris = audioUris.distinct(),
-                sharedText = sharedText?.trim()
-                    ?.takeIf { it.isNotBlank() }
+                sharedText = sharedText?.trim()?.takeIf { it.isNotBlank() }
             )
         )
-    }
-}
-    fun consume() {
-        pendingRequest = null
-    }
-}
-private val LiraBackground = Color(0xFF08090B)
-private val LiraWhite = Color(0xFFF0F1F3)
-private val LiraMuted = Color(0xFFAEB3BC)
-private val LiraBorder = Color(0xFF55585F)
-private val LiraError = Color(0xFFFF7777)
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            LIRAApp()
-        }
     }
 }
 
@@ -219,6 +156,13 @@ fun LIRAApp() {
                 "splash"
             }
         )
+    }
+
+    val pendingPlaylistRequest = LiraPlaylistIntentBridge.pendingRequest
+    LaunchedEffect(pendingPlaylistRequest, currentUser?.uid, currentScreen) {
+        if (pendingPlaylistRequest != null && currentUser != null && currentScreen == "home") {
+            currentScreen = "playlist"
+        }
     }
 
     var selectedPublicLiraId by remember {
@@ -482,58 +426,47 @@ fun LIRAApp() {
                     }
                 )
 
-                "videos" -> LiraVideoFeedScreen(
-                    onBack = { currentScreen = "home" },
-                    onOpenProfile = { liraId ->
-                        selectedPublicLiraId = liraId
-                        publicProfileReturnScreen = "videos"
-                        currentScreen = "publicProfile"
-                    }
+                "create" -> CreateScreen(
+                    onBack = { currentScreen = "home" }
+                )
+
+                "stickers" -> StickerScreen(
+                    onBack = { currentScreen = "home" }
+                )
+
+                "storyCreate" -> StoryCreateScreen(
+                    onBack = { currentScreen = "home" }
+                )
+
+                "videoCreate" -> VideoCreateScreen(
+                    onBack = { currentScreen = "home" }
+                )
+
+                "videos" -> VideosScreen(
+                    onBack = { currentScreen = "home" }
                 )
 
                 "projects" -> ProjectsScreen(
-                    onBack = { currentScreen = "home" },
-                    onOpenProfile = { liraId ->
-                        selectedPublicLiraId = liraId
-                        publicProfileReturnScreen = "projects"
-                        currentScreen = "publicProfile"
-                    }
-                )
-
-                "notifications" -> LiraNotificationsCenter(
-                    onBack = {
-                        currentScreen = "home"
-                    },
-                    onOpenProfile = { liraId ->
-                        selectedPublicLiraId = liraId
-                        publicProfileReturnScreen = "notifications"
-                        currentScreen = "publicProfile"
-                    }
-                )
-
-                "publicProfile" -> LiraPublicProfileScreen(
-                    liraId = selectedPublicLiraId,
-                    onBack = {
-                        currentScreen = publicProfileReturnScreen
-                    },
-                    onMessage = { liraId ->
-                        val targetLiraId = liraId.trim().removePrefix("@")
-                        if (targetLiraId.isNotBlank()) {
-                            pendingConversationRecipientLiraId = targetLiraId
-                            currentScreen = "messages"
-                        }
-                    }
-                )
-
-                "create" -> LiraPostMediaEditor(
-                    onBack = { currentScreen = "home" },
-                    onPostPublished = { _ ->
-                        currentScreen = "home"
-                    }
-                )
-
-                "stickers" -> LiraStickerScreen(
                     onBack = { currentScreen = "home" }
+                )
+
+                "notifications" -> NotificationsScreen(
+                    onBack = { currentScreen = "home" }
+                )
+
+                "profile" -> ProfileScreen(
+                    onBack = { currentScreen = "home" }
+                )
+
+                "publicProfile" -> PublicProfileScreen(
+                    liraId = selectedPublicLiraId,
+                    onBack = { currentScreen = publicProfileReturnScreen }
+                )
+            }
+        }
+    }
+}
+
                 )
 
                 "storyCreate" -> LiraStoryCreateScreen(
@@ -1437,6 +1370,109 @@ fun PasswordRecoveryScreen(
     }
 }
 
+                message = ""
+                errorMessage = ""
+                emailSent = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Correo electrónico") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = authFieldColors(),
+            enabled = !isLoading && !emailSent
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        if (message.isNotBlank()) {
+            Text(
+                text = message,
+                color = LiraMuted,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        if (errorMessage.isNotBlank()) {
+            Text(
+                text = errorMessage,
+                color = LiraError,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        if (!emailSent) {
+            Button(
+                onClick = {
+                    val cleanEmail = email.trim()
+                    when {
+                        cleanEmail.isBlank() -> {
+                                                        errorMessage =
+                                "Escribe el correo electrónico de tu cuenta."
+                        }
+
+                        !android.util.Patterns.EMAIL_ADDRESS
+                            .matcher(cleanEmail).matches() -> {
+                            errorMessage =
+                                "El correo electrónico no es válido."
+                        }
+
+                        else -> {
+                            isLoading = true
+                            errorMessage = ""
+                            message = ""
+
+                            auth.sendPasswordResetEmail(cleanEmail)
+                                .addOnCompleteListener { task ->
+                                    isLoading = false
+
+                                    if (task.isSuccessful) {
+                                        emailSent = true
+                                        message =
+                                            "Si existe una cuenta con ese correo, recibirás un mensaje con las instrucciones para restablecer tu contraseña. Revisa también la carpeta de spam."
+                                    } else {
+                                        errorMessage =
+                                            "No se pudo enviar el correo. Comprueba tu conexión e inténtalo nuevamente."
+                                    }
+                                }
+                        }
+                    }
+                },
+                enabled = !isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LiraWhite,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text(
+                    if (isLoading) "Enviando..." else "Enviar correo"
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        OutlinedButton(
+            onClick = onBack,
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = LiraWhite
+            )
+        ) {
+            Text("Volver al inicio de sesión")
+        }
+
+        Spacer(modifier = Modifier.height(50.dp))
+    }
+}
+
 @Composable
 fun ProfileScreen(
     email: String,
@@ -1950,6 +1986,223 @@ fun LiraNotificationsScreen(
                 fontSize = 12.sp
             )
         }
+        
+                        }
+                        unreadCount = 0
+                    }.onFailure { error ->
+                        errorMessage = error.localizedMessage
+                            ?: "No se pudieron marcar como leídas."
+                                            }
+                }
+            }
+        ) {
+            Text(
+                "Marcar todas como leídas",
+                                color = if (unreadCount > 0) {
+                    LiraWhite
+                } else {
+                    LiraMuted
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Filtrar por tipo",
+            color = LiraMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        val filters = listOf(
+            "all" to "Todas",
+            "follow" to "Seguidores",
+            "follow_request" to "Solicitudes",
+            "like" to "Me gusta",
+            "comment" to "Me gusta",
+            "reply" to "Respuestas",
+            "mention" to "Menciones"
+        )
+
+        filters.forEach { (value, label) ->
+            TextButton(
+                onClick = {
+                    if (filterType != value) {
+                        filterType = value
+                    }
+                }
+            ) {
+                Text(
+                    text = if (filterType == value) {
+                        "●  $label"
+                    } else {
+                        "○  $label"
+                    },
+                    color = if (filterType == value) {
+                        LiraWhite
+                    } else {
+                        LiraMuted
+                    }
+                )
+            }
+        }
+
+        TextButton(
+            onClick = {
+                unreadOnly = !unreadOnly
+            }
+        ) {
+            Text(
+                text = if (unreadOnly) {
+                    "✓  Mostrando solo no leídas"
+                } else {
+                    "Mostrar solo no leídas"
+                },
+                color = LiraWhite
+            )
+        }
+
+        TextButton(
+            onClick = {
+                refreshKey++
+            }
+        ) {
+            Text("Actualizar", color = LiraWhite)
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        when {
+            isLoading -> {
+                Text(
+                    "Cargando notificaciones...",
+                    color = LiraMuted,
+                    fontSize = 14.sp
+                )
+            }
+
+            errorMessage.isNotBlank() && notifications.isEmpty() -> {
+                Text(
+                    errorMessage,
+                    color = LiraError,
+                    fontSize = 13.sp
+                )
+            }
+
+            notifications.isEmpty() -> {
+                Text(
+                    "No tienes notificaciones en esta sección.",
+                    color = LiraMuted,
+                    fontSize = 14.sp
+                )
+            }
+
+            else -> {
+                notifications.forEach { notification ->
+                    val primaryActor =
+                        notification.actor
+                            ?: notification.actors.firstOrNull()
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        color = if (notification.isRead) {
+                            Color(0xFF15171B)
+                        } else {
+                            Color(0xFF202329)
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Text(
+                                text = when (notification.type) {
+                                    "follow" -> "Nuevo seguidor"
+                                    "follow_request" -> "Solicitud de seguimiento"
+                                    "like" -> "Me gusta"
+                                    "comment" -> "Nuevo comentario"
+                                    "reply" -> "Nueva respuesta"
+                                    "mention" -> "Mención"
+                                    else -> "Actividad"
+                                },
+                                color = LiraWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Spacer(modifier = Modifier.height(5.dp))
+
+                            if (primaryActor != null) {
+                                Text(
+                                    text = primaryActor.displayName.ifBlank {
+                                        "@${primaryActor.liraId}"
+                                    },
+                                    color = LiraWhite,
+                                    fontSize = 13.sp
+                                )
+                            }
+
+                            if (notification.message.isNotBlank()) {
+                                Text(
+                                    text = notification.message,
+                                    color = LiraMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            notification.createdAt?.let { date ->
+                                Text(
+                                    text = date.replace("T", " ").take(16),
+                                    color = LiraMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+
+                            if (
+                                primaryActor != null &&
+                                primaryActor.liraId.isNotBlank()
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        markNotificationAsRead(notification)
+                                        onOpenProfile(primaryActor.liraId)
+                                    }
+                                ) {
+                                    Text(
+                                        "Ver perfil",
+                                        color = LiraWhite
+                                    )
+                                }
+                            }
+
+                            if (!notification.isRead) {
+                                TextButton(
+                                    onClick = {
+                                        markNotificationAsRead(notification)
+                                    }
+                                ) {
+                                    Text(
+                                        "Marcar como leída",
+                                        color = LiraMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (errorMessage.isNotBlank() && notifications.isNotEmpty()) {
+            Text(
+                                text = errorMessage,
+                color = LiraError,
+                fontSize = 12.sp
+            )
+        }
 
         if (hasMore && !isLoading) {
             TextButton(
@@ -2002,4 +2255,3 @@ fun LiraNotificationsScreen(
         Spacer(modifier = Modifier.height(30.dp))
     }
 }
-                                    
