@@ -377,7 +377,7 @@ main{padding-top:30px}
  flex-wrap:wrap;
  margin-bottom:23px;
 }
-
+</style>
 .panel-top h2{
  font:600 24px "Space Grotesk";
  letter-spacing:-.04em;
@@ -1161,7 +1161,7 @@ main{padding-top:30px}
    <div class="track-list" id="trackList" hidden></div>
   </section>
  </section>
- <!-- =====================================================
+<!-- =====================================================
      PANEL DE VINCULACIONES
 ===================================================== -->
 
@@ -1601,7 +1601,6 @@ function getTrackArtist(track) {
 function getTrackUrl(track) {
  return track?.secureUrl || track?.url || track?.audioUrl || "";
 }
-
 /* =====================================================
    AUTENTICACIÓN
 ===================================================== */
@@ -1819,7 +1818,6 @@ function renderTracks() {
   });
  });
 }
-
 /* =====================================================
    NAVEGACIÓN
 ===================================================== */
@@ -1898,7 +1896,7 @@ $("searchInput").addEventListener("input",event=>{
 
 function openFolderModal() {
  $("folderNameInput").value = "";
- $("folderModal").classList.add("open");
+  $("folderModal").classList.add("open");
  $("folderNameInput").focus();
 }
 
@@ -2068,8 +2066,7 @@ $("progressTrack").addEventListener("click",event=>{
 
  state.audio.currentTime = duration * position;
 });
-
-/* =====================================================
+ /* =====================================================
    IMPORTACIÓN DE ARCHIVOS LOCALES
 ===================================================== */
 
@@ -2246,4 +2243,4 @@ renderFolders();
 </script>
 </div>
 </body>
-</html> 
+</html>
