@@ -1,8 +1,10 @@
+
 package com.lira.ai
 
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
@@ -39,6 +41,15 @@ data class LiraPlaylistTrack(
     val createdAtMs: Long
 )
 
+data class LiraMusicConnection(
+    val provider: String,
+    val connected: Boolean,
+    val accountName: String?,
+    val connectedAt: String?,
+    val expiresAt: Long?,
+    val scopes: List<String>
+)
+
 object LiraPlaylistApi {
 
     private const val BASE_URL =
@@ -54,7 +65,6 @@ object LiraPlaylistApi {
     private const val MAX_TRACK_ALBUM = 160
 
     private val executor = Executors.newSingleThreadExecutor()
-
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val audioTypes = setOf(
@@ -68,6 +78,11 @@ object LiraPlaylistApi {
         "audio/wav",
         "audio/x-wav",
         "audio/flac"
+    )
+
+    private val supportedMusicProviders = setOf(
+        "spotify",
+        "soundcloud"
     )
 
     private fun <T> deliverFailure(
@@ -89,10 +104,7 @@ object LiraPlaylistApi {
     ): String? {
         val cleanId = folderId.trim()
 
-        if (!cleanId.matches(
-                Regex("^[a-fA-F0-9-]{36}$")
-            )
-        ) {
+        if (!cleanId.matches(Regex("^[a-fA-F0-9-]{36}$"))) {
             deliverFailure(
                 callback,
                 IllegalArgumentException(
@@ -111,10 +123,7 @@ object LiraPlaylistApi {
     ): String? {
         val cleanId = trackId.trim()
 
-        if (!cleanId.matches(
-                Regex("^[a-fA-F0-9-]{36}$")
-            )
-        ) {
+        if (!cleanId.matches(Regex("^[a-fA-F0-9-]{36}$"))) {
             deliverFailure(
                 callback,
                 IllegalArgumentException(
@@ -136,9 +145,7 @@ object LiraPlaylistApi {
         val cleanValue = value.trim()
 
         if (required && cleanValue.isBlank()) {
-            throw IllegalArgumentException(
-                "$field es obligatorio."
-            )
+            throw IllegalArgumentException("$field es obligatorio.")
         }
 
         if (cleanValue.length > maxLength) {
@@ -168,7 +175,6 @@ object LiraPlaylistApi {
                     mainHandler.post {
                         callback(Result.success(result))
                     }
-
                 } catch (error: Exception) {
                     deliverFailure(callback, error)
                 }
@@ -255,20 +261,16 @@ object LiraPlaylistApi {
             parseFolder(result)
         }
     }
-
+    
     // Consultar una carpeta.
 
     fun getFolder(
         folderId: String,
         callback: (Result<LiraPlaylistFolder>) -> Unit
     ) {
-        val encodedId = validateFolderId(
-            folderId,
-            callback
-        ) ?: return
+        val encodedId = validateFolderId(folderId, callback) ?: return
 
         authenticatedRequest(callback) { token ->
-
             val response = executeJsonRequest(
                 method = "GET",
                 path = "/api/playlist/folders/$encodedId",
@@ -283,17 +285,15 @@ object LiraPlaylistApi {
             parseFolder(result)
         }
     }
-        // Consultar canciones de una carpeta.
+
+    // Consultar canciones de una carpeta.
 
     fun getTracks(
         folderId: String,
         limit: Int = 200,
         callback: (Result<List<LiraPlaylistTrack>>) -> Unit
     ) {
-        val encodedId = validateFolderId(
-            folderId,
-            callback
-        ) ?: return
+        val encodedId = validateFolderId(folderId, callback) ?: return
 
         if (limit !in 1..MAX_TRACKS) {
             deliverFailure(
@@ -306,7 +306,6 @@ object LiraPlaylistApi {
         }
 
         authenticatedRequest(callback) { token ->
-
             val response = executeJsonRequest(
                 method = "GET",
                 path = "/api/playlist/folders/$encodedId/tracks?limit=$limit",
@@ -341,10 +340,7 @@ object LiraPlaylistApi {
         openInputStream: () -> InputStream?,
         callback: (Result<LiraPlaylistTrack>) -> Unit
     ) {
-        val encodedId = validateFolderId(
-            folderId,
-            callback
-        ) ?: return
+        val encodedId = validateFolderId(folderId, callback) ?: return
 
         val cleanTitle: String
         val cleanArtist: String
@@ -352,24 +348,13 @@ object LiraPlaylistApi {
 
         try {
             cleanTitle = validateText(
-                title,
-                MAX_TRACK_TITLE,
-                "El título",
-                true
+                title, MAX_TRACK_TITLE, "El título", true
             )
-
             cleanArtist = validateText(
-                artist,
-                MAX_TRACK_ARTIST,
-                "El artista",
-                false
+                artist, MAX_TRACK_ARTIST, "El artista", false
             )
-
             cleanAlbum = validateText(
-                album,
-                MAX_TRACK_ALBUM,
-                "El álbum",
-                false
+                album, MAX_TRACK_ALBUM, "El álbum", false
             )
         } catch (error: Exception) {
             deliverFailure(callback, error)
@@ -391,10 +376,7 @@ object LiraPlaylistApi {
             return
         }
 
-        if (
-            contentLength < 1L ||
-            contentLength > MAX_TRACK_BYTES
-        ) {
+        if (contentLength < 1L || contentLength > MAX_TRACK_BYTES) {
             deliverFailure(
                 callback,
                 IllegalArgumentException(
@@ -414,7 +396,6 @@ object LiraPlaylistApi {
         }
 
         authenticatedRequest(callback) { token ->
-
             val response = executeJsonRequest(
                 method = "POST",
                 path = "/api/playlist/folders/$encodedId/tracks$query",
@@ -440,24 +421,15 @@ object LiraPlaylistApi {
         trackId: String,
         callback: (Result<Unit>) -> Unit
     ) {
-        val encodedFolderId = validateFolderId(
-            folderId,
-            callback
-        ) ?: return
-
-        val encodedTrackId = validateTrackId(
-            trackId,
-            callback
-        ) ?: return
+        val encodedFolderId = validateFolderId(folderId, callback) ?: return
+        val encodedTrackId = validateTrackId(trackId, callback) ?: return
 
         authenticatedRequest(callback) { token ->
-
             executeJsonRequest(
                 method = "DELETE",
                 path = "/api/playlist/folders/$encodedFolderId/tracks/$encodedTrackId",
                 token = token
             )
-
             Unit
         }
     }
@@ -468,21 +440,175 @@ object LiraPlaylistApi {
         folderId: String,
         callback: (Result<Unit>) -> Unit
     ) {
-        val encodedId = validateFolderId(
-            folderId,
-            callback
-        ) ?: return
+        val encodedId = validateFolderId(folderId, callback) ?: return
 
         authenticatedRequest(callback) { token ->
-
             executeJsonRequest(
                 method = "DELETE",
                 path = "/api/playlist/folders/$encodedId",
                 token = token
             )
-
             Unit
         }
+    }
+
+    // Consultar el estado de Spotify y SoundCloud.
+
+    fun getMusicConnections(
+        callback: (Result<List<LiraMusicConnection>>) -> Unit
+    ) {
+        authenticatedRequest(callback) { token ->
+            val response = executeJsonRequest(
+                method = "GET",
+                path = "/api/music/connections",
+                token = token
+            )
+
+            val array = response.optJSONArray("connections")
+                ?: throw IOException(
+                    "El servidor no devolvió los estados de conexión musical."
+                )
+
+            val connections = mutableListOf<LiraMusicConnection>()
+
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                connections.add(parseMusicConnection(item))
+            }
+
+            connections
+        }
+    }
+
+    // Iniciar OAuth. El servidor genera state y PKCE.
+
+    fun startMusicConnection(
+        provider: String,
+        callback: (Result<String>) -> Unit
+    ) {
+        val cleanProvider = provider.trim().lowercase()
+
+        if (cleanProvider !in supportedMusicProviders) {
+            deliverFailure(
+                callback,
+                IllegalArgumentException(
+                    "Solo se admite Spotify o SoundCloud."
+                )
+            )
+            return
+        }
+
+        authenticatedRequest(callback) { token ->
+            val response = executeJsonRequest(
+                method = "POST",
+                path = "/api/music/$cleanProvider/connect/start",
+                token = token
+            )
+
+            val authorizeUrl = response.optString("authorizeUrl", "")
+            validateAuthorizationUrl(authorizeUrl, cleanProvider)
+            authorizeUrl
+        }
+    }
+
+    // Desconectar una cuenta musical.
+
+    fun disconnectMusicProvider(
+        provider: String,
+        callback: (Result<Unit>) -> Unit
+    ) {
+        val cleanProvider = provider.trim().lowercase()
+
+        if (cleanProvider !in supportedMusicProviders) {
+            deliverFailure(
+                callback,
+                IllegalArgumentException(
+                    "Solo se admite Spotify o SoundCloud."
+                )
+            )
+            return
+        }
+
+        authenticatedRequest(callback) { token ->
+            executeJsonRequest(
+                method = "POST",
+                path = "/api/music/$cleanProvider/disconnect",
+                token = token
+            )
+            Unit
+        }
+    }
+    
+    // Validar que OAuth abra únicamente el proveedor esperado.
+
+    private fun validateAuthorizationUrl(
+        value: String,
+        provider: String
+    ) {
+        val uri = try {
+            java.net.URI(value)
+        } catch (error: Exception) {
+            throw IOException("El servidor devolvió una URL OAuth no válida.")
+        }
+
+        val expectedHost = when (provider) {
+            "spotify" -> "accounts.spotify.com"
+            "soundcloud" -> "secure.soundcloud.com"
+            else -> throw IOException("Proveedor musical no admitido.")
+        }
+
+        if (
+            uri.scheme != "https" ||
+            !uri.host.equals(expectedHost, ignoreCase = true) ||
+            uri.userInfo != null ||
+            uri.port != -1
+        ) {
+            throw IOException(
+                "La dirección de autorización no pertenece al proveedor esperado."
+            )
+        }
+    }
+
+    // Convertir estado de conexión JSON a modelo Android.
+
+    private fun parseMusicConnection(
+        json: JSONObject
+    ): LiraMusicConnection {
+        val provider = json.optString("provider", "").lowercase()
+
+        if (provider !in supportedMusicProviders) {
+            throw IOException("El servidor devolvió un proveedor no admitido.")
+        }
+
+        val scopesArray = json.optJSONArray("scopes")
+        val scopes = mutableListOf<String>()
+
+        if (scopesArray != null) {
+            for (index in 0 until scopesArray.length()) {
+                val scope = scopesArray.optString(index, "")
+                if (scope.isNotBlank()) scopes.add(scope)
+            }
+        }
+
+        val expiresAt = if (
+            json.isNull("expiresAt") ||
+            !json.has("expiresAt")
+        ) {
+            null
+        } else {
+            json.optLong("expiresAt").takeIf { it > 0L }
+        }
+
+        return LiraMusicConnection(
+            provider = provider,
+            connected = json.optBoolean("connected", false),
+            accountName = json.optString("accountName")
+                .takeIf { it.isNotBlank() && it != "null" },
+            connectedAt = json.optString("connectedAt")
+                .takeIf { it.isNotBlank() && it != "null" },
+            expiresAt = expiresAt,
+            scopes = scopes
+        )
     }
 
     // Convertir respuestas JSON a modelos.
@@ -553,7 +679,8 @@ object LiraPlaylistApi {
             createdAtMs = json.optLong("createdAtMs", 0L)
         )
     }
-        // Ejecutar solicitudes HTTPS autenticadas.
+
+    // Ejecutar solicitudes HTTPS autenticadas.
 
     private fun executeJsonRequest(
         method: String,
@@ -574,11 +701,7 @@ object LiraPlaylistApi {
         try {
             connection.requestMethod = method
             connection.connectTimeout = 20000
-            connection.readTimeout = if (isUpload) {
-                180000
-            } else {
-                30000
-            }
+            connection.readTimeout = if (isUpload) 180000 else 30000
             connection.useCaches = false
 
             connection.setRequestProperty(
@@ -593,14 +716,10 @@ object LiraPlaylistApi {
 
             if (isUpload) {
                 val expectedLength = contentLength
-                    ?: throw IOException(
-                        "No se indicó el tamaño del archivo."
-                    )
+                    ?: throw IOException("No se indicó el tamaño del archivo.")
 
                 val mimeType = contentType
-                    ?: throw IOException(
-                        "No se indicó el formato del archivo."
-                    )
+                    ?: throw IOException("No se indicó el formato del archivo.")
 
                 connection.doOutput = true
 
@@ -609,24 +728,18 @@ object LiraPlaylistApi {
                     mimeType
                 )
 
-                connection.setFixedLengthStreamingMode(
-                    expectedLength
-                )
+                connection.setFixedLengthStreamingMode(expectedLength)
 
                 val input = openInputStream.invoke()
-                    ?: throw IOException(
-                        "No se pudo abrir el archivo de audio."
-                    )
+                    ?: throw IOException("No se pudo abrir el archivo de audio.")
 
                 input.use { source ->
                     connection.outputStream.use { output ->
-
                         val buffer = ByteArray(64 * 1024)
                         var totalBytes = 0L
 
                         while (true) {
                             val count = source.read(buffer)
-
                             if (count == -1) break
 
                             totalBytes += count.toLong()
@@ -649,7 +762,6 @@ object LiraPlaylistApi {
                         output.flush()
                     }
                 }
-
             } else if (body != null) {
                 connection.doOutput = true
 
@@ -669,9 +781,7 @@ object LiraPlaylistApi {
 
             val statusCode = connection.responseCode
 
-            val responseStream = if (
-                statusCode in 200..299
-            ) {
+            val responseStream = if (statusCode in 200..299) {
                 connection.inputStream
             } else {
                 connection.errorStream
@@ -679,10 +789,7 @@ object LiraPlaylistApi {
 
             val responseText = responseStream?.use { stream ->
                 BufferedReader(
-                    InputStreamReader(
-                        stream,
-                        Charsets.UTF_8
-                    )
+                    InputStreamReader(stream, Charsets.UTF_8)
                 ).use { reader ->
                     reader.readText()
                 }
@@ -702,9 +809,7 @@ object LiraPlaylistApi {
                     "Error de conexión con LIRA Playlist."
                 )
 
-                throw IOException(
-                    "Error HTTP $statusCode: $message"
-                )
+                throw IOException("Error HTTP $statusCode: $message")
             }
 
             if (!responseJson.optBoolean("success", false)) {
