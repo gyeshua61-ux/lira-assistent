@@ -1,6 +1,7 @@
 package com.lira.ai
 
 import android.content.Context
+import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -139,6 +140,24 @@ fun LiraPlaylistScreen(
     var screenError by remember {
         mutableStateOf("")
     }
+
+    var incomingAudioUris by remember {
+        mutableStateOf<List<Uri>>(emptyList())
+    }
+
+    var showIncomingImportDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var sharedLink by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var showSharedLinkDialog by remember {
+        mutableStateOf(false)
+    }
+
+    val pendingPlaylistRequest = LiraPlaylistIntentBridge.pendingRequest
 
     var playerError by remember {
         mutableStateOf("")
@@ -298,6 +317,10 @@ fun LiraPlaylistScreen(
                 newFolderName = ""
                 showCreateFolder = false
                 creatingFolder = false
+
+                if (incomingAudioUris.isNotEmpty()) {
+                    showIncomingImportDialog = true
+                }
             }.onFailure { error ->
                 screenError = error.message
                     ?: "No se pudo crear la carpeta."
@@ -326,7 +349,7 @@ fun LiraPlaylistScreen(
                 }
 
                 if (currentTrack?.folderId == folder.id) {
-                    stopPlayback()
+                                     stopPlayback()
                 }
 
                 folderToDelete = null
@@ -374,7 +397,7 @@ fun LiraPlaylistScreen(
         }
     }
 
-    fun uploadSelectedAudio(uri: Uri) {
+    fun uploadSelectedAudio(uri: Uri, onFinished: () -> Unit = {}) {
         val folder = selectedFolder ?: return
 
         val contentType = context.contentResolver
@@ -396,11 +419,13 @@ fun LiraPlaylistScreen(
 
         if (!contentType.startsWith("audio/")) {
             screenError = "El archivo seleccionado no es un audio válido."
+            onFinished()
             return
         }
 
         if (fileSize <= 0L || fileSize > 100L * 1024L * 1024L) {
             screenError = "El audio debe ocupar entre 1 byte y 100 MB."
+            onFinished()
             return
         }
 
@@ -420,10 +445,29 @@ fun LiraPlaylistScreen(
                 uploadingTrack = false
                 refreshTracks(folder.id)
                 refreshFolders()
+                onFinished()
             }.onFailure { error ->
                 screenError = error.message
                     ?: "No se pudo subir el audio."
                 uploadingTrack = false
+                onFinished()
+            }
+        }
+    }
+
+    fun uploadNextIncomingAudio() {
+        val nextUri = incomingAudioUris.firstOrNull() ?: run {
+            showIncomingImportDialog = false
+            return
+        }
+
+        uploadSelectedAudio(nextUri) {
+            incomingAudioUris = incomingAudioUris.drop(1)
+            if (incomingAudioUris.isNotEmpty()) {
+                uploadNextIncomingAudio()
+            } else {
+                showIncomingImportDialog = false
+                screenError = "Importación de audios completada."
             }
         }
     }
@@ -438,6 +482,50 @@ fun LiraPlaylistScreen(
 
     LaunchedEffect(Unit) {
         refreshFolders()
+    }
+
+    LaunchedEffect(pendingPlaylistRequest?.requestId) {
+        val request = pendingPlaylistRequest ?: return@LaunchedEffect
+        LiraPlaylistIntentBridge.consume()
+
+        if (request.audioUris.isNotEmpty()) {
+            incomingAudioUris = request.audioUris
+            showIncomingImportDialog = true
+        }
+
+        val text = request.sharedText?.trim().orEmpty()
+        if (text.startsWith("https://", ignoreCase = true)) {
+            sharedLink = text
+            showSharedLinkDialog = true
+        }
+
+        val provider = request.oauthProvider
+        val result = request.oauthResult
+        if (provider != null && result != null) {
+            if (result == "success") {
+                LiraPlaylistApi.getMusicConnections { connectionResult ->
+                    connectionResult.onSuccess { connections ->
+                        val connected = connections.any {
+                            it.provider == provider && it.connected
+                        }
+                        screenError = if (connected) {
+                            "Cuenta de $provider vinculada correctamente."
+                        } else {
+                            "No se pudo confirmar la conexión de $provider."
+                        }
+                    }.onFailure { error ->
+                        screenError = error.message
+                            ?: "No se pudo verificar la conexión musical."
+                    }
+                }
+            } else {
+                screenError = if (result == "denied") {
+                    "Se canceló la autorización de $provider."
+                } else {
+                    "No se pudo completar la conexión de $provider."
+                }
+            }
+        }
     }
 
     LaunchedEffect(selectedFolder?.id) {
@@ -510,8 +598,7 @@ fun LiraPlaylistScreen(
                     fontSize = 27.sp
                 )
             }
-
-            if (selectedFolder == null) {
+                        if (selectedFolder == null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -824,6 +911,93 @@ fun LiraPlaylistScreen(
                 )
             }
         }
+    }
+
+    if (showIncomingImportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showIncomingImportDialog = false
+            },
+            title = {
+                Text("Importar música compartida")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Se recibieron ${incomingAudioUris.size} archivo(s) de audio. Selecciona una carpeta tuya o crea una nueva."
+                    )
+                    folders.filter { it.ownerUid == currentUid }.forEach { folder ->
+                        TextButton(
+                            onClick = {
+                                selectedFolder = folder
+                                showIncomingImportDialog = false
+                                uploadNextIncomingAudio()
+                            }
+                        ) {
+                            Text(folder.name)
+                        }
+                    }
+                    if (folders.none { it.ownerUid == currentUid }) {
+                        Text(
+                            "Todavía no tienes carpetas propias. Crea una para importar estos audios.",
+                            color = PlaylistGray
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        newFolderName = ""
+                        showCreateFolder = true
+                        showIncomingImportDialog = false
+                    }
+                ) {
+                    Text("Crear carpeta")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    incomingAudioUris = emptyList()
+                    showIncomingImportDialog = false
+                }) {
+                    Text("Cancelar importación")
+                }
+            },
+            containerColor = PlaylistSurface,
+            titleContentColor = PlaylistWhite,
+            textContentColor = PlaylistGray
+        )
+    }
+        if (showSharedLinkDialog) {
+        AlertDialog(
+            onDismissRequest = { showSharedLinkDialog = false },
+            title = { Text("Enlace compartido") },
+            text = { Text("¿Quieres abrir este enlace?\n${sharedLink.orEmpty()}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val link = sharedLink
+                    showSharedLinkDialog = false
+                    if (!link.isNullOrBlank()) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                            )
+                        }.onFailure {
+                            screenError = "No hay una aplicación disponible para abrir el enlace."
+                        }
+                    }
+                }) { Text("Abrir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSharedLinkDialog = false }) {
+                    Text("Cancelar")
+                }
+            },
+            containerColor = PlaylistSurface,
+            titleContentColor = PlaylistWhite,
+            textContentColor = PlaylistGray
+        )
     }
 
     if (showCreateFolder) {
