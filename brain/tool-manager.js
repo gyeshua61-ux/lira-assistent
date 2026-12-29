@@ -8,6 +8,12 @@ const memoryStore = require('../memory/store');
 const playlistAgent = require('./playlist-agent');
 
 const groupToolContext = new AsyncLocalStorage();
+const playlistToolContext = new AsyncLocalStorage();
+
+const PLAYLIST_TOOL_SCHEMAS = playlistAgent.getPlaylistToolDefinitions();
+const PLAYLIST_TOOL_NAMES = new Set(
+  PLAYLIST_TOOL_SCHEMAS.map(item => item.function.name)
+);
 
 const SEARCH_GROUP_MUSIC_TOOL = Object.freeze({
   type: 'function',
@@ -67,7 +73,6 @@ const PUBLISH_GROUP_MESSAGE_TOOL = Object.freeze({
 });
 
 const TOOL_SCHEMAS = Object.freeze([
-  ...playlistAgent.getPlaylistToolDefinitions(),
   {
     type: 'function',
     function: {
@@ -411,12 +416,23 @@ const GITHUB_TOOLS = new Set([
 ]);
 
 function getAvailableTools() {
-  return Object.keys(AVAILABLE_TOOLS);
+  const names = Object.keys(AVAILABLE_TOOLS);
+
+  if (playlistToolContext.getStore()) {
+    names.push(...PLAYLIST_TOOL_NAMES);
+  }
+
+  return names;
 }
 
 function getToolDefinitions() {
   const definitions = [...TOOL_SCHEMAS];
+  const playlistContext = playlistToolContext.getStore();
   const context = groupToolContext.getStore();
+
+  if (playlistContext) {
+    definitions.push(...PLAYLIST_TOOL_SCHEMAS);
+  }
 
   if (context && typeof context.publishGroupMessage === 'function') {
     definitions.push(PUBLISH_GROUP_MESSAGE_TOOL);
@@ -452,6 +468,21 @@ function runWithToolContext(context, callback) {
   }
 
   return groupToolContext.run(context, callback);
+}
+
+function runWithPlaylistToolContext(context, callback) {
+  if (
+    !context ||
+    typeof context !== 'object' ||
+    Array.isArray(context) ||
+    typeof callback !== 'function'
+  ) {
+    throw new Error('El contexto de herramientas de Playlist no es válido.');
+  }
+
+  const userId = requireUserId(context.userId);
+
+  return playlistToolContext.run({ userId }, callback);
 }
 
 function validateText(value, field, maxLength = 500) {
@@ -509,11 +540,14 @@ async function executeTool(name, args = {}, userId) {
     'searchPlaylistTracks',
     'listPlaylistTracks'
   ].includes(name)) {
-    const context = groupToolContext.getStore();
+    const context = playlistToolContext.getStore();
+
+    if (!context || !context.userId) {
+      throw new Error('Las herramientas de Playlist solo están disponibles dentro de una conversación autorizada de Playlist.');
+    }
 
     return playlistAgent.executePlaylistTool(name, args, {
-      userId,
-      groupContext: context || null
+           userId: context.userId
     });
   }
 
@@ -644,7 +678,8 @@ async function executeTool(name, args = {}, userId) {
   ) {
     userId = requireUserId(userId);
   }
-    switch (name) {
+
+  switch (name) {
     case 'getMyRepositories': {
       validateArguments(args, []);
       return await tools.getMyRepositories(userId);
@@ -1056,6 +1091,6 @@ module.exports = {
   getAvailableTools,
   getToolDefinitions,
   executeTool,
-  runWithToolContext
-};
-  
+  runWithToolContext,
+  runWithPlaylistToolContext
+}; 
