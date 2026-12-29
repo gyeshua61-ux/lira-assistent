@@ -499,7 +499,6 @@ function runWithToolContext(context, callback) {
     (!hasPublisher && !(hasMusicSearch && hasMusicControl)) ||
     (hasMusicSearch !== hasMusicControl) ||
     (hasUserId !== hasGroupId) ||
-    (hasUserId && !hasGroupPlaylistContext(context)) ||
     typeof callback !== 'function'
   ) {
     throw new Error('El contexto de herramientas del grupo no es válido.');
