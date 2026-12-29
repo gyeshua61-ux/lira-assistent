@@ -1,3 +1,4 @@
+
 'use strict';
 
 const { AsyncLocalStorage } = require('node:async_hooks');
@@ -13,6 +14,13 @@ const playlistToolContext = new AsyncLocalStorage();
 const PLAYLIST_TOOL_SCHEMAS = playlistAgent.getPlaylistToolDefinitions();
 const PLAYLIST_TOOL_NAMES = new Set(
   PLAYLIST_TOOL_SCHEMAS.map(item => item.function.name)
+);
+
+const GROUP_PLAYLIST_TOOL_SCHEMAS =
+  playlistAgent.getGroupPlaylistToolDefinitions();
+
+const GROUP_PLAYLIST_TOOL_NAMES = new Set(
+  GROUP_PLAYLIST_TOOL_SCHEMAS.map(item => item.function.name)
 );
 
 const SEARCH_GROUP_MUSIC_TOOL = Object.freeze({
@@ -306,7 +314,7 @@ const TOOL_SCHEMAS = Object.freeze([
       }
     }
   },
-    {
+  {
     type: 'function',
     function: {
       name: 'getTasks',
@@ -415,11 +423,29 @@ const GITHUB_TOOLS = new Set([
   'updateGitHubFile'
 ]);
 
+function hasGroupPlaylistContext(context) {
+  return Boolean(
+    context &&
+    typeof context === 'object' &&
+    typeof context.userId === 'string' &&
+    context.userId.trim() &&
+    context.userId.length <= 128 &&
+    typeof context.groupId === 'string' &&
+    /^[a-f0-9-]{36}$/i.test(context.groupId)
+  );
+}
+
 function getAvailableTools() {
   const names = Object.keys(AVAILABLE_TOOLS);
 
   if (playlistToolContext.getStore()) {
     names.push(...PLAYLIST_TOOL_NAMES);
+  }
+
+  const groupContext = groupToolContext.getStore();
+
+  if (hasGroupPlaylistContext(groupContext)) {
+    names.push(...GROUP_PLAYLIST_TOOL_NAMES);
   }
 
   return names;
@@ -432,6 +458,10 @@ function getToolDefinitions() {
 
   if (playlistContext) {
     definitions.push(...PLAYLIST_TOOL_SCHEMAS);
+  }
+
+  if (hasGroupPlaylistContext(context)) {
+    definitions.push(...GROUP_PLAYLIST_TOOL_SCHEMAS);
   }
 
   if (context && typeof context.publishGroupMessage === 'function') {
@@ -457,11 +487,19 @@ function runWithToolContext(context, callback) {
   const hasMusicControl =
     context && typeof context.controlGroupMusic === 'function';
 
+  const hasUserId =
+    context && context.userId !== undefined;
+  const hasGroupId =
+    context && context.groupId !== undefined;
+
   if (
     !context ||
     typeof context !== 'object' ||
+    Array.isArray(context) ||
     (!hasPublisher && !(hasMusicSearch && hasMusicControl)) ||
     (hasMusicSearch !== hasMusicControl) ||
+    (hasUserId !== hasGroupId) ||
+    (hasUserId && !hasGroupPlaylistContext(context)) ||
     typeof callback !== 'function'
   ) {
     throw new Error('El contexto de herramientas del grupo no es válido.');
@@ -534,6 +572,21 @@ function requireUserId(userId) {
 }
 
 async function executeTool(name, args = {}, userId) {
+  if (GROUP_PLAYLIST_TOOL_NAMES.has(name)) {
+    const context = groupToolContext.getStore();
+
+    if (!hasGroupPlaylistContext(context)) {
+      throw new Error(
+        'Las herramientas de Playlist Grupos requieren un contexto autenticado de grupo.'
+      );
+    }
+
+    return playlistAgent.executeGroupPlaylistTool(name, args, {
+      userId: requireUserId(context.userId),
+      groupId: context.groupId
+    });
+  }
+
   if ([
     'listPlaylistFolders',
     'createPlaylistFolder',
@@ -547,7 +600,7 @@ async function executeTool(name, args = {}, userId) {
     }
 
     return playlistAgent.executePlaylistTool(name, args, {
-           userId: context.userId
+      userId: context.userId
     });
   }
 
@@ -758,7 +811,7 @@ async function executeTool(name, args = {}, userId) {
 
       return await tools.readTextFile(filePath, userId);
     }
-
+    
     case 'listFiles': {
       validateArguments(args, ['directory']);
 
@@ -1093,4 +1146,4 @@ module.exports = {
   executeTool,
   runWithToolContext,
   runWithPlaylistToolContext
-}; 
+};
