@@ -2444,14 +2444,6 @@ private fun HomeBottomItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        HomeVectorIcon(
-            symbol = symbol,
-            color = if (selected) {
-                HomeWhite
-            } else {
-                HomeGray
-            },
-            size = 22.sp
-        )
+        
     }
 }
