@@ -2807,39 +2807,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
         )
     }
 }
- @Composable
-private fun PublicGroupCard(                                   
-"Buscando..."
-                                } else {
-                                    "Buscar cuenta"
-                                },
-                                color = GroupWhite
-                            )
-                        }
-                                        }
-                                                            foundInviteAccount?.let { account ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    GroupCharcoal,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    account.displayName,
-                                    color = GroupWhite,
-                                    fontSize = 12.sp
-                                )
 
-                                Text(
-                                    account.liraId,
-                                    color = GroupMuted,
-                                    fontSize = 10.sp
-                                )
                             }
 
                             TextButton(
