@@ -357,350 +357,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
             }
         }
     }
-
-    fun loadCommunityProjects(
-        groupId: String,
-        force: Boolean = false
-    ) {
-        if (groupId.isBlank()) return
-        if (loadingCommunityProjectGroupIds.contains(groupId)) return
-        if (!force && loadedCommunityProjectGroupIds.contains(groupId)) return
-
-        loadingCommunityProjectGroupIds.add(groupId)
-        communityProjectErrors.remove(groupId)
-
-        LiraGroupsApi.getCommunityProjects(groupId) { result ->
-            loadingCommunityProjectGroupIds.remove(groupId)
-
-            result.onSuccess { response ->
-                communityProjectsByGroup[groupId] =
-                    mutableStateListOf<LiraRemoteCommunityProject>().apply {
-                        addAll(LiraGroupsModels.communityProjects(response))
-                    }
-
-                if (!loadedCommunityProjectGroupIds.contains(groupId)) {
-                    loadedCommunityProjectGroupIds.add(groupId)
-                }
-            }.onFailure { error ->
-                               communityProjectErrors[groupId] = error.message
-                    ?: "No se pudieron cargar los proyectos de esta comunidad."
-            }
-        }
-    }
-
-    fun createCommunityProject() {
-        val groupId = selectedGroupId
-        val cleanTitle = newCommunityProjectTitle.trim()
-        val cleanDescription = newCommunityProjectDescription.trim()
-
-        if (
-            groupId.isBlank() ||
-            cleanTitle.isBlank() ||
-            cleanTitle.length > 100 ||
-            cleanDescription.length > 3000 ||
-                         isCreatingCommunityProject
-        ) {
-            return
-        }
-
-        isCreatingCommunityProject = true
-        communityProjectNotice = ""
-
-        LiraGroupsApi.createCommunityProject(
-            groupId = groupId,
-            title = cleanTitle,
-            description = cleanDescription
-        ) { result ->
-            isCreatingCommunityProject = false
-
-            result.onSuccess {
-                newCommunityProjectTitle = ""
-                newCommunityProjectDescription = ""
-                showCreateCommunityProject = false
-                communityProjectNotice = "Proyecto añadido a esta comunidad."
-                loadedCommunityProjectGroupIds.remove(groupId)
-                loadCommunityProjects(groupId, force = true)
-            }.onFailure { error ->
-                communityProjectNotice = error.message
-                    ?: "No se pudo crear el proyecto comunitario."
-            }
-        }
-    }
-
-    fun loadJoinRequests(groupId: String) {
-        if (
-            groupId.isBlank() ||
-            loadingJoinRequestsGroupIds.contains(groupId)
-        ) {
-            return
-        }
-
-        loadingJoinRequestsGroupIds.add(groupId)
-        joinRequestsErrors.remove(groupId)
-
-        LiraGroupsApi.getJoinRequests(groupId) { result ->
-            loadingJoinRequestsGroupIds.remove(groupId)
-
-            result.onSuccess { response ->
-                joinRequestsByGroup[groupId] =
-                    mutableStateListOf<LiraRemoteJoinRequest>().apply {
-                        addAll(LiraGroupsModels.joinRequests(response))
-                    }
-            }.onFailure { error ->
-                joinRequestsErrors[groupId] = error.message
-                    ?: "No se pudieron cargar las solicitudes."
-            }
-        }
-    }
-
-    fun loadReceivedInvitations() {
-        if (isLoadingInvitations) return
-
-        isLoadingInvitations = true
-        invitationsError = ""
-        invitationNotice = ""
-
-        LiraGroupsApi.getMyInvitations { result ->
-            isLoadingInvitations = false
-
-            result.onSuccess { response ->
-                receivedInvitations.clear()
-                receivedInvitations.addAll(
-                    LiraGroupsModels.invitations(response)
-                )
-            }.onFailure { error ->
-                invitationsError = error.message
-                    ?: "No se pudieron cargar las invitaciones recibidas."
-            }
-        }
-    }
-
-    fun searchAccountToInvite() {
-        val query = inviteSearchQuery.trim()
-
-        if (query.isBlank() || isSearchingInviteAccount) return
-
-        isSearchingInviteAccount = true
-        foundInviteAccount = null
-        adminNotice = ""
-
-        LiraAccountsApi.searchAccount(query) { result ->
-            isSearchingInviteAccount = false
-
-            result.onSuccess { account ->
-                if (account.uid == currentUid) {
-                    adminNotice = "No puedes invitarte a ti mismo."
-                } else {
-                    foundInviteAccount = account
-                }
-            }.onFailure { error ->
-                adminNotice = error.message
-                    ?: "No se encontró esa cuenta LIRA."
-            }
-        }
-    }
-
-    fun sendGroupInvitation() {
-        val account = foundInviteAccount ?: return
-
-        if (isSendingInvitation) return
-
-        isSendingInvitation = true
-        adminNotice = ""
-
-        LiraGroupsApi.inviteUser(selectedGroupId, account.uid) { result ->
-            isSendingInvitation = false
-
-            result.onSuccess {
-                adminNotice = "Invitación enviada a ${account.liraId}."
-                inviteSearchQuery = ""
-                foundInviteAccount = null
-            }.onFailure { error ->
-                adminNotice = error.message
-                    ?: "No se pudo enviar la invitación."
-            }
-        }
-    }
-
-    fun refreshGroupMembers(groupId: String) {
-        LiraGroupsApi.getMembers(groupId) { result ->
-            result.onSuccess { response ->
-                val remoteMembers = LiraGroupsModels.members(response)
-                                membersByGroup[groupId] =
-                    mutableStateListOf<GroupMember>().apply {
-                        remoteMembers.forEachIndexed { index, member ->
-                            val role = runCatching {
-                                GroupRole.valueOf(member.role.uppercase())
-                            }.getOrDefault(GroupRole.MEMBER)
-
-                            val displayName = if (member.userId == currentUid) {
-                                "Tú"
-                            } else {
-                                "Miembro ${index + 1}"
-                            }
-
-                            add(
-                                GroupMember(
-                                    member.userId,
-                                    displayName,
-                                    role
-                                )
-                            )
-                        }
-                    }
-
-                if (!membersLoadedGroupIds.contains(groupId)) {
-                    membersLoadedGroupIds.add(groupId)
-                }
-            }.onFailure { error ->
-                membersLoadedGroupIds.remove(groupId)
-                adminNotice = error.message
-                    ?: "No se pudieron actualizar los miembros."
-            }
-        }
-    }
-
-    fun reviewJoinRequest(
-        groupId: String,
-        request: LiraRemoteJoinRequest,
-        approved: Boolean
-    ) {
-        if (processingJoinRequestIds.contains(request.id)) return
-
-        processingJoinRequestIds.add(request.id)
-
-        LiraGroupsApi.reviewJoinRequest(
-            groupId,
-            request.id,
-            approved
-        ) { result ->
-            processingJoinRequestIds.remove(request.id)
-
-            result.onSuccess {
-                            joinRequestsByGroup[groupId]?.removeAll {
-                    it.id == request.id
-                }
-
-                adminNotice = if (approved) {
-                    "Solicitud aprobada."
-                } else {
-                    "Solicitud rechazada."
-                }
-
-                if (approved) refreshGroupMembers(groupId)
-            }.onFailure { error ->
-                adminNotice = error.message
-                    ?: "No se pudo procesar la solicitud."
-            }
-        }
-    }
-
-    fun loadGroups() {
-        isLoadingGroups = true
-        loadError = ""
-
-        LiraGroupsApi.getMyGroups { result ->
-            result.onSuccess { response ->
-                val remoteGroups = LiraGroupsModels.groups(response)
-
-                groups.clear()
-                groups.addAll(
-                    remoteGroups.map { remote ->
-                        LiraGroup(
-                            id = remote.id,
-                            name = remote.name,
-                            description = remote.description,
-                            members = remote.memberCount,
-                            initial = remote.initial,
-                            isPublic = remote.isPublic
-                        )
-                    }
-                )
-
-                if (groups.none { it.id == selectedGroupId }) {
-                    selectedGroupId = groups.firstOrNull()?.id.orEmpty()
-                }
-
-                isLoadingGroups = false
-            }.onFailure { error ->
-                loadError = error.message
-                    ?: "No se pudieron cargar tus comunidades."
-                isLoadingGroups = false
-            }
-        }
-    }
-
-    fun respondToGroupInvitation(
-        invitation: LiraRemoteInvitation,
-        accepted: Boolean
-    ) {
-        if (processingInvitationIds.contains(invitation.id)) return
-
-        processingInvitationIds.add(invitation.id)
-
-        LiraGroupsApi.respondToInvitation(
-            invitation.groupId,
-            invitation.id,
-            accepted
-        ) { result ->
-            processingInvitationIds.remove(invitation.id)
-
-            result.onSuccess {
-                receivedInvitations.removeAll {
-                    it.id == invitation.id
-                }
-
-                if (accepted) {
-                    selectedGroupId = invitation.groupId
-                    selectedSection = "text"
-                    selectedChannel = "general"
-                    loadGroups()
-                    adminNotice = "Te has unido a ${invitation.groupName}."
-                } else {
-                    invitationNotice = "Invitación rechazada."
-                }
-            }.onFailure { error ->
-                invitationsError = error.message
-                    ?: "No se pudo responder a la invitación."
-            }
-        }
-    }
-
-    fun loadPublicGroups() {
-        isLoadingExplore = true
-        exploreError = ""
-
-        LiraGroupsApi.getPublicGroups(limit = 50) { result ->
-            result.onSuccess { response ->
-                val ownIds = groups.map { it.id }.toSet()
-
-                publicGroups.clear()
-                publicGroups.addAll(
-                    LiraGroupsModels.groups(response)
-                        .filter { it.id !in ownIds }
-                        .map { remote ->
-                            LiraGroup(
-                                id = remote.id,
-                                name = remote.name,
-                                description = remote.description,
-                                members = remote.memberCount,
-                                initial = remote.initial,
-                                isPublic = remote.isPublic
-                            )
-                        }
-                )
-
-                hasLoadedExplore = true
-                isLoadingExplore = false
-            }.onFailure { error ->
-                exploreError = error.message
-                    ?: "No se pudieron cargar las comunidades públicas."
-                isLoadingExplore = false
-            }
-        }
-            }
-
-    fun requestGroupJoin(group: LiraGroup) {
+       fun requestGroupJoin(group: LiraGroup) {
         if (
             group.id.isBlank() ||
             joiningGroupIds.contains(group.id) ||
@@ -1049,7 +706,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
             }
                         if (requestInFlight) {
                 continue
-            }
+                             }
 
             requestInFlight = true
 
@@ -1399,7 +1056,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                         ) {
                             CircularProgressIndicator(color = GroupSilver)
                         }
-                    }
+                                            }
 
                     exploreError.isNotBlank() -> {
                         Column(
@@ -1514,124 +1171,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                             )
                         }
                     }
-                                                CircularProgressIndicator(color = GroupSilver)
-                        }
-                    }
-
-                    exploreError.isNotBlank() -> {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                exploreError,
-                                color = GroupSilver,
-                                fontSize = 12.sp
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            TextButton(onClick = { loadPublicGroups() }) {
-                                                             Text("Reintentar", color = GroupWhite)
-                            }
-                        }
-                    }
-
-                    filteredPublicGroups.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                if (searchQuery.isBlank()) {
-                                    "No hay comunidades públicas disponibles."
-                                } else {
-                                    "No se encontraron comunidades con ese nombre."
-                                },
-                                color = GroupMuted,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(
-                                horizontal = 14.dp,
-                                vertical = 10.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(
-                                items = filteredPublicGroups,
-                                key = { it.id }
-                            ) { group ->
-                                PublicGroupCard(
-                                    group = group,
-                                    isJoining = joiningGroupIds.contains(group.id),
-                                    isPending = joinStatuses[group.id] == "pending",
-                                    onJoin = { requestGroupJoin(group) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (joinNotice.isNotBlank()) {
-                    Text(
-                        joinNotice,
-                        color = GroupSilver,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(
-                            horizontal = 17.dp,
-                            vertical = 8.dp
-                        )
-                    )
-                }
-            } else if (selectedSection == "invitations") {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "INVITACIONES RECIBIDAS",
-                                color = GroupWhite,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                "Comunidades que te han invitado.",
-                                color = GroupMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-
-                        TextButton(onClick = { loadReceivedInvitations() }) {
-                            Text(
-                                "Actualizar",
-                                color = GroupSilver,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                                        when {
+                    when {
                         isLoadingInvitations -> {
                             Box(
                                 Modifier
@@ -1866,7 +1406,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                         }
                                                 sectionTabs.forEach { (label, id) ->
                             val active = when (id) {
-                                "text" -> selectedSection == "text" &&
+                                                            "text" -> selectedSection == "text" &&
                                     selectedChannel == "general"
 
                                 "public_lira" -> selectedSection == "text" &&
@@ -2213,10 +1753,10 @@ var voiceConversationType by remember { mutableStateOf("member") }
                             val playlistPlayback =
                                 groupMusicLibrary?.playback
                                     ?: LiraGroupMusicPlayback(
-                                                                             currentTrackId = null,
+                                                                              currentTrackId = null,
                                         status = "stopped",
                                         positionMs = 0L,
-                                        startedAtMs = null,
+                                                                                startedAtMs = null,
                                         queue = emptyList(),
                                         revision = 0L,
                                         updatedAtMs = 0L,
@@ -2492,7 +2032,18 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                             selectedChannel
                                         )
                                     }
-                                                onDismissRequest = {
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateGroup) {
+        AlertDialog(
+            onDismissRequest = {
                 if (!isCreatingGroup) showCreateGroup = false
             },
             containerColor = GroupGraphite,
@@ -2599,8 +2150,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
             }
         )
     }
-
-    if (showCreateCommunityProject) {
+        if (showCreateCommunityProject) {
         AlertDialog(
             onDismissRequest = {
                 if (!isCreatingCommunityProject) {
@@ -2684,7 +2234,6 @@ var voiceConversationType by remember { mutableStateOf("member") }
                     enabled = !isCreatingCommunityProject,
                     onClick = {
                         showCreateCommunityProject = false
-                        communityProjectNotice = ""
                     }
                 ) {
                     Text("Cancelar", color = GroupSilver)
@@ -2695,106 +2244,72 @@ var voiceConversationType by remember { mutableStateOf("member") }
 
     if (showGroupInfo) {
         AlertDialog(
-            onDismissRequest = { showGroupInfo = false },
+            onDismissRequest = {
+                showGroupInfo = false
+            },
             containerColor = GroupGraphite,
             title = {
-                Text(selectedGroup.name, color = GroupWhite)
+                Text(
+                    selectedGroup.name,
+                    color = GroupWhite
+                )
             },
             text = {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        selectedGroup.description,
+                        selectedGroup.description.ifBlank {
+                            "Comunidad de LIRA."
+                        },
                         color = GroupSilver,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
-
-                    HorizontalDivider(color = GroupCharcoal)
 
                     Text(
                         "${selectedGroup.members} miembros",
-                        color = GroupWhite
+                        color = GroupMuted,
+                        fontSize = 11.sp
                     )
 
                     Text(
-                        "Tipo: ${
-                            if (selectedGroup.isPublic) {
-                                "Público"
-                            } else {
-                                "Privado"
-                            }
-                        }",
-                        color = GroupSilver,
-                        fontSize = 12.sp
-                    )
-
-                    Text(
-                        "Tu rol: ${currentRole.label}",
-                        color = GroupSilver,
-                        fontSize = 12.sp
-                    )
-
-                    Text(
-                        "Canales: general, ideas, anuncios y proyectos.",
-                        color = GroupSilver,
-                        fontSize = 12.sp
-                    )
-
-                    Text(
-                        "GitHub + LIRA: espacio preparado para colaboración de código y tareas.",
-                        color = GroupSilver,
-                        fontSize = 12.sp
-                    )
-
-                    Text(
-                        "Playlist: música compartida y preferencias individuales de escucha.",
-                        color = GroupSilver,
-                        fontSize = 12.sp
+                        if (selectedGroup.isPublic) {
+                            "Comunidad pública"
+                        } else {
+                            "Comunidad privada"
+                        },
+                        color = GroupMuted,
+                        fontSize = 11.sp
                     )
                 }
             },
             confirmButton = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                TextButton(
+                    onClick = {
+                        showGroupInfo = false
+                    }
                 ) {
-                    if (canManageGroup) {
-                        TextButton(
-                            onClick = {
-                                showGroupInfo = false
-                                showAdminPanel = true
-                                loadJoinRequests(selectedGroupId)
-                            }
-                        ) {
-                            Text("Administrar", color = GroupWhite)
-                        }
-                    }
-
-                    TextButton(
-                        onClick = { showGroupInfo = false }
-                    ) {
-                        Text("Cerrar", color = GroupWhite)
-                    }
+                    Text("Cerrar", color = GroupWhite)
                 }
             }
         )
     }
-        if (showAdminPanel) {
+
+    if (showAdminPanel) {
         AlertDialog(
             onDismissRequest = {
                 showAdminPanel = false
-                adminNotice = ""
             },
             containerColor = GroupGraphite,
             title = {
-                Text("Administración", color = GroupWhite)
+                Text(
+                    "Administración de la comunidad",
+                    color = GroupWhite
+                )
             },
             text = {
                 Column(
-                    modifier = Modifier
-                        .heightIn(max = 440.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         selectedGroup.name,
@@ -2803,108 +2318,153 @@ var voiceConversationType by remember { mutableStateOf("member") }
                     )
 
                     Text(
-                        "Tu rol: ${currentRole.label}",
+                        "Miembros y solicitudes de acceso",
                         color = GroupWhite,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
 
-                    HorizontalDivider(color = GroupCharcoal)
-
-                    Text(
-                        "MIEMBROS",
-                        color = GroupMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    if (currentMembers.isEmpty()) {
+                    TextButton(
+                        onClick = {
+                            loadJoinRequests(selectedGroupId)
+                        }
+                    ) {
                         Text(
-                            "No hay miembros disponibles para mostrar.",
+                            "Actualizar solicitudes",
+                            color = GroupSilver
+                        )
+                    }
+
+                    val requests =
+                        joinRequestsByGroup[selectedGroupId].orEmpty()
+
+                    if (
+                        loadingJoinRequestsGroupIds.contains(
+                            selectedGroupId
+                        )
+                    ) {
+                        CircularProgressIndicator(
+                            color = GroupSilver
+                        )
+                    }
+
+                    if (requests.isEmpty()) {
+                        Text(
+                            "No hay solicitudes pendientes.",
                             color = GroupMuted,
-                            fontSize = 12.sp
+                            fontSize = 11.sp
                         )
                     } else {
-                        currentMembers.forEach { member ->
+                        requests.forEach { request ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                    .background(
+                                        GroupCharcoal,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .background(
-                                            GroupCharcoal,
-                                            CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
+                                Column(
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        member.name.take(1).uppercase(),
-                                        color = GroupWhite,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                Spacer(Modifier.width(9.dp))
-
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        member.name,
+                                        request.profile.displayName
+                                            .ifBlank {
+                                                "Usuario de LIRA"
+                                            },
                                         color = GroupWhite,
                                         fontSize = 12.sp
-                                                                            )
+                                    )
 
                                     Text(
-                                        member.role.label,
+                                        request.profile.liraId
+                                            .ifBlank { "@usuario" },
                                         color = GroupMuted,
                                         fontSize = 10.sp
                                     )
+                                }
+
+                                if (
+                                    processingJoinRequestIds.contains(
+                                        request.id
+                                    )
+                                ) {
+                                    CircularProgressIndicator(
+                                        Modifier.size(19.dp),
+                                        color = GroupSilver,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Column {
+                                        TextButton(
+                                            onClick = {
+                                                reviewJoinRequest(
+                                                    selectedGroupId,
+                                                    request,
+                                                    true
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(
+                                                horizontal = 4.dp,
+                                                vertical = 2.dp
+                                            )
+                                        ) {
+                                            Text(
+                                                "Aprobar",
+                                                color = GroupWhite,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+
+                                        TextButton(
+                                            onClick = {
+                                                reviewJoinRequest(
+                                                    selectedGroupId,
+                                                    request,
+                                                    false
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(
+                                                horizontal = 4.dp,
+                                                vertical = 2.dp
+                                            )
+                                        ) {
+                                            Text(
+                                                "Rechazar",
+                                                color = GroupSilver,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    HorizontalDivider(color = GroupCharcoal)
-
-                    Text(
-                        "INVITAR A UNA CUENTA LIRA",
-                        color = GroupMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    OutlinedTextField(
-                        value = inviteSearchQuery,
-                        onValueChange = {
-                            inviteSearchQuery = it
-                                                        foundInviteAccount = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = {
-                            Text("Identificador exacto, por ejemplo @usuario")
-                        },
-                        singleLine = true,
-                        enabled = !isSearchingInviteAccount &&
-                            !isSendingInvitation
-                    )
-                                        Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(
-                            enabled = inviteSearchQuery.isNotBlank() &&
-                                !isSearchingInviteAccount &&
-                                !isSendingInvitation,
-                            onClick = {
-                                searchAccountToInvite()
-                            }
-                        ) {
-                            Text(
-                                if (isSearchingInviteAccount) {
+                    if (adminNotice.isNotBlank()) {
+                        Text(
+                            adminNotice,
+                            color = GroupSilver,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAdminPanel = false
+                        adminNotice = ""
+                    }
+                ) {
+                    Text("Cerrar", color = GroupWhite)
+                }
+            }
+        )
+    }
+}
                                     "Buscando..."
                                 } else {
                                     "Buscar cuenta"
@@ -3255,7 +2815,7 @@ private fun VoiceChannelsSection(
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
-        )
+                    )
 
         Spacer(Modifier.height(7.dp))
                 Text(
@@ -3605,7 +3165,7 @@ private fun GroupMessageItem(
                     RoundedCornerShape(15.dp)
                 )
                 .padding(12.dp)
-        ) {
+                        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     item.author,
