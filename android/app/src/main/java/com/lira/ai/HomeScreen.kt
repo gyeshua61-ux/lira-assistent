@@ -2425,20 +2425,6 @@ private fun HomeBottomItem(
 
             
     
-    selected: Boolean = false,
-    description: String,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .size(47.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(
-                if (selected) {
-                    HomeBlueSoft
-                } else {
-                    Color.Transparent
-                }
             )
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
