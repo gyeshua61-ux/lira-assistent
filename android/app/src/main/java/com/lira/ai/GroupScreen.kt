@@ -348,7 +348,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                     messageText = ""
                 } else {
                     loadedMessageChannelKeys.remove(key)
-                    loadGroupMessages(groupId, channelId, force = true)
+                                        loadGroupMessages(groupId, channelId, force = true)
                     messageText = ""
                 }
             }.onFailure { error ->
@@ -698,7 +698,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                 isLoadingExplore = false
             }
         }
-    }
+            }
 
     fun requestGroupJoin(group: LiraGroup) {
         if (
@@ -830,65 +830,8 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                 LiraGroupMusicService.play(
                                     context = groupMusicAppContext,
                                     groupId = groupId,
-                                    track = activeTrack,
+                                    track = activeTrack ?: return@onSuccess,
                                     preference = library.preference.preference,
-                                    positionMs = playback.positionMs
-                                )
-                            }
-                        }
-                    }
-                }.onFailure { error ->
-                    groupMusicError = error.message
-                        ?: "No se pudo cargar la playlist del grupo."
-                }
-            }
-        }
-    }
-
-    fun controlGroupMusic(
-                                LiraGroupMusicService.sendCommand(
-                                context = groupMusicAppContext,
-                                action = LiraGroupMusicService.ACTION_PAUSE,
-                                groupId = groupId
-                            )
-
-                            if (previousPlayback?.isPlaying == true) {
-                                LiraGroupMusicService.sendCommand(
-                                    context = groupMusicAppContext,
-                                    action = LiraGroupMusicService.ACTION_SYNC_POSITION,
-                                    groupId = groupId,
-                                    positionMs = playback.positionMs
-                                )
-                            }
-                        }
-
-                        playback.isPlaying && activeTrack == null -> {
-                            groupMusicError =
-                                "No se encontró la canción de la playlist."
-                        }
-
-                        playback.isPlaying -> {
-                            val sameTrack =
-                                previousPlayback?.currentTrackId ==
-                                    playback.currentTrackId
-
-                            if (
-                                previousPlayback?.isPlaying == true &&
-                                sameTrack
-                            ) {
-                                LiraGroupMusicService.sendCommand(
-                                    context = groupMusicAppContext,
-                                    action = LiraGroupMusicService.ACTION_SYNC_POSITION,
-                                    groupId = groupId,
-                                    positionMs = playback.positionMs
-                                )
-                            } else {
-                                LiraGroupMusicService.play(
-                                    context = groupMusicAppContext,
-                                    groupId = groupId,
-                                    track = activeTrack,
-                                    preference = library.preference.preference,
-                                    positionMs = playback.positionMs
                                 )
                             }
                         }
@@ -984,9 +927,8 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                 LiraGroupMusicService.play(
                                     context = groupMusicAppContext,
                                     groupId = groupId,
-                                    track = activeTrack,
+                                    track = activeTrack ?: return@onSuccess,
                                     preference = updatedLibrary.preference.preference,
-                                    positionMs = playback.positionMs
                                 )
                             }
 
@@ -1105,8 +1047,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
             if (selectedGroupId != groupId) {
                 break
             }
-
-            if (requestInFlight) {
+                        if (requestInFlight) {
                 continue
             }
 
@@ -1247,35 +1188,6 @@ var voiceConversationType by remember { mutableStateOf("member") }
 
     val messageKey = "$selectedGroupId:$selectedChannel"
     val messages = messagesByChannel.getOrPut(messageKey) {
-        mutableStateListOf()
-    }
-
-    val isLoadingMessages =
-        loadingMessageChannelKeys.contains(messageKey)
-
-    val isSendingMessage =
-        sendingMessageChannelKeys.contains(messageKey)
-
-    val messageError =
-        messageErrorsByChannel[messageKey].orEmpty()
-
-    val communityProjects =
-        communityProjectsByGroup[selectedGroupId]?.toList().orEmpty()
-
-    val isLoadingCommunityProjects =
-        loadingCommunityProjectGroupIds.contains(selectedGroupId)
-
-    val communityProjectError =
-        communityProjectErrors[selectedGroupId].orEmpty()
-
-    val filteredPublicGroups = publicGroups.filter { group ->
-        group.name.contains(searchQuery, ignoreCase = true) ||
-            group.description.contains(searchQuery, ignoreCase = true)
-    }
-
-    Row(
-        modifier = Modifier
-            val messages = messagesByChannel.getOrPut(messageKey) {
         mutableStateListOf()
     }
 
@@ -1486,6 +1398,123 @@ var voiceConversationType by remember { mutableStateOf("member") }
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(color = GroupSilver)
+                        }
+                    }
+
+                    exploreError.isNotBlank() -> {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                exploreError,
+                                color = GroupSilver,
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            TextButton(onClick = { loadPublicGroups() }) {
+                                                             Text("Reintentar", color = GroupWhite)
+                            }
+                        }
+                    }
+
+                    filteredPublicGroups.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (searchQuery.isBlank()) {
+                                    "No hay comunidades públicas disponibles."
+                                } else {
+                                    "No se encontraron comunidades con ese nombre."
+                                },
+                                color = GroupMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentPadding = PaddingValues(
+                                horizontal = 14.dp,
+                                vertical = 10.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(
+                                items = filteredPublicGroups,
+                                key = { it.id }
+                            ) { group ->
+                                PublicGroupCard(
+                                    group = group,
+                                    isJoining = joiningGroupIds.contains(group.id),
+                                    isPending = joinStatuses[group.id] == "pending",
+                                    onJoin = { requestGroupJoin(group) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (joinNotice.isNotBlank()) {
+                    Text(
+                        joinNotice,
+                        color = GroupSilver,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(
+                            horizontal = 17.dp,
+                            vertical = 8.dp
+                        )
+                    )
+                }
+            } else if (selectedSection == "invitations") {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "INVITACIONES RECIBIDAS",
+                                color = GroupWhite,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                "Comunidades que te han invitado.",
+                                color = GroupMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        TextButton(onClick = { loadReceivedInvitations() }) {
+                            Text(
+                                "Actualizar",
+                                color = GroupSilver,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                                                CircularProgressIndicator(color = GroupSilver)
                         }
                     }
 
@@ -1835,8 +1864,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                 add("LIRA Admin" to "lira")
                             }
                         }
-
-                        sectionTabs.forEach { (label, id) ->
+                                                sectionTabs.forEach { (label, id) ->
                             val active = when (id) {
                                 "text" -> selectedSection == "text" &&
                                     selectedChannel == "general"
@@ -2185,7 +2213,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                             val playlistPlayback =
                                 groupMusicLibrary?.playback
                                     ?: LiraGroupMusicPlayback(
-                                        currentTrackId = null,
+                                                                             currentTrackId = null,
                                         status = "stopped",
                                         positionMs = 0L,
                                         startedAtMs = null,
@@ -2535,7 +2563,7 @@ var voiceConversationType by remember { mutableStateOf("member") }
                             adminNotice = ""
 
                             LiraGroupsApi.createGroup(
-                                name = newGroupName.trim(),
+                                                              name = newGroupName.trim(),
                                 description = newGroupDescription.trim(),
                                 isPublic = newGroupPublic
                             ) { result ->
@@ -2884,9 +2912,8 @@ var voiceConversationType by remember { mutableStateOf("member") }
                                 color = GroupWhite
                             )
                         }
-                    }
-
-                    foundInviteAccount?.let { account ->
+                                        }
+                                                            foundInviteAccount?.let { account ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -3235,7 +3262,7 @@ private fun VoiceChannelsSection(
             "Espacios para conversar en directo.",
             color = GroupMuted,
             fontSize = 12.sp
-        )
+                    )
 
         Spacer(Modifier.height(18.dp))
 
@@ -3585,7 +3612,7 @@ private fun GroupMessageItem(
                     color = GroupWhite,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
-                )
+                                    )
 
                 Spacer(Modifier.width(8.dp))
 
@@ -3607,5 +3634,3 @@ private fun GroupMessageItem(
         }
     }
 }
-
-    
