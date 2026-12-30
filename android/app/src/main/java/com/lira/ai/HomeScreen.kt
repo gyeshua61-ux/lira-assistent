@@ -2443,7 +2443,7 @@ private fun HomeBottomItem(
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
-    ) {
+    
         
     }
 }
