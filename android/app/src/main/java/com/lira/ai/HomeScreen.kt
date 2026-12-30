@@ -1300,49 +1300,23 @@ private fun PostCard(
                 )
             }
         }
+                LiraInstagramActionBar(
+            likesText = (
+                post.likesCount + if (liked) 1 else 0
+            ).toString(),
+            isLiked = liked,
+            commentsText = post.commentsCount.toString(),
+            sharesText = "",
+            repostsText = post.repostsCount.toString(),
+            isSaved = saved,
+            onLike = { onLikeChanged(!liked) },
+            onComment = { loadComments() },
+            onShare = { shareHomePost(context, post) },
+            onRepost = { onRepostChanged(!reposted) },
+            onSave = { onSaveChanged(!saved) }
+        )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            HomeActionButton(
-                symbol = if (liked) "like-active" else "like",
-                count = post.likesCount + if (liked) 1 else 0,
-                color = if (liked) HomeRed else HomeWhite,
-                onClick = { onLikeChanged(!liked) }
-            )
-
-            HomeActionButton(
-                symbol = "comment",
-                count = post.commentsCount,
-                color = HomeWhite,
-                onClick = { loadComments() }
-            )
-
-            HomeActionButton(
-                symbol = "share",
-                color = HomeWhite,
-                onClick = { shareHomePost(context, post) }
-            )
-
-            HomeActionButton(
-                symbol = "repost",
-                count = post.repostsCount,
-                color = if (reposted) HomeBlue else HomeWhite,
-                onClick = { onRepostChanged(!reposted) }
-            )
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            HomeActionButton(
-                symbol = if (saved) "save-active" else "save",
-                color = if (saved) HomeBlue else HomeWhite,
-                onClick = { onSaveChanged(!saved) }
-            )
-        }
+        
 
         if (post.commentsCount > 0) {
             Text(
@@ -1788,7 +1762,96 @@ private fun PostCard(
         )
     }
 }
+@Composable
+fun LiraInstagramActionBar(
+    likesText: String,
+    isLiked: Boolean,
+    commentsText: String,
+    sharesText: String,
+    repostsText: String,
+    isSaved: Boolean,
+    onLike: () -> Unit,
+    onComment: () -> Unit,
+    onShare: () -> Unit,
+    onRepost: () -> Unit,
+    onSave: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.Black)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { onLike() }
+            ) {
+                HomeVectorIcon(
+                    symbol = if (isLiked) "like-active" else "like",
+                    color = if (isLiked) Color(0xFFFF3B5C) else Color.White,
+                    size = 24.sp
+                )
+                if (likesText.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(likesText, color = Color.White, fontSize = 14.sp)
+                }
+            }
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { onComment() }
+            ) {
+                HomeVectorIcon("comment", Color.White, 23.sp)
+                if (commentsText.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(commentsText, color = Color.White, fontSize = 14.sp)
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { onShare() }
+            ) {
+                HomeVectorIcon("share", Color.White, 23.sp)
+                if (sharesText.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(sharesText, color = Color.White, fontSize = 14.sp)
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { onRepost() }
+            ) {
+                HomeVectorIcon("repost", Color.White, 24.sp)
+                if (repostsText.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(repostsText, color = Color.White, fontSize = 14.sp)
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clickable { onSave() },
+            contentAlignment = Alignment.Center
+        ) {
+            HomeVectorIcon(
+                symbol = if (isSaved) "save-active" else "save",
+                color = Color.White,
+                size = 22.sp
+            )
+        }
+    }
+}
 @Composable
 private fun HomeActionButton(
     symbol: String,
@@ -1820,6 +1883,7 @@ private fun HomeActionButton(
         }
     }
 }
+
 
 @Composable
 private fun HomeCommentRow(
@@ -2239,77 +2303,72 @@ private fun HomeBottomBar(
     onNavigate: (String) -> Unit,
     onCreateClick: () -> Unit
 ) {
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .background(HomeBlack.copy(alpha = 0.94f))
-            .padding(
-                horizontal = 15.dp,
-                vertical = 9.dp
-            ),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .background(Color.Transparent)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(25.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xE6262A32), Color(0xD90D0F14))))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(25.dp))
-                .padding(
-                    horizontal = 5.dp,
-                    vertical = 5.dp
-                ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .height(64.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF18181C).copy(alpha = 0.88f))
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.35f),
+                            Color.White.copy(alpha = 0.08f)
+                        )
+                    ),
+                    CircleShape
+                )
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             HomeBottomItem(
                 symbol = "home",
                 selected = true,
                 description = "Inicio",
-                onClick = {
-                    onNavigate("home")
-                }
+                onClick = { onNavigate("home") }
             )
 
             HomeBottomItem(
                 symbol = "search",
                 description = "Explorar",
-                onClick = {
-                    onNavigate("explore")
-                }
+                onClick = { onNavigate("explore") }
             )
 
             Box(
                 modifier = Modifier
-                    .size(47.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(HomeBlue)
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(Color(0xFF3B82F6))
                     .clickable(onClick = onCreateClick),
                 contentAlignment = Alignment.Center
             ) {
                 HomeVectorIcon(
                     symbol = "+",
                     color = Color.White,
-                    size = 28.sp
+                    size = 26.sp
                 )
             }
 
             HomeBottomItem(
                 symbol = "messages",
                 description = "Mensajes",
-                onClick = {
-                    onNavigate("messages")
-                }
+                onClick = { onNavigate("messages") }
             )
 
             HomeBottomItem(
                 symbol = "profile",
                 description = "Perfil",
-                onClick = {
-                    onNavigate("profile")
-                }
+                onClick = { onNavigate("profile") }
             )
         }
     }
@@ -2317,6 +2376,54 @@ private fun HomeBottomBar(
 
 @Composable
 private fun HomeBottomItem(
+    symbol: String,
+    selected: Boolean = false,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(50.dp)
+            .clip(CircleShape)
+            .background(
+                if (selected) {
+                    Color.White.copy(alpha = 0.08f)
+                } else {
+                    Color.Transparent
+                }
+            )
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.45f),
+                                Color.White.copy(alpha = 0.14f)
+                            )
+                        ),
+                        CircleShape
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        HomeVectorIcon(
+            symbol = symbol,
+            color = if (selected) {
+                Color(0xFF00E5FF)
+            } else {
+                Color(0xFFD4D4D8)
+            },
+            size = 23.sp
+        )
+    }
+}
+
+            
     symbol: String,
     selected: Boolean = false,
     description: String,
