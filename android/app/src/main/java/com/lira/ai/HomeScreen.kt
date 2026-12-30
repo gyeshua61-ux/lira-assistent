@@ -728,17 +728,7 @@ private fun StoriesSection(
         }
     }
 }
-                        hasStory = true,
-                        onClick = {
-                            onOpenStory(latestStory)
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
+                       
 @Composable
 private fun StoryItem(
     name: String,
