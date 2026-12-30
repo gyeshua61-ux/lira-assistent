@@ -238,7 +238,7 @@ fun HomeScreen(
                         },
                         onCreateStory = {
                             onNavigate("storyCreate")
-                        }
+                                                    }
                     )
                 }
 
@@ -478,7 +478,7 @@ private fun HomeEmptyFeed(
     onExplore: () -> Unit
 ) {
     Column(
-        modifier = Modifier
+                modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 28.dp, vertical = 42.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -728,6 +728,16 @@ private fun StoriesSection(
         }
     }
 }
+                        hasStory = true,
+                        onClick = {
+                            onOpenStory(latestStory)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun StoryItem(
@@ -958,7 +968,7 @@ private fun FeedSelector(
                 .fillMaxWidth()
                 .padding(horizontal = 17.dp),
             horizontalArrangement = Arrangement.spacedBy(22.dp),
-            verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically
         ) {
             options.forEach { option ->
                 Column(
@@ -1198,7 +1208,7 @@ private fun PostCard(
             .background(HomeBlack)
             .padding(bottom = 17.dp)
     ) {
-        Row(
+                Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 15.dp, vertical = 11.dp),
@@ -1442,8 +1452,7 @@ private fun PostCard(
                             )
                         }
                     }
-
-                    comments.isEmpty() -> {
+                                        comments.isEmpty() -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1678,7 +1687,7 @@ private fun PostCard(
                             Text(
                                 text = if (reportReason == value) {
                                     "●"
-                                } else {
+                                                                    } else {
                                     "○"
                                 },
                                 color = HomeBlue,
@@ -1918,7 +1927,7 @@ private fun HomeVectorIcon(
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.085f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
         val cx = w / 2f
         val cy = h / 2f
-        when (symbol) {
+               when (symbol) {
             "home" -> {
                 val path = androidx.compose.ui.graphics.Path().apply {
                     moveTo(w * 0.13f, h * 0.47f)
@@ -2158,7 +2167,7 @@ private fun openHomeUrl(
     context: Context,
     value: String
 ) {
-    if (value.isBlank()) return
+        if (value.isBlank()) return
 
     try {
         val intent = Intent(
@@ -2348,4 +2357,4 @@ private fun HomeBottomItem(
             size = 22.sp
         )
     }
-}    
+}
