@@ -357,6 +357,348 @@ var voiceConversationType by remember { mutableStateOf("member") }
             }
         }
     }
+        fun loadCommunityProjects(
+        groupId: String,
+        force: Boolean = false
+    ) {
+        if (groupId.isBlank()) return
+        if (loadingCommunityProjectGroupIds.contains(groupId)) return
+        if (!force && loadedCommunityProjectGroupIds.contains(groupId)) return
+
+        loadingCommunityProjectGroupIds.add(groupId)
+        communityProjectErrors.remove(groupId)
+
+        LiraGroupsApi.getCommunityProjects(groupId) { result ->
+            loadingCommunityProjectGroupIds.remove(groupId)
+
+            result.onSuccess { response ->
+                communityProjectsByGroup[groupId] =
+                    mutableStateListOf<LiraRemoteCommunityProject>().apply {
+                        addAll(LiraGroupsModels.communityProjects(response))
+                    }
+
+                if (!loadedCommunityProjectGroupIds.contains(groupId)) {
+                    loadedCommunityProjectGroupIds.add(groupId)
+                }
+            }.onFailure { error ->
+                communityProjectErrors[groupId] = error.message
+                    ?: "No se pudieron cargar los proyectos de esta comunidad."
+            }
+        }
+    }
+
+    fun createCommunityProject() {
+        val groupId = selectedGroupId
+        val cleanTitle = newCommunityProjectTitle.trim()
+        val cleanDescription = newCommunityProjectDescription.trim()
+
+        if (
+            groupId.isBlank() ||
+            cleanTitle.isBlank() ||
+            cleanTitle.length > 100 ||
+            cleanDescription.length > 3000 ||
+            isCreatingCommunityProject
+        ) {
+            return
+        }
+
+        isCreatingCommunityProject = true
+        communityProjectNotice = ""
+
+        LiraGroupsApi.createCommunityProject(
+            groupId = groupId,
+            title = cleanTitle,
+            description = cleanDescription
+        ) { result ->
+            isCreatingCommunityProject = false
+
+            result.onSuccess {
+                newCommunityProjectTitle = ""
+                newCommunityProjectDescription = ""
+                showCreateCommunityProject = false
+                communityProjectNotice = "Proyecto añadido a esta comunidad."
+                loadedCommunityProjectGroupIds.remove(groupId)
+                loadCommunityProjects(groupId, force = true)
+            }.onFailure { error ->
+                communityProjectNotice = error.message
+                    ?: "No se pudo crear el proyecto comunitario."
+            }
+        }
+    }
+
+    fun loadJoinRequests(groupId: String) {
+        if (
+            groupId.isBlank() ||
+            loadingJoinRequestsGroupIds.contains(groupId)
+        ) {
+            return
+        }
+
+        loadingJoinRequestsGroupIds.add(groupId)
+        joinRequestsErrors.remove(groupId)
+
+        LiraGroupsApi.getJoinRequests(groupId) { result ->
+            loadingJoinRequestsGroupIds.remove(groupId)
+
+            result.onSuccess { response ->
+                joinRequestsByGroup[groupId] =
+                    mutableStateListOf<LiraRemoteJoinRequest>().apply {
+                        addAll(LiraGroupsModels.joinRequests(response))
+                    }
+            }.onFailure { error ->
+                joinRequestsErrors[groupId] = error.message
+                    ?: "No se pudieron cargar las solicitudes."
+            }
+        }
+    }
+
+    fun loadReceivedInvitations() {
+        if (isLoadingInvitations) return
+
+        isLoadingInvitations = true
+        invitationsError = ""
+        invitationNotice = ""
+
+        LiraGroupsApi.getMyInvitations { result ->
+            isLoadingInvitations = false
+
+            result.onSuccess { response ->
+                receivedInvitations.clear()
+                receivedInvitations.addAll(
+                    LiraGroupsModels.invitations(response)
+                )
+            }.onFailure { error ->
+                invitationsError = error.message
+                    ?: "No se pudieron cargar las invitaciones recibidas."
+            }
+        }
+    }
+
+    fun searchAccountToInvite() {
+        val query = inviteSearchQuery.trim()
+
+        if (query.isBlank() || isSearchingInviteAccount) return
+
+        isSearchingInviteAccount = true
+        foundInviteAccount = null
+        adminNotice = ""
+
+        LiraAccountsApi.searchAccount(query) { result ->
+            isSearchingInviteAccount = false
+
+            result.onSuccess { account ->
+                if (account.uid == currentUid) {
+                    adminNotice = "No puedes invitarte a ti mismo."
+                } else {
+                    foundInviteAccount = account
+                }
+            }.onFailure { error ->
+                adminNotice = error.message
+                    ?: "No se encontró esa cuenta LIRA."
+            }
+        }
+    }
+
+    fun sendGroupInvitation() {
+        val account = foundInviteAccount ?: return
+
+        if (isSendingInvitation) return
+
+        isSendingInvitation = true
+        adminNotice = ""
+
+        LiraGroupsApi.inviteUser(selectedGroupId, account.uid) { result ->
+            isSendingInvitation = false
+
+            result.onSuccess {
+                adminNotice = "Invitación enviada a ${account.liraId}."
+                inviteSearchQuery = ""
+                foundInviteAccount = null
+            }.onFailure { error ->
+                adminNotice = error.message
+                    ?: "No se pudo enviar la invitación."
+            }
+        }
+    }
+
+    fun refreshGroupMembers(groupId: String) {
+        LiraGroupsApi.getMembers(groupId) { result ->
+            result.onSuccess { response ->
+                val remoteMembers = LiraGroupsModels.members(response)
+
+                membersByGroup[groupId] =
+                    mutableStateListOf<GroupMember>().apply {
+                        remoteMembers.forEachIndexed { index, member ->
+                            val role = runCatching {
+                                GroupRole.valueOf(member.role.uppercase())
+                            }.getOrDefault(GroupRole.MEMBER)
+
+                            val displayName = if (member.userId == currentUid) {
+                                "Tú"
+                            } else {
+                                "Miembro ${index + 1}"
+                            }
+
+                            add(
+                                GroupMember(
+                                    member.userId,
+                                    displayName,
+                                    role
+                                )
+                            )
+                        }
+                    }
+
+                if (!membersLoadedGroupIds.contains(groupId)) {
+                    membersLoadedGroupIds.add(groupId)
+                }
+            }.onFailure { error ->
+                membersLoadedGroupIds.remove(groupId)
+                adminNotice = error.message
+                    ?: "No se pudieron actualizar los miembros."
+            }
+        }
+    }
+
+    fun reviewJoinRequest(
+        groupId: String,
+        request: LiraRemoteJoinRequest,
+        approved: Boolean
+    ) {
+        if (processingJoinRequestIds.contains(request.id)) return
+
+        processingJoinRequestIds.add(request.id)
+
+        LiraGroupsApi.reviewJoinRequest(
+            groupId,
+            request.id,
+            approved
+        ) { result ->
+            processingJoinRequestIds.remove(request.id)
+
+            result.onSuccess {
+                joinRequestsByGroup[groupId]?.removeAll {
+                    it.id == request.id
+                }
+
+                adminNotice = if (approved) {
+                    "Solicitud aprobada."
+                } else {
+                    "Solicitud rechazada."
+                }
+
+                if (approved) refreshGroupMembers(groupId)
+            }.onFailure { error ->
+                adminNotice = error.message
+                    ?: "No se pudo procesar la solicitud."
+            }
+        }
+    }
+
+    fun loadGroups() {
+        isLoadingGroups = true
+        loadError = ""
+
+        LiraGroupsApi.getMyGroups { result ->
+            result.onSuccess { response ->
+                val remoteGroups = LiraGroupsModels.groups(response)
+
+                groups.clear()
+                groups.addAll(
+                    remoteGroups.map { remote ->
+                        LiraGroup(
+                            id = remote.id,
+                            name = remote.name,
+                            description = remote.description,
+                            members = remote.memberCount,
+                            initial = remote.initial,
+                            isPublic = remote.isPublic
+                        )
+                    }
+                )
+
+                if (groups.none { it.id == selectedGroupId }) {
+                    selectedGroupId = groups.firstOrNull()?.id.orEmpty()
+                }
+
+                isLoadingGroups = false
+            }.onFailure { error ->
+                loadError = error.message
+                    ?: "No se pudieron cargar tus comunidades."
+                isLoadingGroups = false
+            }
+        }
+    }
+
+    fun respondToGroupInvitation(
+        invitation: LiraRemoteInvitation,
+        accepted: Boolean
+    ) {
+        if (processingInvitationIds.contains(invitation.id)) return
+
+        processingInvitationIds.add(invitation.id)
+
+        LiraGroupsApi.respondToInvitation(
+            invitation.groupId,
+            invitation.id,
+            accepted
+        ) { result ->
+            processingInvitationIds.remove(invitation.id)
+
+            result.onSuccess {
+                receivedInvitations.removeAll {
+                    it.id == invitation.id
+                }
+
+                if (accepted) {
+                    selectedGroupId = invitation.groupId
+                    selectedSection = "text"
+                    selectedChannel = "general"
+                    loadGroups()
+                    adminNotice = "Te has unido a ${invitation.groupName}."
+                } else {
+                    invitationNotice = "Invitación rechazada."
+                }
+            }.onFailure { error ->
+                invitationsError = error.message
+                    ?: "No se pudo responder a la invitación."
+            }
+        }
+    }
+
+    fun loadPublicGroups() {
+        isLoadingExplore = true
+        exploreError = ""
+
+        LiraGroupsApi.getPublicGroups(limit = 50) { result ->
+            result.onSuccess { response ->
+                val ownIds = groups.map { it.id }.toSet()
+
+                publicGroups.clear()
+                publicGroups.addAll(
+                    LiraGroupsModels.groups(response)
+                        .filter { it.id !in ownIds }
+                        .map { remote ->
+                            LiraGroup(
+                                id = remote.id,
+                                name = remote.name,
+                                description = remote.description,
+                                members = remote.memberCount,
+                                initial = remote.initial,
+                                isPublic = remote.isPublic
+                            )
+                        }
+                )
+
+                hasLoadedExplore = true
+                isLoadingExplore = false
+            }.onFailure { error ->
+                exploreError = error.message
+                    ?: "No se pudieron cargar las comunidades públicas."
+                isLoadingExplore = false
+            }
+        }
+    }
        fun requestGroupJoin(group: LiraGroup) {
         if (
             group.id.isBlank() ||
@@ -2465,7 +2807,9 @@ var voiceConversationType by remember { mutableStateOf("member") }
         )
     }
 }
-                                    "Buscando..."
+ @Composable
+private fun PublicGroupCard(                                   
+"Buscando..."
                                 } else {
                                     "Buscar cuenta"
                                 },
