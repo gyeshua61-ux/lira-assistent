@@ -2424,7 +2424,7 @@ private fun HomeBottomItem(
 }
 
             
-    symbol: String,
+    
     selected: Boolean = false,
     description: String,
     onClick: () -> Unit
