@@ -1,4 +1,3 @@
-
 'use strict';
 
 const { AsyncLocalStorage } = require('node:async_hooks');
@@ -399,7 +398,7 @@ const TOOL_SCHEMAS = Object.freeze([
       }
     }
   },
-  {
+    {
     type: 'function',
     function: {
       name: 'createTask',
@@ -427,18 +426,6 @@ const AVAILABLE_TOOLS = Object.freeze(
 const MEMORY_TOOLS = new Set([
   'saveNote',
   'getNotes',
-  'searchNotes',
-  'saveMemory',
-  'getMemories',
-  'updateMemory',
-  'createProject',
-  'getProjects',
-  'createTask',
-  'getTasks',
-  'completeTask',
-  'searchTasks',
-  'getPendingTasks'
-]);
 
   'searchNotes',
   'saveMemory',
@@ -490,6 +477,10 @@ function getAvailableTools() {
     names.push(...GROUP_PLAYLIST_TOOL_NAMES);
   }
 
+  if (informaticaToolContext.getStore()) {
+    names.push(...BLOOD_TOOL_NAMES);
+  }
+
   return names;
 }
 
@@ -500,6 +491,10 @@ function getToolDefinitions() {
 
   if (playlistContext) {
     definitions.push(...PLAYLIST_TOOL_SCHEMAS);
+  }
+
+  if (informaticaToolContext.getStore()) {
+    definitions.push(BLOOD_TOOL_SCHEMA);
   }
 
   if (hasGroupPlaylistContext(context)) {
@@ -564,6 +559,25 @@ function runWithPlaylistToolContext(context, callback) {
   return playlistToolContext.run({ userId }, callback);
 }
 
+function runWithInformaticaToolContext(context, callback) {
+  if (
+    !context ||
+    typeof context !== 'object' ||
+    Array.isArray(context) ||
+    context.area !== 'informatica' ||
+    typeof callback !== 'function'
+  ) {
+    throw new Error('El contexto de herramientas de Informática no es válido.');
+  }
+
+  const userId = requireUserId(context.userId);
+
+  return informaticaToolContext.run({
+    area: 'informatica',
+    userId
+  }, callback);
+}
+
 function validateText(value, field, maxLength = 500) {
   if (
     typeof value !== 'string' ||
@@ -613,6 +627,44 @@ function requireUserId(userId) {
 }
 
 async function executeTool(name, args = {}, userId) {
+  if (name === 'runBloodCommand') {
+    const context = informaticaToolContext.getStore();
+
+    if (!context || context.area !== 'informatica') {
+      throw new Error('Blood solo está disponible en Informática autenticada.');
+    }
+
+    const authenticatedUserId = requireUserId(context.userId);
+
+    if (userId !== undefined && requireUserId(userId) !== authenticatedUserId) {
+      throw new Error('El usuario no coincide con el contexto autenticado.');
+    }
+
+    validateArguments(args, ['action', 'projectPath']);
+
+    const action = validateText(args.action, 'action', 20);
+    const projectPath = validateText(args.projectPath, 'projectPath', 1000);
+
+    if (!['check', 'test', 'lint', 'build'].includes(action)) {
+      throw new Error('La acción de Blood no está permitida.');
+    }
+
+    if (
+      projectPath.startsWith('/') ||
+      projectPath.includes('\\') ||
+      /^[a-zA-Z]:/.test(projectPath) ||
+      projectPath.split('/').some(part => !part || part === '.' || part === '..')
+    ) {
+      throw new Error('La ruta del proyecto no es válida.');
+    }
+
+    return tools.runBloodCommand({
+      action,
+      projectPath,
+      userId: authenticatedUserId
+    });
+  }
+
   if (GROUP_PLAYLIST_TOOL_NAMES.has(name)) {
     const context = groupToolContext.getStore();
 
@@ -757,8 +809,7 @@ async function executeTool(name, args = {}, userId) {
       message: 'El mensaje fue publicado en el canal general.'
     };
   }
-
-  if (
+   if (
     typeof name !== 'string' ||
     !Object.prototype.hasOwnProperty.call(AVAILABLE_TOOLS, name)
   ) {
@@ -840,7 +891,7 @@ async function executeTool(name, args = {}, userId) {
         path,
         content: args.content,
         message,
-        
+
         branch,
         userId
       });
@@ -853,7 +904,7 @@ async function executeTool(name, args = {}, userId) {
 
       return await tools.readTextFile(filePath, userId);
     }
-    
+
     case 'listFiles': {
       validateArguments(args, ['directory']);
 
@@ -1187,5 +1238,6 @@ module.exports = {
   getToolDefinitions,
   executeTool,
   runWithToolContext,
-  runWithPlaylistToolContext
-};
+  runWithPlaylistToolContext,
+  runWithInformaticaToolContext
+}; 
