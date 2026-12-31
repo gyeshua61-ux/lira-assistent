@@ -150,6 +150,15 @@ function readConfig() {
     ? process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n')
     : null;
 
+  const githubPrivateKey = process.env.GITHUB_PRIVATE_KEY
+    ? process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n')
+    : null;
+
+  const repositoryAgentPrivateKey =
+    process.env.LIRA_REPOSITORY_AGENT_PRIVATE_KEY
+      ? process.env.LIRA_REPOSITORY_AGENT_PRIVATE_KEY.replace(/\\n/g, '\n')
+      : null;
+
   return {
     app: {
       name: process.env.APP_NAME || 'LIRA AI',
@@ -186,10 +195,15 @@ function readConfig() {
 
     github: {
       appId: process.env.GITHUB_APP_ID || null,
-      privateKey: process.env.GITHUB_PRIVATE_KEY
-        ? process.env.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n')
-        : null,
-      installationId: process.env.GITHUB_INSTALLATION_ID || null
+      appSlug: process.env.GITHUB_APP_SLUG || null,
+      privateKey: githubPrivateKey,
+      installationId: process.env.GITHUB_INSTALLATION_ID || null,
+
+      repositoryAgent: {
+        appId: process.env.LIRA_REPOSITORY_AGENT_APP_ID || null,
+        appSlug: process.env.LIRA_REPOSITORY_AGENT_APP_SLUG || null,
+        privateKey: repositoryAgentPrivateKey
+      }
     },
 
     security: {
