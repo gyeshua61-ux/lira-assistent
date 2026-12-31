@@ -15,6 +15,10 @@ const {
   updateGitHubFile
 } = require('./github-writer');
 
+const {
+  runBloodCommand
+} = require('./blood-runner');
+
 module.exports = {
   readTextFile,
   listFiles,
@@ -23,5 +27,6 @@ module.exports = {
   getMyRepositories,
   exploreRepository,
   readGitHubFile,
-  updateGitHubFile
+  updateGitHubFile,
+  runBloodCommand
 };
