@@ -1,3 +1,4 @@
+
 'use strict';
 
 const { Octokit } = require('@octokit/rest');
@@ -9,6 +10,16 @@ const {
 } = require('../integrations/github-connections');
 
 const MAX_FILE_SIZE = 1024 * 1024;
+const DEFAULT_APP = 'assistant';
+const SUPPORTED_APPS = ['assistant', 'repositoryAgent'];
+
+function validateAppKey(appKey = DEFAULT_APP) {
+  if (!SUPPORTED_APPS.includes(appKey)) {
+    throw new Error('La aplicación GitHub indicada no es válida.');
+  }
+
+  return appKey;
+}
 
 function validateInstallationId(value) {
   const installationId = Number(value);
@@ -64,14 +75,55 @@ function validateFilePath(filePath) {
   return filePath.trim();
 }
 
-function createGitHubClientForInstallation(value) {
+/**
+ * Obtiene la configuración de la GitHub App solicitada.
+ * assistant conserva la configuración histórica.
+ * repositoryAgent utiliza su configuración independiente.
+ */
+function getGitHubAppConfig(appKey = DEFAULT_APP) {
+  validateAppKey(appKey);
+
+  const githubConfig = readConfig().github || {};
+
+  if (appKey === DEFAULT_APP) {
+    return {
+      appId: githubConfig.appId,
+      privateKey: githubConfig.privateKey
+    };
+  }
+
+  const repositoryAgentConfig =
+    githubConfig.repositoryAgent || {};
+
+  return {
+    appId:
+      repositoryAgentConfig.appId ||
+      process.env.LIRA_REPOSITORY_AGENT_APP_ID ||
+      null,
+
+    privateKey:
+      repositoryAgentConfig.privateKey ||
+      (process.env.LIRA_REPOSITORY_AGENT_PRIVATE_KEY
+        ? process.env.LIRA_REPOSITORY_AGENT_PRIVATE_KEY.replace(/\\n/g, '\n')
+        : null)
+  };
+}
+
+function createGitHubClientForInstallation(
+  value,
+  appKey = DEFAULT_APP
+) {
+  validateAppKey(appKey);
+
   const installationId = validateInstallationId(value);
-  const config = readConfig().github;
+  const config = getGitHubAppConfig(appKey);
 
   if (!config.appId || !config.privateKey) {
-    throw new Error(
-      'La aplicación GitHub de LIRA no está configurada.'
-    );
+    const message = appKey === DEFAULT_APP
+      ? 'La aplicación GitHub de LIRA no está configurada.'
+      : 'LIRA Repository Agent no está configurada.';
+
+    throw new Error(message);
   }
 
   return new Octokit({
@@ -84,31 +136,41 @@ function createGitHubClientForInstallation(value) {
   });
 }
 
-function createGitHubClient(userId) {
+function createGitHubClient(
+  userId,
+  appKey = DEFAULT_APP
+) {
+  validateAppKey(appKey);
+
   if (!userId || typeof userId !== 'string') {
     throw new Error('Se necesita un usuario autenticado.');
   }
 
-  const connection = getGitHubConnection(userId);
+  const connection = getGitHubConnection(userId, appKey);
 
   if (!connection || !connection.installationId) {
     throw new Error(
-      'Este usuario todavía no ha conectado GitHub.'
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
     );
   }
 
   return createGitHubClientForInstallation(
-    connection.installationId
+    connection.installationId,
+    appKey
   );
 }
 
 /**
  * Lista los repositorios accesibles para una instalación.
- * La paginación permite recuperar más de 100 repositorios.
  */
-async function listRepositoriesForInstallation(installationId) {
-  const octokit =
-    createGitHubClientForInstallation(installationId);
+async function listRepositoriesForInstallation(
+  installationId,
+  appKey = DEFAULT_APP
+) {
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
 
   const repositories = await octokit.paginate(
     octokit.apps.listReposAccessibleToInstallation,
@@ -128,23 +190,30 @@ async function listRepositoriesForInstallation(installationId) {
 }
 
 /**
- * Conserva la función utilizada por la conexión individual.
+ * Conserva la firma histórica para assistant.
+ * También permite seleccionar repositoryAgent.
  */
-async function listRepositories(userId) {
+async function listRepositories(
+  userId,
+  appKey = DEFAULT_APP
+) {
+  validateAppKey(appKey);
+
   if (!userId || typeof userId !== 'string') {
     throw new Error('Se necesita un usuario autenticado.');
   }
 
-  const connection = getGitHubConnection(userId);
+  const connection = getGitHubConnection(userId, appKey);
 
   if (!connection || !connection.installationId) {
     throw new Error(
-      'Este usuario todavía no ha conectado GitHub.'
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
     );
   }
 
   const repositories = await listRepositoriesForInstallation(
-    connection.installationId
+    connection.installationId,
+    appKey
   );
 
   return repositories.map(repo => ({
@@ -162,12 +231,15 @@ async function listRepositories(userId) {
 async function listRepositoryBranchesForInstallation(
   installationId,
   owner,
-  repo
+  repo,
+  appKey = DEFAULT_APP
 ) {
   validateRepository(owner, repo);
 
-  const octokit =
-    createGitHubClientForInstallation(installationId);
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
 
   const branches = await octokit.paginate(
     octokit.repos.listBranches,
@@ -192,12 +264,15 @@ async function listRepositoryFilesForInstallation(
   installationId,
   owner,
   repo,
-  branch
+  branch,
+  appKey = DEFAULT_APP
 ) {
   validateRepository(owner, repo);
 
-  const octokit =
-    createGitHubClientForInstallation(installationId);
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
 
   const { data: repository } = await octokit.repos.get({
     owner,
@@ -241,24 +316,26 @@ async function listRepositoryFilesForInstallation(
 }
 
 /**
- * Adaptador de compatibilidad para el lector individual.
- * Mantiene la firma usada por tools/github-reader.js.
+ * Adaptador compatible con tools/github-reader.js.
  */
 async function listRepositoryFiles(
   userId,
   owner,
   repo,
-  branch
+  branch,
+  appKey = DEFAULT_APP
 ) {
+  validateAppKey(appKey);
+
   if (!userId || typeof userId !== 'string') {
     throw new Error('Se necesita un usuario autenticado.');
   }
 
-  const connection = getGitHubConnection(userId);
+  const connection = getGitHubConnection(userId, appKey);
 
   if (!connection || !connection.installationId) {
     throw new Error(
-      'Este usuario todavía no ha conectado GitHub.'
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
     );
   }
 
@@ -266,25 +343,30 @@ async function listRepositoryFiles(
     connection.installationId,
     owner,
     repo,
-    branch
+    branch,
+    appKey
   );
 }
+
 /**
- * Lee el contenido de un archivo usando la instalación
- * vinculada a la comunidad.
+ * Lee el contenido de un archivo usando una instalación GitHub.
  */
 async function readRepositoryFileForInstallation(
   installationId,
   owner,
   repo,
   filePath,
-  ref
+  ref,
+  appKey = DEFAULT_APP
 ) {
   validateRepository(owner, repo);
+
   const safePath = validateFilePath(filePath);
 
-  const octokit =
-    createGitHubClientForInstallation(installationId);
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
 
   const { data } = await octokit.repos.getContent({
     owner,
@@ -335,24 +417,27 @@ async function readRepositoryFileForInstallation(
 }
 
 /**
- * Conserva la función de lectura de la conexión individual.
+ * Conserva la función de lectura individual.
  */
 async function readRepositoryFile(
   userId,
   owner,
   repo,
   filePath,
-  ref
+  ref,
+  appKey = DEFAULT_APP
 ) {
+  validateAppKey(appKey);
+
   if (!userId || typeof userId !== 'string') {
     throw new Error('Se necesita un usuario autenticado.');
   }
 
-  const connection = getGitHubConnection(userId);
+  const connection = getGitHubConnection(userId, appKey);
 
   if (!connection || !connection.installationId) {
     throw new Error(
-      'Este usuario todavía no ha conectado GitHub.'
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
     );
   }
 
@@ -361,7 +446,8 @@ async function readRepositoryFile(
     owner,
     repo,
     filePath,
-    ref
+    ref,
+    appKey
   );
 }
 
@@ -373,12 +459,15 @@ async function listRepositoryCommitsForInstallation(
   owner,
   repo,
   branch,
-  limit = 30
+  limit = 30,
+  appKey = DEFAULT_APP
 ) {
   validateRepository(owner, repo);
 
-  const octokit =
-    createGitHubClientForInstallation(installationId);
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
 
   const selectedBranch = branch
     ? validateBranch(branch)
@@ -410,7 +499,47 @@ async function listRepositoryCommitsForInstallation(
   }));
 }
 
+/**
+ * Obtiene commits de un repositorio conectado al usuario.
+ */
+async function listRepositoryCommits(
+  userId,
+  owner,
+  repo,
+  branch,
+  limit = 30,
+  appKey = DEFAULT_APP
+) {
+  validateAppKey(appKey);
+
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  const connection = getGitHubConnection(userId, appKey);
+
+  if (!connection || !connection.installationId) {
+    throw new Error(
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
+    );
+  }
+
+  return listRepositoryCommitsForInstallation(
+    connection.installationId,
+    owner,
+    repo,
+    branch,
+    limit,
+    appKey
+  );
+}
+
 module.exports = {
+  DEFAULT_APP,
+  SUPPORTED_APPS,
+  validateAppKey,
+  getGitHubAppConfig,
+
   createGitHubClient,
   createGitHubClientForInstallation,
 
@@ -424,5 +553,6 @@ module.exports = {
   readRepositoryFile,
   readRepositoryFileForInstallation,
 
+  listRepositoryCommits,
   listRepositoryCommitsForInstallation
 };
