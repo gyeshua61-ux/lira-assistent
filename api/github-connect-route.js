@@ -27,32 +27,74 @@ const STATE_DIR = path.resolve(
 const STATE_TTL_SECONDS = 10 * 60;
 const LIRA_CALLBACK_URL = 'lira://github/callback?result=success';
 
+const DEFAULT_APP = 'assistant';
+const SUPPORTED_APPS = ['assistant', 'repositoryAgent'];
+
+function validateAppKey(value = DEFAULT_APP) {
+  if (!SUPPORTED_APPS.includes(value)) {
+    throw new Error('La aplicación GitHub seleccionada no es válida.');
+  }
+
+  return value;
+}
+
 function getStateSecret() {
   const secret = process.env.LIRA_GITHUB_STATE_SECRET;
 
   if (!secret || secret.length < 32) {
-    throw new Error('La seguridad de conexión GitHub no está configurada.');
+    throw new Error(
+      'La seguridad de conexión GitHub no está configurada.'
+    );
   }
 
   return secret;
 }
 
-function getGitHubConfig() {
-  const config = readConfig().github;
-  const slug = process.env.GITHUB_APP_SLUG;
+function getGitHubConfig(appKey = DEFAULT_APP) {
+  const selectedApp = validateAppKey(appKey);
+  const github = readConfig().github;
 
-  if (!config.appId || !config.privateKey || !slug) {
-    throw new Error('La aplicación GitHub de LIRA no está configurada.');
+  let config;
+
+  if (selectedApp === 'assistant') {
+    config = {
+      appId: github.appId,
+      privateKey: github.privateKey,
+      slug: process.env.GITHUB_APP_SLUG
+    };
+  } else {
+    const repositoryAgent = github.repositoryAgent || {};
+
+    config = {
+      appId:
+        repositoryAgent.appId ||
+        process.env.LIRA_REPOSITORY_AGENT_APP_ID,
+
+      privateKey:
+        repositoryAgent.privateKey ||
+        (process.env.LIRA_REPOSITORY_AGENT_PRIVATE_KEY
+          ? process.env.LIRA_REPOSITORY_AGENT_PRIVATE_KEY.replace(/\\n/g, '\n')
+          : null),
+
+      slug:
+        repositoryAgent.slug ||
+        process.env.LIRA_REPOSITORY_AGENT_APP_SLUG
+    };
   }
 
-  if (!/^[a-zA-Z0-9-]+$/.test(slug)) {
-    throw new Error('El identificador de la aplicación GitHub no es válido.');
+  if (!config.appId || !config.privateKey || !config.slug) {
+    throw new Error(
+      'La aplicación GitHub seleccionada no está configurada.'
+    );
   }
 
-  return {
-    ...config,
-    slug
-  };
+  if (!/^[a-zA-Z0-9-]+$/.test(String(config.slug))) {
+    throw new Error(
+      'El identificador de la aplicación GitHub no es válido.'
+    );
+  }
+
+  return config;
 }
 
 function ensureStateDirectory() {
@@ -64,7 +106,9 @@ function ensureStateDirectory() {
   const stats = fs.lstatSync(STATE_DIR);
 
   if (stats.isSymbolicLink() || !stats.isDirectory()) {
-    throw new Error('El almacenamiento de autorización no es válido.');
+    throw new Error(
+      'El almacenamiento de autorización no es válido.'
+    );
   }
 
   fs.chmodSync(STATE_DIR, 0o700);
@@ -104,13 +148,10 @@ function verifyState(state) {
     .update(encoded)
     .digest();
 
-  let receivedBuffer;
-
-  try {
-    receivedBuffer = Buffer.from(receivedSignature, 'base64url');
-  } catch (_) {
-    throw new Error('La autorización GitHub no es válida.');
-  }
+  const receivedBuffer = Buffer.from(
+    receivedSignature,
+    'base64url'
+  );
 
   if (
     receivedBuffer.length !== expectedSignature.length ||
@@ -130,29 +171,44 @@ function verifyState(state) {
     !Number.isInteger(payload.exp) ||
     payload.exp < Math.floor(Date.now() / 1000)
   ) {
-    throw new Error('La autorización ha caducado o no es válida.');
+    throw new Error(
+      'La autorización ha caducado o no es válida.'
+    );
   }
+
+  // Los estados antiguos pertenecen a LIRA Asistente.
+  payload.appKey = validateAppKey(
+    payload.appKey || DEFAULT_APP
+  );
 
   return payload;
 }
 
-function createPendingState(uid) {
+function createPendingState(uid, appKey = DEFAULT_APP) {
   ensureStateDirectory();
 
+  const selectedApp = validateAppKey(appKey);
   const nonce = crypto.randomBytes(32).toString('hex');
 
   const payload = {
     uid,
+    appKey: selectedApp,
     nonce,
     exp: Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS
   };
 
-  const stateFile = path.join(STATE_DIR, `${nonce}.pending`);
+  const stateFile = path.join(
+    STATE_DIR,
+    `${nonce}.pending`
+  );
 
   fs.writeFileSync(
     stateFile,
     JSON.stringify({
-      uidHash: crypto.createHash('sha256').update(uid).digest('hex'),
+      uidHash: crypto.createHash('sha256')
+        .update(uid)
+        .digest('hex'),
+      appKey: selectedApp,
       exp: payload.exp
     }),
     {
@@ -193,7 +249,8 @@ function consumePendingState(payload) {
     if (
       record.uidHash !== expectedUidHash ||
       record.exp !== payload.exp ||
-      record.exp < Math.floor(Date.now() / 1000)
+      record.exp < Math.floor(Date.now() / 1000) ||
+      (record.appKey || DEFAULT_APP) !== payload.appKey
     ) {
       throw new Error('La autorización no coincide.');
     }
@@ -213,151 +270,200 @@ function consumePendingState(payload) {
     }
   }
 }
+async function createAppClient(appKey = DEFAULT_APP) {
+  const config = getGitHubConfig(appKey);
 
-function createAppClient() {
-  const config = getGitHubConfig();
+  if (!config.appId || !config.privateKey) {
+    throw new Error(
+      `GitHub App credentials are not configured for "${appKey}".`
+    );
+  }
 
   return new Octokit({
     authStrategy: createAppAuth,
     auth: {
       appId: config.appId,
-      privateKey: config.privateKey
-    }
+      privateKey: config.privateKey,
+    },
   });
 }
 
-// Iniciar conexión individual de GitHub.
-router.post('/github/connect/start', requireAuth, (req, res) => {
+router.post('/github/connect/start', requireAuth, async (req, res) => {
   try {
-    const config = getGitHubConfig();
-    const state = createPendingState(req.user.uid);
+    const uid = req.user && req.user.uid;
 
-    const installUrl =
-      `https://github.com/apps/${config.slug}/installations/new` +
-      `?state=${encodeURIComponent(state)}`;
-
-    return res.json({
-      success: true,
-      installUrl
-    });
-  } catch (error) {
-    console.error('No se pudo iniciar la conexión GitHub.');
-
-    return res.status(503).json({
-      error: 'No se pudo iniciar la conexión con GitHub.'
-    });
-  }
-});
-
-// Consultar el estado de GitHub del usuario autenticado.
-router.get('/github/status', requireAuth, (req, res) => {
-  try {
-    const connection = getGitHubConnection(req.user.uid);
-
-    if (!connection) {
-      return res.json({
-        success: true,
-        connected: false,
-        account: null,
-        connectedAt: null
+    if (!uid) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Authentication required.',
       });
     }
 
+    const appKey = validateAppKey(
+      req.body && req.body.appKey
+    );
+
+    const config = getGitHubConfig(appKey);
+
+    if (!config.appSlug) {
+      return res.status(500).json({
+        ok: false,
+        error: `GitHub App slug is not configured for "${appKey}".`,
+      });
+    }
+
+    const state = await createState(uid, appKey);
+
+    const installUrl = new URL(
+      `https://github.com/apps/${encodeURIComponent(config.appSlug)}/installations/new`
+    );
+
+    installUrl.searchParams.set('state', state);
+
     return res.json({
-      success: true,
-      connected: true,
-      account: connection.accountLogin,
-      connectedAt: connection.connectedAt
+      ok: true,
+      appKey,
+      installUrl: installUrl.toString(),
     });
   } catch (error) {
-    console.error('No se pudo consultar el estado de GitHub.');
+    console.error('[GITHUB_CONNECT_START_ERROR]', error);
 
-    return res.status(500).json({
-      error: 'No se pudo consultar la conexión GitHub.'
+    return res.status(400).json({
+      ok: false,
+      error: error.message || 'Unable to start GitHub connection.',
     });
   }
 });
 
-// Desconectar únicamente la cuenta GitHub del usuario autenticado.
-router.post('/github/disconnect', requireAuth, (req, res) => {
+router.get('/github/status', requireAuth, async (req, res) => {
   try {
-    deleteGitHubConnection(req.user.uid);
+    const uid = req.user && req.user.uid;
+
+    if (!uid) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Authentication required.',
+      });
+    }
+
+    const appKey = validateAppKey(req.query.appKey);
+
+    const connection = await getGitHubConnection(uid, appKey);
 
     return res.json({
-      success: true,
-      connected: false,
-      message: 'La cuenta GitHub se desconectó correctamente.'
+      ok: true,
+      appKey,
+      connected: Boolean(
+        connection && connection.installationId
+      ),
+      connection: connection
+        ? {
+            installationId: connection.installationId,
+            accountId: connection.accountId || null,
+            accountLogin: connection.accountLogin || null,
+            connectedAt: connection.connectedAt || null,
+          }
+        : null,
     });
   } catch (error) {
-    console.error('No se pudo desconectar GitHub.');
+    console.error('[GITHUB_STATUS_ERROR]', error);
 
-    return res.status(500).json({
-      error: 'No se pudo desconectar la cuenta GitHub.'
+    return res.status(400).json({
+      ok: false,
+      error: error.message || 'Unable to read GitHub connection.',
     });
   }
 });
 
-// Callback de autorización de GitHub.
+router.post('/github/disconnect', requireAuth, async (req, res) => {
+  try {
+    const uid = req.user && req.user.uid;
+
+    if (!uid) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Authentication required.',
+      });
+    }
+
+    const appKey = validateAppKey(
+      (req.body && req.body.appKey) ||
+      (req.query && req.query.appKey)
+    );
+
+    await deleteGitHubConnection(uid, appKey);
+
+    return res.json({
+      ok: true,
+      appKey,
+      disconnected: true,
+    });
+  } catch (error) {
+    console.error('[GITHUB_DISCONNECT_ERROR]', error);
+
+    return res.status(400).json({
+      ok: false,
+      error: error.message || 'Unable to disconnect GitHub.',
+    });
+  }
+});
+
 router.get('/github/connect/callback', async (req, res) => {
   try {
+    const state = String(req.query.state || '');
     const installationId = String(
       req.query.installation_id || ''
     );
 
-    const setupAction = String(
-      req.query.setup_action || ''
+    if (!state || !installationId) {
+      return res.status(400).send(
+        'Missing GitHub installation parameters.'
+      );
+    }
+
+    const payload = verifyState(state);
+    const pending = await consumePendingState(payload);
+
+    if (!pending) {
+      return res.status(400).send(
+        'GitHub connection state is invalid or expired.'
+      );
+    }
+
+    const appKey = validateAppKey(payload.appKey);
+    const client = await createAppClient(appKey);
+
+    const installationResponse =
+      await client.apps.getInstallation({
+        installation_id: Number(installationId),
+      });
+
+    const installation = installationResponse.data;
+
+    const connection = {
+      installationId: String(installation.id),
+      accountId: installation.account
+        ? String(installation.account.id)
+        : null,
+      accountLogin: installation.account
+        ? installation.account.login
+        : null,
+      connectedAt: new Date().toISOString(),
+    };
+
+    await saveGitHubConnection(
+      payload.uid,
+      connection,
+      appKey
     );
 
-    if (
-      !/^\d{1,20}$/.test(installationId) ||
-      !['install', 'update'].includes(setupAction)
-    ) {
-      return res.status(400).json({
-        error: 'La instalación de GitHub no es válida.'
-      });
-    }
-
-    const payload = verifyState(req.query.state);
-
-    consumePendingState(payload);
-
-    const octokit = createAppClient();
-
-    const { data: installation } =
-      await octokit.apps.getInstallation({
-        installation_id: Number(installationId)
-      });
-
-    if (
-      !installation ||
-      String(installation.id) !== installationId ||
-      !installation.account ||
-      !Number.isSafeInteger(installation.account.id) ||
-      installation.account.id <= 0 ||
-      typeof installation.account.login !== 'string'
-    ) {
-      return res.status(403).json({
-        error: 'No se pudo verificar la cuenta de GitHub.'
-      });
-    }
-
-    await saveGitHubConnection(payload.uid, {
-      installationId,
-      accountId: installation.account.id,
-      accountLogin: installation.account.login,
-      connectedAt: new Date().toISOString()
-    });
-
-    // La conexión ya fue verificada y guardada.
-    // Ahora se devuelve al usuario a la aplicación LIRA.
-    return res.redirect(303, LIRA_CALLBACK_URL);
-
+    return res.redirect(CALLBACK_SUCCESS_URL);
   } catch (error) {
-    console.error('No se pudo completar la conexión GitHub.');
+    console.error('[GITHUB_CONNECT_CALLBACK_ERROR]', error);
 
-    return res.status(400).json({
-      error: 'No se pudo verificar o guardar la conexión GitHub.'
-    });
+    return res.status(400).send(
+      'Unable to complete GitHub connection.'
+    );
   }
 });
 
