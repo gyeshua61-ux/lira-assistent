@@ -10,6 +10,7 @@ const playlistAgent = require('./playlist-agent');
 
 const groupToolContext = new AsyncLocalStorage();
 const playlistToolContext = new AsyncLocalStorage();
+const informaticaToolContext = new AsyncLocalStorage();
 
 const PLAYLIST_TOOL_SCHEMAS = playlistAgent.getPlaylistToolDefinitions();
 const PLAYLIST_TOOL_NAMES = new Set(
@@ -22,6 +23,34 @@ const GROUP_PLAYLIST_TOOL_SCHEMAS =
 const GROUP_PLAYLIST_TOOL_NAMES = new Set(
   GROUP_PLAYLIST_TOOL_SCHEMAS.map(item => item.function.name)
 );
+
+const BLOOD_TOOL_SCHEMA = Object.freeze({
+  type: 'function',
+  function: {
+    name: 'runBloodCommand',
+    description: 'Ejecuta una comprobación controlada de un proyecto del espacio de trabajo autenticado mediante Blood. Solo permite check, test, lint y build. No ejecuta comandos de shell arbitrarios.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['check', 'test', 'lint', 'build'],
+          description: 'Comprobación permitida que se ejecutará mediante Blood.'
+        },
+        projectPath: {
+          type: 'string',
+          description: 'Ruta relativa de la carpeta del proyecto dentro del espacio de trabajo privado del usuario.'
+        }
+      },
+      required: ['action', 'projectPath'],
+      additionalProperties: false
+    }
+  }
+});
+
+const BLOOD_TOOL_NAMES = new Set([
+  'runBloodCommand'
+]);
 
 const SEARCH_GROUP_MUSIC_TOOL = Object.freeze({
   type: 'function',
@@ -188,7 +217,6 @@ const TOOL_SCHEMAS = Object.freeze([
           text: { type: 'string' },
           projectId: { type: 'string' }
         },
-        
         required: ['text'],
         additionalProperties: false
       }
@@ -379,7 +407,7 @@ const TOOL_SCHEMAS = Object.freeze([
       parameters: {
         type: 'object',
         properties: {
-                    title: { type: 'string' },
+          title: { type: 'string' },
           description: { type: 'string' },
           projectId: { type: 'string' }
         },
@@ -399,6 +427,19 @@ const AVAILABLE_TOOLS = Object.freeze(
 const MEMORY_TOOLS = new Set([
   'saveNote',
   'getNotes',
+  'searchNotes',
+  'saveMemory',
+  'getMemories',
+  'updateMemory',
+  'createProject',
+  'getProjects',
+  'createTask',
+  'getTasks',
+  'completeTask',
+  'searchTasks',
+  'getPendingTasks'
+]);
+
   'searchNotes',
   'saveMemory',
   'getMemories',
@@ -570,6 +611,7 @@ function requireUserId(userId) {
 
   return userId.trim();
 }
+
 async function executeTool(name, args = {}, userId) {
   if (GROUP_PLAYLIST_TOOL_NAMES.has(name)) {
     const context = groupToolContext.getStore();
@@ -730,7 +772,8 @@ async function executeTool(name, args = {}, userId) {
   ) {
     userId = requireUserId(userId);
   }
-    switch (name) {
+
+  switch (name) {
     case 'getMyRepositories': {
       validateArguments(args, []);
       return await tools.getMyRepositories(userId);
@@ -797,6 +840,7 @@ async function executeTool(name, args = {}, userId) {
         path,
         content: args.content,
         message,
+        
         branch,
         userId
       });
@@ -809,7 +853,7 @@ async function executeTool(name, args = {}, userId) {
 
       return await tools.readTextFile(filePath, userId);
     }
-
+    
     case 'listFiles': {
       validateArguments(args, ['directory']);
 
@@ -897,7 +941,7 @@ async function executeTool(name, args = {}, userId) {
           importance: args.importance,
           source,
           tags: args.tags
-                    });
+        });
 
         if (!savedMemory || !savedMemory.id) {
           throw new Error('El almacenamiento no confirmó el recuerdo.');
@@ -1042,7 +1086,8 @@ async function executeTool(name, args = {}, userId) {
         changes
       );
     }
-       case 'createProject': {
+
+    case 'createProject': {
       validateArguments(args, [
         'name',
         'description',
@@ -1143,4 +1188,4 @@ module.exports = {
   executeTool,
   runWithToolContext,
   runWithPlaylistToolContext
-};     
+};
