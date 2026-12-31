@@ -188,6 +188,7 @@ const TOOL_SCHEMAS = Object.freeze([
           text: { type: 'string' },
           projectId: { type: 'string' }
         },
+        
         required: ['text'],
         additionalProperties: false
       }
@@ -378,7 +379,7 @@ const TOOL_SCHEMAS = Object.freeze([
       parameters: {
         type: 'object',
         properties: {
-          title: { type: 'string' },
+                    title: { type: 'string' },
           description: { type: 'string' },
           projectId: { type: 'string' }
         },
@@ -569,7 +570,6 @@ function requireUserId(userId) {
 
   return userId.trim();
 }
-
 async function executeTool(name, args = {}, userId) {
   if (GROUP_PLAYLIST_TOOL_NAMES.has(name)) {
     const context = groupToolContext.getStore();
@@ -730,8 +730,7 @@ async function executeTool(name, args = {}, userId) {
   ) {
     userId = requireUserId(userId);
   }
-
-  switch (name) {
+    switch (name) {
     case 'getMyRepositories': {
       validateArguments(args, []);
       return await tools.getMyRepositories(userId);
@@ -810,7 +809,7 @@ async function executeTool(name, args = {}, userId) {
 
       return await tools.readTextFile(filePath, userId);
     }
-    
+
     case 'listFiles': {
       validateArguments(args, ['directory']);
 
@@ -898,7 +897,7 @@ async function executeTool(name, args = {}, userId) {
           importance: args.importance,
           source,
           tags: args.tags
-        });
+                    });
 
         if (!savedMemory || !savedMemory.id) {
           throw new Error('El almacenamiento no confirmó el recuerdo.');
@@ -1043,8 +1042,7 @@ async function executeTool(name, args = {}, userId) {
         changes
       );
     }
-
-    case 'createProject': {
+       case 'createProject': {
       validateArguments(args, [
         'name',
         'description',
@@ -1145,4 +1143,4 @@ module.exports = {
   executeTool,
   runWithToolContext,
   runWithPlaylistToolContext
-};
+};     
