@@ -1,4 +1,3 @@
-
 'use strict';
 
 const fs = require('fs');
@@ -31,7 +30,7 @@ function validateUserId(userId) {
 
 function validateAppKey(appKey = DEFAULT_APP) {
   if (!SUPPORTED_APPS.includes(appKey)) {
-    throw new Error('La aplicación GitHub indicada no es válida.');
+    throw new Error('La aplicación GitHub seleccionada no es válida.');
   }
 
   return appKey;
@@ -125,7 +124,7 @@ function validateConnection(connection) {
   };
 }
 
-function encryptConnections(userHash, connections) {
+function encryptPayload(userHash, payload) {
   const key = getEncryptionKey();
   const iv = crypto.randomBytes(12);
 
@@ -138,11 +137,6 @@ function encryptConnections(userHash, connections) {
   cipher.setAAD(
     Buffer.from(`lira-github-connections:v2:${userHash}`)
   );
-
-  const payload = {
-    version: 2,
-    connections
-  };
 
   const encrypted = Buffer.concat([
     cipher.update(JSON.stringify(payload), 'utf8'),
@@ -157,9 +151,10 @@ function encryptConnections(userHash, connections) {
   };
 }
 
-function decryptEnvelope(userHash, envelope) {
+function decryptPayload(userHash, envelope) {
   if (
     !envelope ||
+    envelope.version !== 2 ||
     typeof envelope.iv !== 'string' ||
     typeof envelope.tag !== 'string' ||
     typeof envelope.data !== 'string'
@@ -167,14 +162,6 @@ function decryptEnvelope(userHash, envelope) {
     throw new Error('El registro GitHub no es válido.');
   }
 
-  const legacy = envelope.version === 1;
-  const current = envelope.version === 2;
-
-  if (!legacy && !current) {
-    throw new Error('La versión del registro GitHub no es válida.');
-  }
-
-  const key = getEncryptionKey();
   const iv = Buffer.from(envelope.iv, 'base64');
   const tag = Buffer.from(envelope.tag, 'base64');
   const encrypted = Buffer.from(envelope.data, 'base64');
@@ -189,16 +176,12 @@ function decryptEnvelope(userHash, envelope) {
 
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
-    key,
+    getEncryptionKey(),
     iv
   );
 
   decipher.setAAD(
-    Buffer.from(
-      legacy
-        ? `lira-github-connection:v1:${userHash}`
-        : `lira-github-connections:v2:${userHash}`
-    )
+    Buffer.from(`lira-github-connections:v2:${userHash}`)
   );
 
   decipher.setAuthTag(tag);
@@ -210,15 +193,9 @@ function decryptEnvelope(userHash, envelope) {
 
   const payload = JSON.parse(decrypted.toString('utf8'));
 
-  if (legacy) {
-    return {
-      assistant: validateConnection(payload)
-    };
-  }
-
   if (
     !payload ||
-    payload.version !== 2 ||
+    typeof payload !== 'object' ||
     !payload.connections ||
     typeof payload.connections !== 'object' ||
     Array.isArray(payload.connections)
@@ -238,8 +215,59 @@ function decryptEnvelope(userHash, envelope) {
 
   return connections;
 }
+function decryptLegacyConnection(userHash, envelope) {
+  if (
+    !envelope ||
+    envelope.version !== 1 ||
+    typeof envelope.iv !== 'string' ||
+    typeof envelope.tag !== 'string' ||
+    typeof envelope.data !== 'string'
+  ) {
+    throw new Error('El registro GitHub no es válido.');
+  }
 
-function readConnections(userHash, file) {
+  const iv = Buffer.from(envelope.iv, 'base64');
+  const tag = Buffer.from(envelope.tag, 'base64');
+  const encrypted = Buffer.from(envelope.data, 'base64');
+
+  if (
+    iv.length !== 12 ||
+    tag.length !== 16 ||
+    !encrypted.length
+  ) {
+    throw new Error('El registro GitHub está dañado.');
+  }
+
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    getEncryptionKey(),
+    iv
+  );
+
+  decipher.setAAD(
+    Buffer.from(`lira-github-connection:v1:${userHash}`)
+  );
+
+  decipher.setAuthTag(tag);
+
+  const decrypted = Buffer.concat([
+    decipher.update(encrypted),
+    decipher.final()
+  ]);
+
+  return {
+    assistant: validateConnection(
+      JSON.parse(decrypted.toString('utf8'))
+    )
+  };
+}
+
+function readConnections(userId) {
+  const userHash = getUserHash(userId);
+  const file = getConnectionFile(userId);
+
+  ensureDirectory();
+
   if (!fs.existsSync(file)) {
     return {};
   }
@@ -247,21 +275,33 @@ function readConnections(userHash, file) {
   const stats = fs.lstatSync(file);
 
   if (stats.isSymbolicLink() || !stats.isFile()) {
-    throw new Error('Archivo de conexión no válido.');
+    throw new Error('El archivo de conexión no es válido.');
   }
 
   const envelope = JSON.parse(
     fs.readFileSync(file, 'utf8')
   );
 
-  return decryptEnvelope(userHash, envelope);
+  if (envelope.version === 1) {
+    return decryptLegacyConnection(userHash, envelope);
+  }
+
+  if (envelope.version === 2) {
+    return decryptPayload(userHash, envelope);
+  }
+
+  throw new Error('La versión del registro GitHub no es compatible.');
 }
 
-function writeConnections(userHash, file, connections) {
-  const encrypted = encryptConnections(
-    userHash,
+function writeConnections(userId, connections) {
+  const userHash = getUserHash(userId);
+  const file = getConnectionFile(userId);
+
+  ensureDirectory();
+
+  const envelope = encryptPayload(userHash, {
     connections
-  );
+  });
 
   const temporaryFile = path.join(
     CONNECTIONS_DIR,
@@ -271,7 +311,7 @@ function writeConnections(userHash, file, connections) {
   try {
     fs.writeFileSync(
       temporaryFile,
-      JSON.stringify(encrypted),
+      JSON.stringify(envelope),
       {
         encoding: 'utf8',
         flag: 'wx',
@@ -281,18 +321,16 @@ function writeConnections(userHash, file, connections) {
 
     fs.renameSync(temporaryFile, file);
     fs.chmodSync(file, 0o600);
-  } catch (error) {
+  } catch (_) {
     try {
       if (fs.existsSync(temporaryFile)) {
         fs.unlinkSync(temporaryFile);
       }
     } catch (_) {
-      // Se conserva el error original.
+      // Se conserva el error de escritura.
     }
 
-    throw new Error(
-      'No se pudieron guardar las conexiones GitHub.'
-    );
+    throw new Error('No se pudieron guardar las conexiones GitHub.');
   }
 }
 
@@ -301,22 +339,17 @@ function saveGitHubConnection(
   connection,
   appKey = DEFAULT_APP
 ) {
-  const userHash = getUserHash(userId);
   const selectedApp = validateAppKey(appKey);
-  const file = getConnectionFile(userId);
-
-  ensureDirectory();
-
   const safeConnection = validateConnection(connection);
-  const connections = readConnections(userHash, file);
+  const connections = readConnections(userId);
 
   connections[selectedApp] = safeConnection;
 
-  writeConnections(userHash, file, connections);
+  writeConnections(userId, connections);
 
   return {
     connected: true,
-    app: selectedApp,
+    appKey: selectedApp,
     accountLogin: safeConnection.accountLogin,
     connectedAt: safeConnection.connectedAt
   };
@@ -326,14 +359,10 @@ function getGitHubConnection(
   userId,
   appKey = DEFAULT_APP
 ) {
-  const userHash = getUserHash(userId);
   const selectedApp = validateAppKey(appKey);
-  const file = getConnectionFile(userId);
-
-  ensureDirectory();
 
   try {
-    const connections = readConnections(userHash, file);
+    const connections = readConnections(userId);
 
     return connections[selectedApp] || null;
   } catch (_) {
@@ -347,38 +376,28 @@ function deleteGitHubConnection(
   userId,
   appKey = DEFAULT_APP
 ) {
-  const userHash = getUserHash(userId);
   const selectedApp = validateAppKey(appKey);
-  const file = getConnectionFile(userId);
+  const connections = readConnections(userId);
 
-  ensureDirectory();
-
-  if (!fs.existsSync(file)) {
-    return {
-      disconnected: true,
-      app: selectedApp
-    };
+  if (!connections[selectedApp]) {
+    return { disconnected: true };
   }
-
-  const connections = readConnections(userHash, file);
 
   delete connections[selectedApp];
 
   if (Object.keys(connections).length === 0) {
-    const stats = fs.lstatSync(file);
+    const file = getConnectionFile(userId);
 
-    if (stats.isSymbolicLink() || !stats.isFile()) {
-      throw new Error('El registro GitHub no es válido.');
+    if (fs.existsSync(file)) {
+      fs.unlinkSync(file);
     }
-
-    fs.unlinkSync(file);
   } else {
-    writeConnections(userHash, file, connections);
+    writeConnections(userId, connections);
   }
 
   return {
     disconnected: true,
-    app: selectedApp
+    appKey: selectedApp
   };
 }
 
