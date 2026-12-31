@@ -10,6 +10,7 @@ on:
       - "integrations/**"
       - "memory/**"
       - "voice/**"
+      - "tools/**"
       - "test/**"
       - "public/**"
       - "lira-group-assistant.js"
@@ -26,6 +27,7 @@ on:
       - "integrations/**"
       - "memory/**"
       - "voice/**"
+      - "tools/**"
       - "test/**"
       - "public/**"
       - "lira-group-assistant.js"
@@ -81,6 +83,13 @@ jobs:
           node --check voice/providers/elevenlabs-conversation.js
           node --check voice/lira-voice-library-store.js
           node --check api/lira-voice-library-route.js
+          node --check tools/index.js
+          node --check tools/workspace-path.js
+          node --check tools/file-reader.js
+          node --check tools/file-list.js
+          node --check tools/github-writer.js
+          node --check tools/blood-runner.js
+          node --check brain/tool-manager.js
           node --check test/api-regulator.test.js
           node --check test/chat.test.js
           node --check test/chat-route.test.js
