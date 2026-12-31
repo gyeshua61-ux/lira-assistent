@@ -15,9 +15,10 @@ const {
   updateGitHubFile
 } = require('./github-writer');
 
-const {
-  runBloodCommand
-} = require('./blood-runner');
+async function runBloodCommand(options) {
+  const { runBloodCommand: run } = require('./blood-runner');
+  return run(options);
+}
 
 module.exports = {
   readTextFile,
