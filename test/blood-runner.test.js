@@ -1,3 +1,4 @@
+
 'use strict';
 
 const test = require('node:test');
@@ -10,6 +11,24 @@ const path = require('node:path');
 const temporaryRoot = fs.mkdtempSync(
   path.join(os.tmpdir(), 'lira-blood-tests-')
 );
+
+// Sustituye bwrap por un ejecutable controlado para que estas pruebas
+// no dependan de las herramientas instaladas en el runner de CI.
+const fakeBinDirectory = path.join(temporaryRoot, 'bin');
+fs.mkdirSync(fakeBinDirectory, { recursive: true });
+
+const fakeBwrapPath = path.join(fakeBinDirectory, 'bwrap');
+fs.writeFileSync(
+  fakeBwrapPath,
+  '#!/bin/sh\nexit 0\n',
+  'utf8'
+);
+fs.chmodSync(fakeBwrapPath, 0o755);
+
+process.env.PATH = [
+  fakeBinDirectory,
+  process.env.PATH || '/usr/local/bin:/usr/bin:/bin'
+].join(path.delimiter);
 
 process.env.LIRA_WORKSPACE_DIR = temporaryRoot;
 
@@ -179,7 +198,7 @@ test('Blood rechaza proyectos que no existen', async () => {
 
 test('Blood rechaza proyectos que son archivos', async () => {
   const workspace = getUserWorkspace(USER_ID);
-
+  
   fs.writeFileSync(
     path.join(workspace, 'not-a-directory'),
     'not a directory'
@@ -262,14 +281,17 @@ test('Blood acepta package.blood como manifiesto', async () => {
     true
   );
 
-  await assert.rejects(
-    runBloodCommand({
-      userId: USER_ID,
-      action: 'check',
-      projectPath: 'package-project'
-    }),
-    /Bubblewrap|sandbox|Blood terminó/
-  );
+  const result = await runBloodCommand({
+    userId: USER_ID,
+    action: 'check',
+    projectPath: 'package-project'
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.action, 'check');
+  assert.equal(result.projectPath, 'package-project');
+  assert.equal(result.manifest, 'package.blood');
+  assert.equal(result.exitCode, 0);
 });
 
 test('Blood acepta workspace.blood como manifiesto alternativo', async () => {
@@ -283,14 +305,17 @@ test('Blood acepta workspace.blood como manifiesto alternativo', async () => {
     true
   );
 
-  await assert.rejects(
-    runBloodCommand({
-      userId: USER_ID,
-      action: 'check',
-      projectPath: 'workspace-project'
-    }),
-    /Bubblewrap|sandbox|Blood terminó/
-  );
+  const result = await runBloodCommand({
+    userId: USER_ID,
+    action: 'check',
+    projectPath: 'workspace-project'
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.action, 'check');
+  assert.equal(result.projectPath, 'workspace-project');
+  assert.equal(result.manifest, 'workspace.blood');
+  assert.equal(result.exitCode, 0);
 });
 
 test('Blood rechaza manifiestos simbólicos', async () => {
