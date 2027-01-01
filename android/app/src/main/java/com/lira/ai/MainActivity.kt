@@ -133,6 +133,9 @@ class MainActivity : ComponentActivity() {
 
             return
         }
+
+        // Callback de Playlist: Spotify / SoundCloud.
+        if (
             source.action == Intent.ACTION_VIEW &&
             callbackUri != null &&
             callbackUri.scheme == "lira" &&
@@ -154,7 +157,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             return
-        }
+        }        
 
         val audioUris = mutableListOf<Uri>()
         var sharedText: String? = null
