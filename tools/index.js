@@ -15,6 +15,12 @@ const {
   updateGitHubFile
 } = require('./github-writer');
 
+const {
+  createRepositoryBranch,
+  listRepositoryPullRequests,
+  createRepositoryPullRequest
+} = require('../api/github');
+
 async function runBloodCommand(options) {
   const { runBloodCommand: run } = require('./blood-runner');
   return run(options);
@@ -25,9 +31,15 @@ module.exports = {
   listFiles,
   writeTextFile,
   deleteFile,
+
   getMyRepositories,
   exploreRepository,
   readGitHubFile,
   updateGitHubFile,
+
+  createRepositoryBranch,
+  listRepositoryPullRequests,
+  createRepositoryPullRequest,
+
   runBloodCommand
 };
