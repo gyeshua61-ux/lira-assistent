@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
         if (source == null) return
 
         val callbackUri = source.data
-        if (
+        
                     // Callback de GitHub Repository Agent.
         if (
             source.action == Intent.ACTION_VIEW &&
