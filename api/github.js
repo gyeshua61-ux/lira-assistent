@@ -1,4 +1,3 @@
-
 'use strict';
 
 const { Octokit } = require('@octokit/rest');
@@ -269,19 +268,24 @@ async function listRepositoryFilesForInstallation(
 ) {
   validateRepository(owner, repo);
 
+  // Validar la rama solicitada antes de intentar autenticar con GitHub.
+  const requestedBranch = branch
+    ? validateBranch(branch)
+    : null;
+
   const octokit = createGitHubClientForInstallation(
     installationId,
     appKey
   );
-
-  const { data: repository } = await octokit.repos.get({
+    const { data: repository } = await octokit.repos.get({
     owner,
     repo
   });
 
-  const selectedBranch = branch
-    ? validateBranch(branch)
-    : repository.default_branch;
+  const selectedBranch = requestedBranch ||
+    (repository.default_branch
+      ? validateBranch(repository.default_branch)
+      : null);
 
   if (!selectedBranch) {
     throw new Error(
@@ -362,6 +366,7 @@ async function readRepositoryFileForInstallation(
   validateRepository(owner, repo);
 
   const safePath = validateFilePath(filePath);
+  const safeRef = ref ? validateBranch(ref) : null;
 
   const octokit = createGitHubClientForInstallation(
     installationId,
@@ -372,7 +377,7 @@ async function readRepositoryFileForInstallation(
     owner,
     repo,
     path: safePath,
-    ...(ref ? { ref: validateBranch(ref) } : {})
+    ...(safeRef ? { ref: safeRef } : {})
   });
 
   if (Array.isArray(data) || data.type !== 'file') {
@@ -464,14 +469,14 @@ async function listRepositoryCommitsForInstallation(
 ) {
   validateRepository(owner, repo);
 
+  const selectedBranch = branch
+    ? validateBranch(branch)
+    : undefined;
+
   const octokit = createGitHubClientForInstallation(
     installationId,
     appKey
   );
-
-  const selectedBranch = branch
-    ? validateBranch(branch)
-    : undefined;
 
   const safeLimit = Math.min(
     Math.max(Number(limit) || 30, 1),
