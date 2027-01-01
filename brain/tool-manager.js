@@ -108,74 +108,19 @@ const PUBLISH_GROUP_MESSAGE_TOOL = Object.freeze({
   }
 });
 
+const GITHUB_TOOL_SCHEMAS = Object.freeze([
+  { type: 'function', function: { name: 'getMyRepositories', description: 'Obtiene los repositorios de GitHub del usuario autenticado dentro de Informática.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
+  { type: 'function', function: { name: 'exploreRepository', description: 'Explora los archivos de un repositorio de GitHub conectado.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, branch: { type: 'string' } }, required: ['owner', 'repo'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'readGitHubFile', description: 'Lee un archivo de un repositorio de GitHub conectado.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, filePath: { type: 'string' }, branch: { type: 'string' } }, required: ['owner', 'repo', 'filePath'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'updateGitHubFile', description: 'Crea o actualiza un archivo en una rama de trabajo de GitHub.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' }, message: { type: 'string' }, branch: { type: 'string' } }, required: ['owner', 'repo', 'path', 'content', 'message'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'createRepositoryBranch', description: 'Crea una rama de trabajo nueva a partir de una rama base del repositorio.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, branchName: { type: 'string' }, baseBranch: { type: 'string' } }, required: ['owner', 'repo', 'branchName', 'baseBranch'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'listRepositoryPullRequests', description: 'Lista los Pull Requests de un repositorio conectado.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, state: { type: 'string', enum: ['open', 'closed', 'all'] } }, required: ['owner', 'repo'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'createRepositoryPullRequest', description: 'Crea un Pull Request desde una rama de trabajo hacia una rama base.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, head: { type: 'string' }, base: { type: 'string' }, draft: { type: 'boolean' } }, required: ['owner', 'repo', 'title', 'head'], additionalProperties: false } } }
+]);
+
+const GITHUB_TOOL_NAMES = new Set(GITHUB_TOOL_SCHEMAS.map(item => item.function.name));
+
 const TOOL_SCHEMAS = Object.freeze([
-  {
-    type: 'function',
-    function: {
-      name: 'getMyRepositories',
-      description: 'Obtiene los repositorios de GitHub del usuario autenticado.',
-      parameters: {
-        type: 'object',
-        properties: {},
-        additionalProperties: false
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'exploreRepository',
-      description: 'Explora archivos de un repositorio al que tiene acceso el usuario autenticado.',
-      parameters: {
-        type: 'object',
-        properties: {
-          owner: { type: 'string' },
-          repo: { type: 'string' },
-          branch: { type: 'string' }
-        },
-        required: ['owner', 'repo'],
-        additionalProperties: false
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'readGitHubFile',
-      description: 'Lee un archivo de un repositorio al que tiene acceso el usuario autenticado.',
-      parameters: {
-        type: 'object',
-        properties: {
-          owner: { type: 'string' },
-          repo: { type: 'string' },
-          filePath: { type: 'string' },
-          branch: { type: 'string' }
-        },
-        required: ['owner', 'repo', 'filePath'],
-        additionalProperties: false
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'updateGitHubFile',
-      description: 'Crea o actualiza un archivo de un repositorio de GitHub al que tiene acceso el usuario autenticado.',
-      parameters: {
-        type: 'object',
-        properties: {
-          owner: { type: 'string' },
-          repo: { type: 'string' },
-          path: { type: 'string' },
-          content: { type: 'string' },
-          message: { type: 'string' },
-          branch: { type: 'string' }
-        },
-        required: ['owner', 'repo', 'path', 'content', 'message'],
-        additionalProperties: false
-      }
-    }
-  },
   {
     type: 'function',
     function: {
@@ -416,6 +361,18 @@ const TOOL_SCHEMAS = Object.freeze([
     }
   }
 ]);
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          description: { type: 'string' },
+          projectId: { type: 'string' }
+        },
+        required: ['title'],
+        additionalProperties: false
+      }
+    }
+  }
+]);
 
 const AVAILABLE_TOOLS = Object.freeze(
   Object.fromEntries(
@@ -445,12 +402,7 @@ const USER_WORKSPACE_TOOLS = new Set([
   'listFiles'
 ]);
 
-const GITHUB_TOOLS = new Set([
-  'getMyRepositories',
-  'exploreRepository',
-  'readGitHubFile',
-  'updateGitHubFile'
-]);
+const GITHUB_TOOLS = GITHUB_TOOL_NAMES;
 
 function hasGroupPlaylistContext(context) {
   return Boolean(
@@ -477,8 +429,9 @@ function getAvailableTools() {
     names.push(...GROUP_PLAYLIST_TOOL_NAMES);
   }
 
-  if (informaticaToolContext.getStore()) {
-    names.push(...BLOOD_TOOL_NAMES);
+  const informaticaContext = informaticaToolContext.getStore();
+  if (informaticaContext && informaticaContext.area === 'informatica') {
+    names.push(...BLOOD_TOOL_NAMES, ...GITHUB_TOOL_NAMES);
   }
 
   return names;
@@ -493,8 +446,9 @@ function getToolDefinitions() {
     definitions.push(...PLAYLIST_TOOL_SCHEMAS);
   }
 
-  if (informaticaToolContext.getStore()) {
-    definitions.push(BLOOD_TOOL_SCHEMA);
+  const informaticaContext = informaticaToolContext.getStore();
+  if (informaticaContext && informaticaContext.area === 'informatica') {
+    definitions.push(BLOOD_TOOL_SCHEMA, ...GITHUB_TOOL_SCHEMAS);
   }
 
   if (hasGroupPlaylistContext(context)) {
@@ -665,6 +619,18 @@ async function executeTool(name, args = {}, userId) {
     });
   }
 
+  if (GITHUB_TOOL_NAMES.has(name)) {
+    const context = informaticaToolContext.getStore();
+    if (!context || context.area !== 'informatica') {
+      throw new Error('GitHub solo está disponible en Informática autenticada.');
+    }
+    const authenticatedUserId = requireUserId(context.userId);
+    if (userId !== undefined && requireUserId(userId) !== authenticatedUserId) {
+      throw new Error('El usuario no coincide con el contexto autenticado de Informática.');
+    }
+    userId = authenticatedUserId;
+  }
+
   if (GROUP_PLAYLIST_TOOL_NAMES.has(name)) {
     const context = groupToolContext.getStore();
 
@@ -744,8 +710,7 @@ async function executeTool(name, args = {}, userId) {
     }
 
     const trackId = validateOptionalText(args.trackId, 'trackId', 256);
-
-    if (['play', 'enqueue'].includes(action) && !trackId) {
+        if (['play', 'enqueue'].includes(action) && !trackId) {
       throw new Error('Debes indicar una canción para esa acción.');
     }
 
@@ -809,9 +774,9 @@ async function executeTool(name, args = {}, userId) {
       message: 'El mensaje fue publicado en el canal general.'
     };
   }
-   if (
+  if (
     typeof name !== 'string' ||
-    !Object.prototype.hasOwnProperty.call(AVAILABLE_TOOLS, name)
+    (!Object.prototype.hasOwnProperty.call(AVAILABLE_TOOLS, name) && !GITHUB_TOOL_NAMES.has(name))
   ) {
     throw new Error('La herramienta solicitada no está permitida.');
   }
@@ -894,6 +859,42 @@ async function executeTool(name, args = {}, userId) {
 
         branch,
         userId
+      });
+    }
+
+    case 'createRepositoryBranch': {
+      validateArguments(args, ['owner', 'repo', 'branchName', 'baseBranch']);
+      const owner = validateText(args.owner, 'owner', 100);
+      const repo = validateText(args.repo, 'repo', 100);
+      const branchName = validateText(args.branchName, 'branchName', 200);
+      const baseBranch = validateText(args.baseBranch, 'baseBranch', 200);
+      return await tools.createRepositoryBranch(userId, owner, repo, branchName, baseBranch);
+    }
+
+    case 'listRepositoryPullRequests': {
+      validateArguments(args, ['owner', 'repo', 'state']);
+      const owner = validateText(args.owner, 'owner', 100);
+      const repo = validateText(args.repo, 'repo', 100);
+      const state = validateOptionalText(args.state, 'state', 20) || 'open';
+      if (!['open', 'closed', 'all'].includes(state)) {
+        throw new Error('El estado de Pull Requests no es válido.');
+      }
+      return await tools.listRepositoryPullRequests(userId, owner, repo, state);
+    }
+
+    case 'createRepositoryPullRequest': {
+      validateArguments(args, ['owner', 'repo', 'title', 'body', 'head', 'base', 'draft']);
+      const owner = validateText(args.owner, 'owner', 100);
+      const repo = validateText(args.repo, 'repo', 100);
+      const title = validateText(args.title, 'title', 256);
+      const body = args.body === undefined ? '' : validateText(args.body, 'body', 20000);
+      const head = validateText(args.head, 'head', 200);
+      const base = validateOptionalText(args.base, 'base', 200);
+      if (args.draft !== undefined && typeof args.draft !== 'boolean') {
+        throw new Error('La opción draft debe ser booleana.');
+      }
+      return await tools.createRepositoryPullRequest(userId, owner, repo, {
+        title, body, head, ...(base ? { base } : {}), draft: args.draft === true
       });
     }
 
@@ -1009,7 +1010,7 @@ async function executeTool(name, args = {}, userId) {
           saved: true,
           memoryId: savedMemory.id,
           category: savedMemory.category,
-          message: 'El recuerdo fue guardado correctamente.'
+                    message: 'El recuerdo fue guardado correctamente.'
         };
       } catch (error) {
         console.error('[MEMORY_SAVE_FAILED]', {
@@ -1240,4 +1241,4 @@ module.exports = {
   runWithToolContext,
   runWithPlaylistToolContext,
   runWithInformaticaToolContext
-}; 
+};
