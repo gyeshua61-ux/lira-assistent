@@ -115,9 +115,7 @@ async function updateGitHubFile({
   message = validateMessage(message);
   userId = validateUserId(userId);
 
-  // No se permite escribir sin una rama explícita.
-  branch = validateBranch(branch);
-
+  // Validar el contenido antes de exigir la rama.
   if (typeof content !== 'string') {
     throw new Error(
       'El contenido debe ser texto.'
@@ -134,6 +132,9 @@ async function updateGitHubFile({
       'El archivo supera el límite de escritura de 1 MB.'
     );
   }
+
+  // No se permite escribir sin una rama explícita.
+  branch = validateBranch(branch);
 
   // Utiliza exclusivamente la conexión Repository Agent.
   const octokit = createGitHubClient(
@@ -155,8 +156,7 @@ async function updateGitHubFile({
     );
   }
 
-  // Protección explícita contra escrituras directas en main
-  // o cualquier otra rama predeterminada.
+  // Protección contra escrituras directas en la rama predeterminada.
   if (branch === defaultBranch) {
     throw new Error(
       'LIRA no puede escribir directamente en la rama predeterminada. Crea o selecciona una rama de trabajo.'
@@ -189,7 +189,6 @@ async function updateGitHubFile({
     existingSha = data.sha;
   } catch (error) {
     // Solo se interpreta como archivo nuevo un 404.
-    // Cualquier otro error se propaga.
     if (error.status !== 404) {
       throw error;
     }
