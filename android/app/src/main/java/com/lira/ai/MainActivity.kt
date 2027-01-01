@@ -99,6 +99,40 @@ class MainActivity : ComponentActivity() {
 
         val callbackUri = source.data
         if (
+                    // Callback de GitHub Repository Agent.
+        if (
+            source.action == Intent.ACTION_VIEW &&
+            callbackUri != null &&
+            callbackUri.scheme == "lira" &&
+            callbackUri.host == "github" &&
+            callbackUri.path == "/callback"
+        ) {
+            val result = callbackUri
+                .getQueryParameter("result")
+                ?.lowercase()
+
+            when (result) {
+                "success" -> {
+                    android.util.Log.i(
+                        "LIRA_GITHUB_CALLBACK",
+                        "GitHub conectado correctamente."
+                    )
+                }
+
+                "error" -> {
+                    val message = callbackUri
+                        .getQueryParameter("message")
+                        ?: "No se pudo completar la conexión."
+
+                    android.util.Log.e(
+                        "LIRA_GITHUB_CALLBACK",
+                        message
+                    )
+                }
+            }
+
+            return
+        }
             source.action == Intent.ACTION_VIEW &&
             callbackUri != null &&
             callbackUri.scheme == "lira" &&
