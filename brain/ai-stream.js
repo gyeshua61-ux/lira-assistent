@@ -12,12 +12,24 @@ const {
 
 const {
   getToolDefinitions,
-  executeTool
+  executeTool,
+  runWithInformaticaToolContext
 } = require('./tool-manager');
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOOL_RESULT_LENGTH = 20000;
 const MAX_SYSTEM_CONTEXT_LENGTH = 12000;
+
+function runWithRequestToolContext(options, userId, callback) {
+  if (!options || options.area !== 'informatica') {
+    return callback();
+  }
+
+  return runWithInformaticaToolContext({
+    area: 'informatica',
+    userId
+  }, callback);
+}
 
 const MEMORY_WRITE_TOOLS = new Set([
   'saveMemory',
@@ -131,7 +143,7 @@ function checkCancellation(signal) {
   }
 }
 
-function validateAllowedTools(value) {
+function validateAllowedTools(value, options, userId) {
   if (value === undefined || value === null) {
     return null;
   }
@@ -144,7 +156,9 @@ function validateAllowedTools(value) {
   }
 
   const knownTools = new Set(
-    getToolDefinitions().map(item => item.function?.name)
+    runWithRequestToolContext(options, userId, () =>
+      getToolDefinitions()
+    ).map(item => item.function?.name)
   );
 
   const unknownTools = value.filter(name => !knownTools.has(name));
@@ -315,7 +329,7 @@ async function resolveTools(
 
   throw new Error('No se pudo resolver el contexto de LIRA.');
 }
-async function streamWithProvider(
+async function streamWithProviderInternal(
   provider,
   config,
   messages,
@@ -364,9 +378,27 @@ async function streamWithProvider(
   return result.text.trim();
 }
 
+async function streamWithProvider(
+  provider,
+  config,
+  messages,
+  onChunk,
+  options
+) {
+  return runWithRequestToolContext(options, options.userId, () =>
+    streamWithProviderInternal(
+      provider,
+      config,
+      messages,
+      onChunk,
+      options
+    )
+  );
+}
+
 async function askAIStream(
   message,
-  history = [],
+    history = [],
   userId,
   onChunk,
   options = {}
@@ -390,7 +422,9 @@ async function askAIStream(
   );
 
   const allowedTools = validateAllowedTools(
-    options.allowedTools
+    options.allowedTools,
+    options,
+    userId
   );
 
   const forceMemorySave =
@@ -471,6 +505,7 @@ async function askAIStream(
         guardedOnChunk,
         {
           userId: userId.trim(),
+          area: options.area,
           allowedTools,
           forceMemorySave,
           signal: options.signal,
