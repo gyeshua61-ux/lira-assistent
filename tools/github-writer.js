@@ -35,19 +35,51 @@ function validatePath(value) {
 }
 
 function validateBranch(value) {
+  if (typeof value !== 'string') {
+    throw new Error('La rama indicada no es válida.');
+  }
+
+  const branch = value.trim();
+
+  const forbiddenCharacters = [
+    ' ',
+    '~',
+    '^',
+    ':',
+    '?',
+    '*',
+    '[',
+    '\\'
+  ];
+
+  const invalidComponent = branch
+    .split('/')
+    .some(part =>
+      !part ||
+      part.startsWith('.') ||
+      part.endsWith('.') ||
+      part.endsWith('.lock')
+    );
+
   if (
-    typeof value !== 'string' ||
-    !value.trim() ||
-    value.length > 255 ||
-    /[\u0000-\u0020\u007f~^:?*[\]\\]/.test(value) ||
-    value.startsWith('/') ||
-    value.endsWith('/') ||
-    value.endsWith('.')
+    !branch ||
+    branch.length > 255 ||
+    branch === '@' ||
+    branch.includes('..') ||
+    branch.includes('@{') ||
+    /[\u0000-\u0020\u007f]/.test(branch) ||
+    forbiddenCharacters.some(character =>
+      branch.includes(character)
+    ) ||
+    branch.startsWith('/') ||
+    branch.endsWith('/') ||
+    branch.endsWith('.') ||
+    invalidComponent
   ) {
     throw new Error('La rama indicada no es válida.');
   }
 
-  return value.trim();
+  return branch;
 }
 
 function validateMessage(value) {
