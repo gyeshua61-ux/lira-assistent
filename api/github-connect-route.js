@@ -1,4 +1,3 @@
-
 'use strict';
 
 const express = require('express');
@@ -67,13 +66,17 @@ function verifyStateToken(token) {
     typeof token !== 'string' ||
     token.length > 4096
   ) {
-    throw new Error('El estado de autorización no es válido.');
+    throw new Error(
+      'El estado de autorización no es válido.'
+    );
   }
 
   const parts = token.split('.');
 
   if (parts.length !== 2) {
-    throw new Error('El estado de autorización no es válido.');
+    throw new Error(
+      'El estado de autorización no es válido.'
+    );
   }
 
   const [encodedPayload, receivedSignature] = parts;
@@ -91,7 +94,9 @@ function verifyStateToken(token) {
       'base64url'
     );
   } catch (_) {
-    throw new Error('La firma de autorización no es válida.');
+    throw new Error(
+      'La firma de autorización no es válida.'
+    );
   }
 
   if (
@@ -101,17 +106,24 @@ function verifyStateToken(token) {
       expectedSignature
     )
   ) {
-    throw new Error('La firma de autorización no es válida.');
+    throw new Error(
+      'La firma de autorización no es válida.'
+    );
   }
 
   let payload;
 
   try {
     payload = JSON.parse(
-      Buffer.from(encodedPayload, 'base64url').toString('utf8')
+      Buffer.from(
+        encodedPayload,
+        'base64url'
+      ).toString('utf8')
     );
   } catch (_) {
-    throw new Error('El estado de autorización está dañado.');
+    throw new Error(
+      'El estado de autorización está dañado.'
+    );
   }
 
   if (
@@ -122,13 +134,17 @@ function verifyStateToken(token) {
     !payload.nonce ||
     !Number.isSafeInteger(payload.createdAt)
   ) {
-    throw new Error('El estado de autorización está incompleto.');
+    throw new Error(
+      'El estado de autorización está incompleto.'
+    );
   }
 
   const age = Date.now() - payload.createdAt;
 
   if (age < 0 || age > STATE_TTL_MS) {
-    throw new Error('La autorización de GitHub ha expirado.');
+    throw new Error(
+      'La autorización de GitHub ha expirado.'
+    );
   }
 
   return payload;
@@ -254,7 +270,6 @@ function sendError(res, error, fallback) {
 }
 
 // Iniciar autorización de Repository Agent.
-// Android espera recibir { success: true, installUrl: "..." }.
 router.post(
   '/github/connect/start',
   requireAuth,
@@ -284,6 +299,10 @@ router.post(
         state
       );
 
+      console.info('[GITHUB_CONNECT_START]', {
+        userAuthenticated: true
+      });
+
       return res.json({
         success: true,
         installUrl
@@ -310,7 +329,7 @@ router.get(
 
       const state = verifyStateToken(req.query.state);
 
-      // Evitar reutilizar el mismo estado en este proceso.
+      // Evitar reutilizar el mismo estado.
       consumeState(state.nonce);
 
       const config = getRepositoryAgentConfig();
@@ -345,6 +364,7 @@ router.get(
         APP_KEY
       );
 
+      // Guardar la instalación vinculada al usuario original.
       await saveGitHubConnection(
         state.userId,
         connection,
@@ -353,48 +373,53 @@ router.get(
 
       console.info('[GITHUB_REPOSITORY_AGENT_CONNECTED]', {
         userAuthenticated: true,
-        account: connection.accountLogin || null
+        account: connection.accountLogin || null,
+        installationId
       });
 
-      return res.status(200).send(
-        '<!doctype html>' +
-        '<html lang="es">' +
-        '<head><meta charset="utf-8">' +
-        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-        '<title>LIRA conectada</title></head>' +
-        '<body style="font-family:Arial,sans-serif;padding:32px;text-align:center">' +
-        '<h2>GitHub conectado con LIRA</h2>' +
-        '<p>La autorización de Repository Agent se completó.</p>' +
-        '<p>Ya puedes volver a LIRA.</p>' +
-        '</body></html>'
+      // Devolver el control a la aplicación Android.
+      const returnUrl = new URL(
+        'lira://github/callback'
+      );
+
+      returnUrl.searchParams.set(
+        'result',
+        'success'
+      );
+
+      return res.redirect(
+        302,
+        returnUrl.toString()
       );
     } catch (error) {
-      return res.status(400).send(
-        '<!doctype html>' +
-        '<html lang="es">' +
-        '<head><meta charset="utf-8">' +
-        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-        '<title>Error de conexión</title></head>' +
-        '<body style="font-family:Arial,sans-serif;padding:32px;text-align:center">' +
-        '<h2>No se pudo conectar GitHub</h2>' +
-        '<p>' +
-        String(error.message || 'Error de autorización')
-          .replace(/[&<>"']/g, character => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#39;'
-          })[character]) +
-        '</p>' +
-        '<p>Vuelve a LIRA e inténtalo nuevamente.</p>' +
-        '</body></html>'
+      console.error('[GITHUB_CONNECT_CALLBACK_ERROR]', {
+        message: error.message || 'Error de autorización'
+      });
+
+      // Si falla la autorización, informar a LIRA.
+      const returnUrl = new URL(
+        'lira://github/callback'
+      );
+
+      returnUrl.searchParams.set(
+        'result',
+        'error'
+      );
+
+      returnUrl.searchParams.set(
+        'message',
+        error.message || 'No se pudo conectar GitHub.'
+      );
+
+      return res.redirect(
+        302,
+        returnUrl.toString()
       );
     }
   }
 );
 
-// Consultar el estado de conexión de Repository Agent.
+// Consultar el estado de conexión.
 router.get(
   '/github/status',
   requireAuth,
@@ -440,7 +465,6 @@ router.get(
 );
 
 // Desconectar exclusivamente Repository Agent.
-// No elimina la conexión GitHub de otros módulos de LIRA.
 router.post(
   '/github/disconnect',
   requireAuth,
