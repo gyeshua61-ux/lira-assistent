@@ -59,6 +59,42 @@ function validateBranch(branch) {
   return branch.trim();
 }
 
+function validateGitBranchName(branch) {
+  if (typeof branch !== 'string') {
+    throw new Error('El nombre de la rama no es válido.');
+  }
+
+  const name = branch.trim();
+
+  const invalidComponent = name
+    .split('/')
+    .some(part =>
+      !part ||
+      part.startsWith('.') ||
+      part.endsWith('.') ||
+      part.endsWith('.lock')
+    );
+
+  if (
+    !name ||
+    name.length > 255 ||
+    name === '@' ||
+    name.includes('..') ||
+    name.includes('@{') ||
+    /[\u0000-\u0020\u007f]/.test(name) ||
+    /[~^:?*\\[]/.test(name) ||
+    name.startsWith('/') ||
+    name.endsWith('/') ||
+    name.endsWith('.') ||
+    name.includes('//') ||
+    invalidComponent
+  ) {
+    throw new Error('El nombre de la rama no es válido.');
+  }
+
+  return name;
+}
+
 function validateFilePath(filePath) {
   if (
     typeof filePath !== 'string' ||
@@ -268,7 +304,6 @@ async function listRepositoryFilesForInstallation(
 ) {
   validateRepository(owner, repo);
 
-  // Validar la rama solicitada antes de intentar autenticar con GitHub.
   const requestedBranch = branch
     ? validateBranch(branch)
     : null;
@@ -277,7 +312,8 @@ async function listRepositoryFilesForInstallation(
     installationId,
     appKey
   );
-    const { data: repository } = await octokit.repos.get({
+
+  const { data: repository } = await octokit.repos.get({
     owner,
     repo
   });
@@ -351,7 +387,6 @@ async function listRepositoryFiles(
     appKey
   );
 }
-
 /**
  * Lee el contenido de un archivo usando una instalación GitHub.
  */
@@ -538,11 +573,375 @@ async function listRepositoryCommits(
     appKey
   );
 }
+/**
+ * Crea una rama de trabajo a partir de una rama existente.
+ * Nunca crea una rama de trabajo con el nombre de la rama
+ * predeterminada del repositorio.
+ */
+async function createRepositoryBranchForInstallation(
+  installationId,
+  owner,
+  repo,
+  branchName,
+  baseBranch,
+  appKey = 'repositoryAgent'
+) {
+  validateAppKey(appKey);
+  validateRepository(owner, repo);
+
+  const safeBranch = validateGitBranchName(branchName);
+  const safeBaseBranch = validateGitBranchName(baseBranch);
+
+  if (safeBranch === safeBaseBranch) {
+    throw new Error(
+      'La rama nueva debe ser diferente de la rama de origen.'
+    );
+  }
+
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
+
+  const { data: repository } = await octokit.repos.get({
+    owner,
+    repo
+  });
+
+  const defaultBranch = repository.default_branch;
+
+  if (!defaultBranch) {
+    throw new Error(
+      'El repositorio no tiene una rama predeterminada.'
+    );
+  }
+
+  if (safeBranch === defaultBranch) {
+    throw new Error(
+      'No se permite utilizar la rama predeterminada como rama de trabajo.'
+    );
+  }
+
+  const { data: base } = await octokit.repos.getBranch({
+    owner,
+    repo,
+    branch: safeBaseBranch
+  });
+
+  try {
+    await octokit.repos.getBranch({
+      owner,
+      repo,
+      branch: safeBranch
+    });
+
+    throw new Error(
+      'La rama de trabajo ya existe.'
+    );
+  } catch (error) {
+    if (error.status !== 404) {
+      throw error;
+    }
+  }
+
+  const result = await octokit.git.createRef({
+    owner,
+    repo,
+    ref: `refs/heads/${safeBranch}`,
+    sha: base.commit.sha
+  });
+
+  return {
+    success: true,
+    branch: safeBranch,
+    baseBranch: safeBaseBranch,
+    commitSha: result.data.object.sha,
+    url: result.data.url
+  };
+}
+
+/**
+ * Crea una rama para el usuario autenticado.
+ */
+async function createRepositoryBranch(
+  userId,
+  owner,
+  repo,
+  branchName,
+  baseBranch,
+  appKey = 'repositoryAgent'
+) {
+  validateAppKey(appKey);
+
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  const connection = getGitHubConnection(userId, appKey);
+
+  if (!connection || !connection.installationId) {
+    throw new Error(
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
+    );
+  }
+
+  return createRepositoryBranchForInstallation(
+    connection.installationId,
+    owner,
+    repo,
+    branchName,
+    baseBranch,
+    appKey
+  );
+}
+
+/**
+ * Lista Pull Requests de un repositorio.
+ */
+async function listRepositoryPullRequestsForInstallation(
+  installationId,
+  owner,
+  repo,
+  state = 'open',
+  appKey = 'repositoryAgent'
+) {
+  validateAppKey(appKey);
+  validateRepository(owner, repo);
+
+  if (!['open', 'closed', 'all'].includes(state)) {
+    throw new Error(
+      'El estado de Pull Requests indicado no es válido.'
+    );
+  }
+
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
+
+  const pullRequests = await octokit.paginate(
+    octokit.pulls.list,
+    {
+      owner,
+      repo,
+      state,
+      per_page: 100,
+      sort: 'updated',
+      direction: 'desc'
+    }
+  );
+
+  return pullRequests.map(item => ({
+    number: item.number,
+    title: item.title,
+    state: item.state,
+    draft: item.draft === true,
+    head: item.head.ref,
+    base: item.base.ref,
+    url: item.html_url,
+    createdAt: item.created_at,
+    updatedAt: item.updated_at
+  }));
+}
+
+/**
+ * Lista Pull Requests de un repositorio conectado al usuario.
+ */
+async function listRepositoryPullRequests(
+  userId,
+  owner,
+  repo,
+  state = 'open',
+  appKey = 'repositoryAgent'
+) {
+  validateAppKey(appKey);
+
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  const connection = getGitHubConnection(userId, appKey);
+
+  if (!connection || !connection.installationId) {
+    throw new Error(
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
+    );
+  }
+
+  return listRepositoryPullRequestsForInstallation(
+    connection.installationId,
+    owner,
+    repo,
+    state,
+    appKey
+  );
+}
+
+/**
+ * Crea un Pull Request desde una rama de trabajo.
+ * La rama predeterminada no puede utilizarse como origen.
+ */
+async function createRepositoryPullRequestForInstallation(
+  installationId,
+  owner,
+  repo,
+  options,
+  appKey = 'repositoryAgent'
+) {
+  validateAppKey(appKey);
+  validateRepository(owner, repo);
+
+  if (
+    !options ||
+    typeof options !== 'object' ||
+    Array.isArray(options)
+  ) {
+    throw new Error(
+      'Los datos del Pull Request no son válidos.'
+    );
+  }
+
+  const title = options.title;
+  const body = options.body === undefined
+    ? ''
+    : options.body;
+  const head = validateGitBranchName(options.head);
+  const requestedBase = options.base;
+  const draft = options.draft === undefined
+    ? false
+    : options.draft;
+
+  if (
+    typeof title !== 'string' ||
+    !title.trim() ||
+    title.length > 256
+  ) {
+    throw new Error(
+      'El título del Pull Request no es válido.'
+    );
+  }
+
+  if (
+    typeof body !== 'string' ||
+    body.length > 20000
+  ) {
+    throw new Error(
+      'La descripción del Pull Request no es válida.'
+    );
+  }
+
+  if (typeof draft !== 'boolean') {
+    throw new Error(
+      'El indicador de borrador del Pull Request no es válido.'
+    );
+  }
+
+  const octokit = createGitHubClientForInstallation(
+    installationId,
+    appKey
+  );
+
+  const { data: repository } = await octokit.repos.get({
+    owner,
+    repo
+  });
+
+  const defaultBranch = repository.default_branch;
+
+  if (!defaultBranch) {
+    throw new Error(
+      'El repositorio no tiene una rama predeterminada.'
+    );
+  }
+
+  const base = requestedBase
+    ? validateGitBranchName(requestedBase)
+    : validateGitBranchName(defaultBranch);
+
+  if (head === base) {
+    throw new Error(
+      'La rama de origen y la rama de destino deben ser diferentes.'
+    );
+  }
+
+  if (head === defaultBranch) {
+    throw new Error(
+      'No se permite crear un Pull Request desde la rama predeterminada.'
+    );
+  }
+
+  await octokit.repos.getBranch({
+    owner,
+    repo,
+    branch: head
+  });
+
+  await octokit.repos.getBranch({
+    owner,
+    repo,
+    branch: base
+  });
+
+  const result = await octokit.pulls.create({
+    owner,
+    repo,
+    title: title.trim(),
+    head,
+    base,
+    body,
+    draft
+  });
+
+  return {
+    success: true,
+    number: result.data.number,
+    title: result.data.title,
+    state: result.data.state,
+    draft: result.data.draft === true,
+    head: result.data.head.ref,
+    base: result.data.base.ref,
+    url: result.data.html_url
+  };
+}
+
+/**
+ * Crea un Pull Request para el usuario autenticado.
+ */
+async function createRepositoryPullRequest(
+  userId,
+  owner,
+  repo,
+  options,
+  appKey = 'repositoryAgent'
+) {
+  validateAppKey(appKey);
+
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  const connection = getGitHubConnection(userId, appKey);
+
+  if (!connection || !connection.installationId) {
+    throw new Error(
+      'Este usuario todavía no ha conectado esta aplicación GitHub.'
+    );
+  }
+
+  return createRepositoryPullRequestForInstallation(
+    connection.installationId,
+    owner,
+    repo,
+    options,
+    appKey
+  );
+}
 
 module.exports = {
   DEFAULT_APP,
   SUPPORTED_APPS,
   validateAppKey,
+  validateGitBranchName,
   getGitHubAppConfig,
 
   createGitHubClient,
@@ -559,5 +958,14 @@ module.exports = {
   readRepositoryFileForInstallation,
 
   listRepositoryCommits,
-  listRepositoryCommitsForInstallation
+  listRepositoryCommitsForInstallation,
+
+  createRepositoryBranch,
+  createRepositoryBranchForInstallation,
+
+  listRepositoryPullRequests,
+  listRepositoryPullRequestsForInstallation,
+
+  createRepositoryPullRequest,
+  createRepositoryPullRequestForInstallation
 };
