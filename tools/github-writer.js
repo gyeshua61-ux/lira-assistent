@@ -36,21 +36,12 @@ function validatePath(value) {
 
 function validateBranch(value) {
   if (typeof value !== 'string') {
-    throw new Error('La rama indicada no es válida.');
+    throw new Error(
+      'Debes indicar una rama de trabajo.'
+    );
   }
 
   const branch = value.trim();
-
-  const forbiddenCharacters = [
-    ' ',
-    '~',
-    '^',
-    ':',
-    '?',
-    '*',
-    '[',
-    '\\'
-  ];
 
   const invalidComponent = branch
     .split('/')
@@ -68,12 +59,11 @@ function validateBranch(value) {
     branch.includes('..') ||
     branch.includes('@{') ||
     /[\u0000-\u0020\u007f]/.test(branch) ||
-    forbiddenCharacters.some(character =>
-      branch.includes(character)
-    ) ||
+    /[~^:?*\\[]/.test(branch) ||
     branch.startsWith('/') ||
     branch.endsWith('/') ||
     branch.endsWith('.') ||
+    branch.includes('//') ||
     invalidComponent
   ) {
     throw new Error('La rama indicada no es válida.');
@@ -88,7 +78,9 @@ function validateMessage(value) {
     !value.trim() ||
     value.length > 500
   ) {
-    throw new Error('El mensaje del commit no es válido.');
+    throw new Error(
+      'El mensaje del commit no es válido.'
+    );
   }
 
   return value.trim();
@@ -100,7 +92,9 @@ function validateUserId(value) {
     !value.trim() ||
     value.length > 128
   ) {
-    throw new Error('Se necesita un usuario autenticado.');
+    throw new Error(
+      'Se necesita un usuario autenticado.'
+    );
   }
 
   return value.trim();
@@ -121,11 +115,19 @@ async function updateGitHubFile({
   message = validateMessage(message);
   userId = validateUserId(userId);
 
+  // No se permite escribir sin una rama explícita.
+  branch = validateBranch(branch);
+
   if (typeof content !== 'string') {
-    throw new Error('El contenido debe ser texto.');
+    throw new Error(
+      'El contenido debe ser texto.'
+    );
   }
 
-  const contentBuffer = Buffer.from(content, 'utf8');
+  const contentBuffer = Buffer.from(
+    content,
+    'utf8'
+  );
 
   if (contentBuffer.length > MAX_FILE_SIZE) {
     throw new Error(
@@ -133,16 +135,40 @@ async function updateGitHubFile({
     );
   }
 
-  if (branch !== undefined && branch !== null) {
-    branch = validateBranch(branch);
-  }
-
-  // La escritura utiliza exclusivamente la conexión
-  // de LIRA Repository Agent del usuario autenticado.
-  const octokit = await createGitHubClient(
+  // Utiliza exclusivamente la conexión Repository Agent.
+  const octokit = createGitHubClient(
     userId,
     APP_KEY
   );
+
+  // Comprueba el repositorio y obtiene su rama predeterminada.
+  const { data: repository } = await octokit.repos.get({
+    owner,
+    repo
+  });
+
+  const defaultBranch = repository.default_branch;
+
+  if (!defaultBranch) {
+    throw new Error(
+      'El repositorio no tiene una rama predeterminada.'
+    );
+  }
+
+  // Protección explícita contra escrituras directas en main
+  // o cualquier otra rama predeterminada.
+  if (branch === defaultBranch) {
+    throw new Error(
+      'LIRA no puede escribir directamente en la rama predeterminada. Crea o selecciona una rama de trabajo.'
+    );
+  }
+
+  // La rama debe existir antes de intentar escribir.
+  await octokit.repos.getBranch({
+    owner,
+    repo,
+    branch
+  });
 
   let existingSha = null;
 
@@ -151,7 +177,7 @@ async function updateGitHubFile({
       owner,
       repo,
       path,
-      ...(branch ? { ref: branch } : {})
+      ref: branch
     });
 
     if (Array.isArray(data) || data.type !== 'file') {
@@ -162,6 +188,8 @@ async function updateGitHubFile({
 
     existingSha = data.sha;
   } catch (error) {
+    // Solo se interpreta como archivo nuevo un 404.
+    // Cualquier otro error se propaga.
     if (error.status !== 404) {
       throw error;
     }
@@ -173,13 +201,14 @@ async function updateGitHubFile({
     path,
     message,
     content: contentBuffer.toString('base64'),
-    ...(existingSha ? { sha: existingSha } : {}),
-    ...(branch ? { branch } : {})
+    branch,
+    ...(existingSha ? { sha: existingSha } : {})
   });
 
   return {
     success: true,
     path,
+    branch,
     operation: existingSha ? 'updated' : 'created',
     commit: result.data.commit.sha,
     url: result.data.content?.html_url || null
