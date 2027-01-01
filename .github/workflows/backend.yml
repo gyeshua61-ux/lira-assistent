@@ -98,6 +98,8 @@ jobs:
           node --check test/playlist.test.js
           node --check test/music-connections.test.js
           node --check test/music-connect-route.test.js
+          node --check test/github-agent.test.js
+          node --check test/blood-runner.test.js
 
       - name: Ejecutar pruebas del regulador de API
         run: node --test test/api-regulator.test.js
@@ -125,3 +127,9 @@ jobs:
 
       - name: Ejecutar pruebas de rutas OAuth musicales
         run: node --test test/music-connect-route.test.js
+
+      - name: Ejecutar pruebas del agente GitHub
+        run: node --test test/github-agent.test.js
+
+      - name: Ejecutar pruebas del runner Blood
+        run: npm run test:blood-runner
