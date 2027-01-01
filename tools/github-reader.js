@@ -6,8 +6,19 @@ const {
   readRepositoryFile
 } = require('../api/github');
 
+// La lectura de repositorios de LIRA Informática
+// utiliza la instalación independiente repositoryAgent.
+const GITHUB_APP_KEY = 'repositoryAgent';
+
 async function getMyRepositories(userId) {
-  return await listRepositories(userId);
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  return listRepositories(
+    userId,
+    GITHUB_APP_KEY
+  );
 }
 
 async function exploreRepository(
@@ -16,11 +27,16 @@ async function exploreRepository(
   branch,
   userId
 ) {
-  return await listRepositoryFiles(
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  return listRepositoryFiles(
     userId,
     owner,
     repo,
-    branch
+    branch,
+    GITHUB_APP_KEY
   );
 }
 
@@ -31,12 +47,17 @@ async function readGitHubFile(
   branch,
   userId
 ) {
-  return await readRepositoryFile(
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Se necesita un usuario autenticado.');
+  }
+
+  return readRepositoryFile(
     userId,
     owner,
     repo,
     filePath,
-    branch
+    branch,
+    GITHUB_APP_KEY
   );
 }
 
