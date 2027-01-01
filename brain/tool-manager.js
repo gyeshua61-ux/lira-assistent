@@ -361,19 +361,6 @@ const TOOL_SCHEMAS = Object.freeze([
     }
   }
 ]);
-        type: 'object',
-        properties: {
-          title: { type: 'string' },
-          description: { type: 'string' },
-          projectId: { type: 'string' }
-        },
-        required: ['title'],
-        additionalProperties: false
-      }
-    }
-  }
-]);
-
 const AVAILABLE_TOOLS = Object.freeze(
   Object.fromEntries(
     TOOL_SCHEMAS.map(item => [item.function.name, true])
@@ -710,7 +697,7 @@ async function executeTool(name, args = {}, userId) {
     }
 
     const trackId = validateOptionalText(args.trackId, 'trackId', 256);
-        if (['play', 'enqueue'].includes(action) && !trackId) {
+            if (['play', 'enqueue'].includes(action) && !trackId) {
       throw new Error('Debes indicar una canción para esa acción.');
     }
 
