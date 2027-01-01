@@ -310,6 +310,14 @@ async function runBloodCommand(options = {}) {
       };
     }
 
+    // El código 127 indica que el ejecutable Blood no pudo
+    // encontrarse o iniciarse dentro del sandbox.
+    if (error.code === 127) {
+      throw new Error(
+        'Blood terminó con un error durante la comprobación: el ejecutable no está disponible dentro del sandbox.'
+      );
+    }
+
     return {
       success: false,
       action,
