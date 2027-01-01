@@ -6,7 +6,8 @@ const { readMemory } = require('../memory/store');
 
 const {
   getToolDefinitions,
-  executeTool
+  executeTool,
+  runWithInformaticaToolContext
 } = require('./tool-manager');
 
 const {
@@ -29,6 +30,17 @@ const MAX_TOOL_RESULT_LENGTH = 20000;
 const MAX_PROVIDER_ERROR_LENGTH = 1800;
 const MAX_MEMORY_CONTEXT_LENGTH = 18000;
 const MAX_SYSTEM_CONTEXT_LENGTH = 12000;
+
+function runWithRequestToolContext(options, userId, callback) {
+  if (!options || options.area !== 'informatica') {
+    return callback();
+  }
+
+  return runWithInformaticaToolContext({
+    area: 'informatica',
+    userId
+  }, callback);
+}
 
 const MEMORY_WRITE_TOOLS = new Set([
   'saveMemory',
@@ -386,7 +398,6 @@ function sanitizeProviderError(body, apiKey) {
 
   return detail.trim().slice(0, MAX_PROVIDER_ERROR_LENGTH);
 }
-
 function prepareRegulatedMessages(provider, messages) {
   const limits = getProviderLimits(provider);
 
@@ -786,8 +797,7 @@ async function requestAIStream(
           'El proveedor intentó ejecutar herramientas durante el streaming de voz. La solicitud debe resolverse antes de transmitir audio.'
         );
       }
-
-      if (delta.function_call) {
+            if (delta.function_call) {
         throw new Error(
           'El proveedor intentó solicitar una función durante el streaming de voz.'
         );
@@ -897,7 +907,7 @@ async function requestAIStream(
   }
 }
 
-async function runProvider(
+async function runProviderInternal(
   provider,
   config,
   messages,
@@ -1064,6 +1074,24 @@ async function runProvider(
   throw new Error('No se pudo completar la respuesta de LIRA.');
 }
 
+async function runProvider(
+  provider,
+  config,
+  messages,
+  userId,
+  options = {}
+) {
+  return runWithRequestToolContext(options, userId, () =>
+    runProviderInternal(
+      provider,
+      config,
+      messages,
+      userId,
+      options
+    )
+  );
+}
+
 async function askAI(message, history = [], userId, options = {}) {
   if (typeof userId !== 'string' || !userId.trim()) {
     throw new Error(
@@ -1136,7 +1164,9 @@ async function askAI(message, history = [], userId, options = {}) {
     }
 
     const knownTools = new Set(
-      getToolDefinitions().map(item => item.function?.name)
+      runWithRequestToolContext(options, userId, () =>
+        getToolDefinitions()
+      ).map(item => item.function?.name)
     );
 
     const unknownTools = options.allowedTools.filter(
@@ -1165,8 +1195,7 @@ async function askAI(message, history = [], userId, options = {}) {
   const providers = config.fallbackEnabled
     ? config.providerOrder
     : [config.provider];
-
-  const errors = [];
+    const errors = [];
 
   for (const provider of providers) {
     try {
@@ -1178,6 +1207,7 @@ async function askAI(message, history = [], userId, options = {}) {
         {
           forceMemorySave,
           allowedTools,
+          area: options.area,
           signal: options.signal
         }
       );
