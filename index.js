@@ -1,4 +1,3 @@
-
 'use strict';
 
 require('dotenv').config();
@@ -219,7 +218,6 @@ app.use(helmet({
       ],
 
       workerSrc: [
-       
         "'self'",
         'blob:'
       ],
@@ -277,12 +275,7 @@ app.use(express.static(
   path.join(__dirname, 'public')
 ));
 
-/*
- * ONNX Runtime Web.
- *
- * Los archivos del motor se sirven desde node_modules.
- * No se copian a public ni se exponen modelos privados.
- */
+// ONNX Runtime Web.
 app.use(
   '/vendor/onnxruntime-web',
   express.static(
@@ -328,9 +321,11 @@ app.use('/api', chatRoute);
 
 // API vocal compartida de LIRA.
 app.use('/api/voice', voiceRoute);
-
 // Conexión individual de GitHub.
-app.use('/api', githubConnectRoute);
+// Montar GitHub solo cuando el módulo exporte un router Express válido.
+if (typeof githubConnectRoute === 'function') {
+  app.use('/api', githubConnectRoute);
+}
 
 // Conexiones musicales individuales Spotify y SoundCloud.
 app.use('/api', musicConnectRoute);
