@@ -7,6 +7,23 @@ const memory = require('../memory');
 const memoryStore = require('../memory/store');
 const playlistAgent = require('./playlist-agent');
 
+const { createRepositoryAgent } = require('./repository-agent');
+const { createRepositoryTaskQueue } = require('./repository-task-queue');
+const repositoryReader = require('../tools/github-reader');
+const repositoryTaskQueue = createRepositoryTaskQueue();
+const repositoryAgent = createRepositoryAgent({ queue: repositoryTaskQueue, repositoryReader });
+let repositoryWorkerStarting = null;
+
+async function ensureRepositoryWorker() {
+  if (repositoryWorkerStarting) return repositoryWorkerStarting;
+  repositoryWorkerStarting = repositoryAgent.startWorker();
+  try {
+    return await repositoryWorkerStarting;
+  } finally {
+    repositoryWorkerStarting = null;
+  }
+}
+
 const groupToolContext = new AsyncLocalStorage();
 const playlistToolContext = new AsyncLocalStorage();
 const informaticaToolContext = new AsyncLocalStorage();
@@ -119,6 +136,15 @@ const GITHUB_TOOL_SCHEMAS = Object.freeze([
 ]);
 
 const GITHUB_TOOL_NAMES = new Set(GITHUB_TOOL_SCHEMAS.map(item => item.function.name));
+
+const REPOSITORY_AGENT_TOOL_SCHEMAS = Object.freeze([
+  { type: 'function', function: { name: 'submitRepositoryInspection', description: 'Envía una inspección de un repositorio a LIRA Repository Agent para ejecutarla en segundo plano.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, branch: { type: 'string' } }, required: ['owner', 'repo'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'submitRepositoryFileRead', description: 'Envía la lectura de un archivo de GitHub al agente ejecutor.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, filePath: { type: 'string' }, branch: { type: 'string' } }, required: ['owner', 'repo', 'filePath'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'getRepositoryTask', description: 'Consulta el estado y resultado de una tarea del Repository Agent.', parameters: { type: 'object', properties: { taskId: { type: 'string' } }, required: ['taskId'], additionalProperties: false } } },
+  { type: 'function', function: { name: 'listRepositoryTasks', description: 'Lista las tareas recientes del Repository Agent del usuario autenticado.', parameters: { type: 'object', properties: { limit: { type: 'integer' } }, additionalProperties: false } } }
+]);
+
+const REPOSITORY_AGENT_TOOL_NAMES = new Set(REPOSITORY_AGENT_TOOL_SCHEMAS.map(item => item.function.name));
 
 const TOOL_SCHEMAS = Object.freeze([
   {
@@ -300,7 +326,7 @@ const TOOL_SCHEMAS = Object.freeze([
         additionalProperties: false
       }
     }
-  },
+      },
   {
     type: 'function',
     function: {
@@ -418,7 +444,7 @@ function getAvailableTools() {
 
   const informaticaContext = informaticaToolContext.getStore();
   if (informaticaContext && informaticaContext.area === 'informatica') {
-    names.push(...BLOOD_TOOL_NAMES, ...GITHUB_TOOL_NAMES);
+    names.push(...BLOOD_TOOL_NAMES, ...GITHUB_TOOL_NAMES, ...REPOSITORY_AGENT_TOOL_NAMES);
   }
 
   return names;
@@ -435,7 +461,7 @@ function getToolDefinitions() {
 
   const informaticaContext = informaticaToolContext.getStore();
   if (informaticaContext && informaticaContext.area === 'informatica') {
-    definitions.push(BLOOD_TOOL_SCHEMA, ...GITHUB_TOOL_SCHEMAS);
+    definitions.push(BLOOD_TOOL_SCHEMA, ...GITHUB_TOOL_SCHEMAS, ...REPOSITORY_AGENT_TOOL_SCHEMAS);
   }
 
   if (hasGroupPlaylistContext(context)) {
@@ -618,6 +644,56 @@ async function executeTool(name, args = {}, userId) {
     userId = authenticatedUserId;
   }
 
+  if (REPOSITORY_AGENT_TOOL_NAMES.has(name)) {
+    const context = informaticaToolContext.getStore();
+    if (!context || context.area !== 'informatica') {
+      throw new Error('Repository Agent solo está disponible en Informática autenticada.');
+    }
+    const authenticatedUserId = requireUserId(context.userId);
+    if (userId !== undefined && requireUserId(userId) !== authenticatedUserId) {
+      throw new Error('El usuario no coincide con el contexto autenticado de Informática.');
+    }
+    userId = authenticatedUserId;
+        switch (name) {
+      case 'submitRepositoryInspection': {
+        validateArguments(args, ['owner', 'repo', 'branch']);
+        const owner = validateText(args.owner, 'owner', 100);
+        const repo = validateText(args.repo, 'repo', 100);
+        const branch = validateOptionalText(args.branch, 'branch', 255);
+        await ensureRepositoryWorker();
+        const task = await repositoryAgent.submitRepositoryInspection({ userId, owner, repo, branch });
+        return { success: true, accepted: true, taskId: task.id, status: task.status, message: 'La inspección del repositorio fue enviada a la cola.' };
+      }
+      case 'submitRepositoryFileRead': {
+        validateArguments(args, ['owner', 'repo', 'filePath', 'branch']);
+        const owner = validateText(args.owner, 'owner', 100);
+        const repo = validateText(args.repo, 'repo', 100);
+        const filePath = validateText(args.filePath, 'filePath', 1024);
+        const branch = validateOptionalText(args.branch, 'branch', 255);
+        await ensureRepositoryWorker();
+        const task = await repositoryAgent.submitFileRead({ userId, owner, repo, filePath, branch });
+        return { success: true, accepted: true, taskId: task.id, status: task.status, message: 'La lectura del archivo fue enviada a la cola.' };
+      }
+      case 'getRepositoryTask': {
+        validateArguments(args, ['taskId']);
+        const taskId = validateText(args.taskId, 'taskId', 128);
+        const task = await repositoryAgent.getTask({ userId, taskId });
+        return task ? { success: true, found: true, task } : { success: false, found: false, message: 'No se encontró esa tarea para este usuario.' };
+      }
+      case 'listRepositoryTasks': {
+        validateArguments(args, ['limit']);
+        const limit = args.limit === undefined ? 20 : args.limit;
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+          throw new Error('El límite de tareas debe estar entre 1 y 50.');
+        }
+        const tasks = await repositoryAgent.listTasks({ userId, limit });
+        return { success: true, tasks };
+      }
+      default:
+        throw new Error('La herramienta Repository Agent no está disponible.');
+    }
+  }
+
   if (GROUP_PLAYLIST_TOOL_NAMES.has(name)) {
     const context = groupToolContext.getStore();
 
@@ -763,7 +839,7 @@ async function executeTool(name, args = {}, userId) {
   }
   if (
     typeof name !== 'string' ||
-    (!Object.prototype.hasOwnProperty.call(AVAILABLE_TOOLS, name) && !GITHUB_TOOL_NAMES.has(name))
+    (!Object.prototype.hasOwnProperty.call(AVAILABLE_TOOLS, name) && !GITHUB_TOOL_NAMES.has(name) && !REPOSITORY_AGENT_TOOL_NAMES.has(name))
   ) {
     throw new Error('La herramienta solicitada no está permitida.');
   }
@@ -905,8 +981,7 @@ async function executeTool(name, args = {}, userId) {
 
     case 'saveNote': {
       validateArguments(args, ['text', 'projectId']);
-
-      const text = validateText(args.text, 'text', 5000);
+            const text = validateText(args.text, 'text', 5000);
       const projectId = validateOptionalText(args.projectId, 'projectId', 128);
 
       return memory.notes.createNote(userId, text, projectId || null);
