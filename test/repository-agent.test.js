@@ -131,7 +131,11 @@ function createAgent() {
   return {
     agent,
     ...mockQueue,
-    ...mockReader
+    ...mockReader,
+    calls: {
+      ...mockQueue.calls,
+      ...mockReader.calls
+    }
   };
 }
 
