@@ -73,6 +73,8 @@ jobs:
           node --check brain/ai-client.js
           node --check brain/ai-stream.js
           node --check brain/chat.js
+          node --check brain/repository-agent.js
+          node --check brain/repository-task-queue.js
           node --check integrations/github-connections.js
           node --check integrations/music-connections.js
           node --check integrations/group-github.js
@@ -100,6 +102,7 @@ jobs:
           node --check test/music-connect-route.test.js
           node --check test/github-agent.test.js
           node --check test/blood-runner.test.js
+          node --check test/repository-agent.test.js
 
       - name: Ejecutar pruebas del regulador de API
         run: node --test test/api-regulator.test.js
@@ -133,3 +136,6 @@ jobs:
 
       - name: Ejecutar pruebas del runner Blood
         run: npm run test:blood-runner
+
+      - name: Ejecutar pruebas del Repository Agent
+        run: node --test test/repository-agent.test.js
